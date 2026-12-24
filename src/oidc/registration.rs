@@ -1058,7 +1058,7 @@ async fn process(
                 save_notes(&root.id, &tab.tab_id, n);
                 save_tab_untouched(&mut root, tab);
                 event.rollback();
-                return Ok(headers.redirect(realm, &location, true));
+                return Ok(headers.redirect(realm, &location, request));
             }
             return Ok(page_expired(request, realm, client, &mut root, tab, headers).await);
         }

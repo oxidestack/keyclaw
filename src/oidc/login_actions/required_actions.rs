@@ -32,7 +32,7 @@ use crate::http1::{Request, Response};
 use crate::json::Json;
 use crate::main_plane::boxed;
 use crate::oidc::auth_session::{self, AuthSession, RootSession};
-use crate::oidc::browser::{self, Authenticated, Headers, NO_BACK_BUTTON};
+use crate::oidc::browser::{self, Authenticated, HeaderSet, Headers, NO_BACK_BUTTON};
 use crate::oidc::cookies::{self, Cookies};
 use crate::oidc::event::{EventBuilder, details};
 use crate::oidc::{Params, form};
@@ -602,11 +602,11 @@ pub async fn next_required_action(
 /// its current execution, and the answer a `302` to `login-actions/required-action` (the HTML security headers when
 /// it answers a form `POST`). A request with an `auth_session_id` parameter keeps it on the redirect as the root
 /// session's plain id, unsigned (`AuthenticationManager.java:1053`), unlike the signed id of the flow's action URLs.
-pub fn redirect_to_required_actions(
+pub fn redirect_to_required_actions<'h>(
     phase: &mut Phase<'_>,
     action: Option<&str>,
     headers: Headers,
-    html: bool,
+    html: impl Into<HeaderSet<'h>> + Copy,
 ) -> Response {
     phase.tab.action = REQUIRED_ACTIONS.to_owned();
     phase.tab.execution = action.map(str::to_owned);
@@ -648,7 +648,7 @@ fn redirect_to_current_required_action(
         REQUIRED_ACTION_PATH,
         action,
     );
-    headers.redirect(phase.realm, &location, true)
+    headers.redirect(phase.realm, &location, phase.request)
 }
 
 /// Saves the tab with its root session, keeping the root session's timestamp (a used-up code: `verifyCode` does not
@@ -716,7 +716,7 @@ pub async fn after_authentication(
 
 /// [`after_authentication`]; `html`: the redirect carries the HTML security headers (the answer to a form `POST`).
 #[allow(clippy::too_many_arguments)]
-pub async fn after_authentication_in(
+pub async fn after_authentication_in<'h>(
     request: &Request,
     realm: &Realm,
     client: &Client,
@@ -727,7 +727,7 @@ pub async fn after_authentication_in(
     cookies: Cookies<'_>,
     mut headers: Headers,
     event: &mut EventBuilder,
-    html: bool,
+    html: impl Into<HeaderSet<'h>> + Copy,
 ) -> Result<Response, String> {
     let mut state = state(&root.id, &tab.tab_id);
     state.user_id = Some(user.id.clone());
@@ -1112,13 +1112,13 @@ async fn next_action_unboxed(
 
 /// `AuthenticationManager.finishedRequiredActions`; `html`: the redirect that ends a browser login carries the HTML
 /// security headers.
-async fn finished(
+async fn finished<'h>(
     phase: Phase<'_>,
     mut cookies: Cookies<'_>,
     mut headers: Headers,
     event: &mut EventBuilder,
     replace_history: bool,
-    html: bool,
+    html: impl Into<HeaderSet<'h>> + Copy,
 ) -> Result<Response, String> {
     if let Some(k) = phase.state.note(INVALIDATE_ACTION_TOKEN) {
         invalidate_token(k);
@@ -2009,7 +2009,7 @@ fn send_error(
     }
     params.push(("iss", &issuer));
     let location = browser::redirect_with(&phase.tab.redirect_uri, fragment, &params);
-    headers.redirect(phase.realm, &location, true)
+    headers.redirect(phase.realm, &location, phase.request)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3549,7 +3549,7 @@ async fn idp_link_action(
         let location =
             crate::oidc::broker::client_initiated_login(request, realm, &alias, &mut phase.tab)?;
         headers.cookies(cookies);
-        let response = headers.redirect_with(realm, 303, &location, true);
+        let response = headers.redirect_with(realm, 303, &location, request);
         phase.save();
         return Ok(response);
     }

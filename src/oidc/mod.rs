@@ -349,12 +349,11 @@ async fn other_endpoint(request: &Request, realm: &Realm, endpoint: &str) -> Res
         ("revoke", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "POST, OPTIONS")),
         ("token/introspect", "POST") => introspect::handle(request, realm).await,
         // No `@OPTIONS` resource: RESTEasy's automatic answer.
-        ("token/introspect", "OPTIONS") => Ok(security_headers(
-            Response::new(200).header("Allow", "HEAD, POST, OPTIONS"),
+        ("token/introspect", "OPTIONS") => Ok(crate::admin::automatic_options(
+            request,
             Some(realm),
-            false,
-        )
-        .header("content-length", "0")),
+            "HEAD, POST, OPTIONS",
+        )),
         ("userinfo", "GET" | "POST") => userinfo::handle(request, realm).await,
         ("userinfo", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "GET, HEAD, OPTIONS")),
         ("logout", "POST") => logout::handle(request, realm).await,

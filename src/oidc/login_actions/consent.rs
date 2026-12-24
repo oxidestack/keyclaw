@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::required_actions::{self, Phase, REQUIRED_ACTIONS};
 use crate::http1::{Request, Response};
 use crate::oidc::auth_session::{self, AuthSession, RootSession};
-use crate::oidc::browser::{self, Authenticated, Headers, NO_BACK_BUTTON};
+use crate::oidc::browser::{self, Authenticated, HeaderSet, Headers, NO_BACK_BUTTON};
 use crate::oidc::cookies::{self, Cookies};
 use crate::oidc::event::EventBuilder;
 use crate::oidc::tokens::{self, Scope};
@@ -238,7 +238,7 @@ pub async fn required(
 /// `redirectToRequiredActions(OAUTH_GRANT)` after the flow authenticated `user`: the tab remembers the user and the
 /// completed executions, its action becomes `REQUIRED_ACTIONS`, and the answer is a `302` to the consent screen.
 #[allow(clippy::too_many_arguments)]
-pub fn redirect(
+pub fn redirect<'h>(
     request: &Request,
     realm: &Realm,
     client: &Client,
@@ -247,7 +247,7 @@ pub fn redirect(
     user: User,
     executions: &[String],
     headers: Headers,
-    html: bool,
+    html: impl Into<HeaderSet<'h>> + Copy,
 ) -> Response {
     let mut state = required_actions::state(&root.id, &tab.tab_id);
     state.user_id = Some(user.id.clone());
@@ -569,7 +569,7 @@ async fn process_consent(
         params.push(("iss", &issuer));
         let location = browser::redirect_with(&tab.redirect_uri, fragment, &params);
         event.error("rejected_by_user");
-        return Ok(headers.redirect(realm, &location, true));
+        return Ok(headers.redirect(realm, &location, request));
     }
 
     let undo = store_grant(realm, client, &root.id, &tab, &user).await?;

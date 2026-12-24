@@ -937,7 +937,7 @@ async fn restart(
     let mut headers = Headers::default();
     headers.push("Cache-Control", NO_BACK_BUTTON);
     headers.cookies(cookies);
-    Ok(headers.redirect(realm, &location, false))
+    Ok(headers.redirect(realm, &location, request))
 }
 
 /// `AuthenticationManager.backchannelLogout(session, userSession, false)` of a restart: the identity cookies expire

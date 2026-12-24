@@ -797,7 +797,8 @@ fn welcome_without_slash(request: &http1::Request, target: &str) -> Option<http1
         return None;
     }
     let location = format!("{}{}/", crate::hostname::request_origin(request), target);
-    let mut r = crate::realm::http::security_headers(http1::Response::new(303), None, false);
+    let mut r =
+        crate::admin::security_headers_by_media_type(http1::Response::new(303), request, None);
     r.headers.push(("Location", location));
     r.headers.sort_by(|a, b| a.0.cmp(b.0));
     let r = r.reason("See Other");
