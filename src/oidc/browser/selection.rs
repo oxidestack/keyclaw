@@ -307,13 +307,19 @@ pub fn resolve<'f>(flow: &'f [Execution], walk: &impl Walk, id: &str) -> Vec<&'f
 /// The browser walk's context, the tab's stored statuses and whether the tab has a user.
 struct CtxWalk<'a, 'c>(&'a Ctx<'c>, &'a TabState, bool);
 
-/// The cookie, identity-provider redirector and organization authenticators: on a walk that reaches them before a
+/// The cookie, `auth-spnego`, identity-provider redirector and organization authenticators: on a walk that reaches them before a
 /// form they do not succeed (no SSO cookie, no `kc_idp_hint` or default provider, no organization), and the walk
 /// stores them `ATTEMPTED`.
 fn attempts_by_name(e: &Execution) -> bool {
     matches!(
         e.authenticator.as_deref(),
-        Some("auth-cookie" | "identity-provider-redirector" | "organization" | super::X509_BROWSER)
+        Some(
+            "auth-cookie"
+                | "auth-spnego"
+                | "identity-provider-redirector"
+                | "organization"
+                | super::X509_BROWSER
+        )
     )
 }
 
