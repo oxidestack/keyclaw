@@ -18,7 +18,7 @@ use sha2::Digest;
 static STRINGS: Shape = Shape::List(&Shape::Str);
 
 /// `OIDCClientRepresentation`, in field order (`@JsonAutoDetect(fieldVisibility = ANY)`).
-static OIDC_REP: Class = Class {
+pub(crate) static OIDC_REP: Class = Class {
     name: "OIDCClientRepresentation",
     properties: &[
         ("redirect_uris", STRINGS),
@@ -558,15 +558,7 @@ fn jwk_spki(jwk: &Value) -> Result<Vec<u8>, String> {
     let Some(object) = jwk.as_object() else {
         return Err(server("JWK is not an object"));
     };
-    public_key_spki(object).map_err(|e| match e {
-        KeyError::Unsupported(kty) => {
-            crate::admin::warn(&format!(
-                "keyclaw does not register clients with inline {kty} jwks keys yet"
-            ));
-            server("unsupported key type")
-        }
-        KeyError::Invalid(message) => server(&message),
-    })
+    public_key_spki(object).map_err(|KeyError::Invalid(message)| server(&message))
 }
 
 /// `JsonSerialization.writeValueAsPrettyString(JSONWebKeySet)`: Jackson's default pretty printer over the key set
