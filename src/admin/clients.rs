@@ -119,20 +119,26 @@ pub static OWNER_REP: Class = Class {
     properties: &[("id", Shape::Str), ("name", Shape::Str)],
 };
 
+/// `Set<ScopeRepresentation>`: `ScopeRepresentation(String name)` binds a bare string.
+static SCOPES: Shape = Shape::List(&Shape::Creator(&SCOPE_REP, "name"));
+
 /// `ResourceRepresentation`, in Jackson's write order (the renamed `_id`, `uris`, `scopes`, `icon_uri` last).
 pub static RESOURCE_REP: Class = Class {
     name: "ResourceRepresentation",
     properties: &[
         ("name", Shape::Str),
         ("type", Shape::Str),
-        ("owner", Shape::Class(&OWNER_REP)),
+        ("owner", Shape::Creator(&OWNER_REP, "id")),
         ("ownerManagedAccess", Shape::Bool),
         ("displayName", Shape::Str),
         ("attributes", Shape::Map(&STRINGS)),
         ("_id", Shape::Str),
         ("uris", STRINGS),
-        ("scopes", Shape::List(&Shape::Class(&SCOPE_REP))),
+        ("scopes", SCOPES),
         ("icon_uri", Shape::Str),
+        // Setter names only (`@JsonSetter("uri")`, `@JsonSetter("resource_scopes")`): read, never written.
+        ("uri", Shape::Str),
+        ("resource_scopes", SCOPES),
     ],
 };
 
@@ -244,10 +250,21 @@ pub fn serialize(
             }
             _ => None,
         },
+        Shape::Creator(class, property) => match v {
+            Json::String(_) => serialize(
+                &Json::Object(vec![((*property).to_owned(), v.clone())]),
+                Shape::Class(class),
+                rewrite,
+            ),
+            _ => serialize(v, Shape::Class(class), rewrite),
+        },
         Shape::Class(class) | Shape::Lenient(class) => {
             let members = v.members()?;
             let mut parts = Vec::new();
             for (name, shape) in class.properties {
+                if json::setter_only(class.name, name) {
+                    continue;
+                }
                 let written = match member(members, name) {
                     Some(value) => serialize(value, *shape, rewrite),
                     None => match (class.name, *name) {

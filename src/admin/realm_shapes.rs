@@ -15,7 +15,7 @@ use super::organizations::ORGANIZATION_REP;
 use super::partial_import::ROLES_REP;
 use super::roles::ROLE_REP;
 use super::users::USER_REP;
-use crate::json::{Class, Json, Shape};
+use crate::json::{self, Class, Json, Shape};
 
 static STR: Shape = Shape::Str;
 static STRINGS: Shape = Shape::List(&STR);
@@ -477,12 +477,22 @@ pub fn written(shape: &Shape, v: &Json) -> Option<Json> {
             }
             Json::Object(out)
         }
+        Shape::Creator(class, property) => match v {
+            Json::String(_) => written(
+                &Shape::Class(class),
+                &Json::Object(vec![((*property).to_owned(), v.clone())]),
+            )?,
+            _ => written(&Shape::Class(class), v)?,
+        },
         Shape::Class(class) | Shape::Lenient(class) => {
             let Json::Object(members) = v else {
                 return None;
             };
             let mut out: Vec<(String, Json)> = Vec::new();
             for (name, shape) in class.properties {
+                if json::setter_only(class.name, name) {
+                    continue;
+                }
                 let Some((_, m)) = members.iter().rev().find(|(k, _)| k == name) else {
                     continue;
                 };
