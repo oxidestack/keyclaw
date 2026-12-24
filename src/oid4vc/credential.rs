@@ -4,8 +4,7 @@
 //! format's builder and signer make the credential, and `jwt` proofs bind it to the holder's key.
 //!
 //! Not ported: request and response encryption (`credential_response_encryption` and a `application/jwt` request are
-//! answered with the 500), attestation proofs and key attestation, and the claims a token request stored in the user
-//! session (`AUTHORIZATION_DETAILS_CLAIMS_*`), which only a `claims` description of `authorization_details` sets.
+//! answered with the 500), attestation proofs and key attestation.
 
 use std::collections::HashSet;
 
@@ -852,28 +851,69 @@ fn prefixed(claims: &Claims, mappers: &[&ProtocolMapper], format: &str) -> Json 
     root
 }
 
-/// Whether `path` selects something in `root` (strings into objects, integers into arrays).
-fn path_present(root: &Json, path: &[String]) -> bool {
+/// `ClaimsPathPointer.processClaimsPathPointer`: whether `path` selects something in `root` (strings into objects,
+/// integers into arrays, `null` selects all the elements of an array), else why not.
+fn select(root: &Json, path: &[Json]) -> Result<(), &'static str> {
     let mut current = vec![root];
-    for part in path {
+    for component in path {
+        if current.is_empty() {
+            return Err("No elements currently selected, cannot process further");
+        }
         let mut next = Vec::new();
         for c in current {
-            match c {
-                Json::Object(m) => {
-                    if let Some((_, v)) = m.iter().find(|(k, _)| k == part) {
-                        next.push(v);
-                    }
+            match (component, c) {
+                (Json::String(key), Json::Object(m)) => {
+                    next.extend(
+                        m.iter()
+                            .find(|(k, _)| k == key)
+                            .map(|(_, v)| v)
+                            .filter(|v| !matches!(v, Json::Null)),
+                    );
                 }
-                Json::Array(items) => match part.parse::<usize>() {
-                    Ok(i) => next.extend(items.get(i)),
-                    Err(_) => next.extend(items.iter()),
-                },
+                (Json::Number(n), Json::Array(items)) => {
+                    next.extend(n.parse::<usize>().ok().and_then(|i| items.get(i)));
+                }
+                (Json::Null, Json::Array(items)) => next.extend(items.iter()),
                 _ => {}
             }
         }
         current = next;
     }
-    !current.is_empty()
+    if current.is_empty() {
+        return Err("No elements selected after processing claims path pointer");
+    }
+    Ok(())
+}
+
+/// `getClaimsFromAuthzDetails`: the claims descriptions a token request stored in the user session for the
+/// configuration (`OID4VCAuthorizationDetailsProcessor.buildAuthorizationDetailResponse`), as paths and `mandatory`.
+fn stored_claims(
+    session: &crate::oidc::session::StoredSession,
+    config_id: &str,
+) -> Vec<(Vec<Json>, bool)> {
+    let key = format!("{}{config_id}", crate::oidc::code_details::CLAIMS_PREFIX);
+    let Some(Json::Array(claims)) = session
+        .notes
+        .get(&key)
+        .and_then(Value::as_str)
+        .and_then(parse)
+    else {
+        return Vec::new();
+    };
+    claims
+        .iter()
+        .filter_map(|c| {
+            let path = c.members()?.iter().find(|(k, _)| k == "path")?;
+            let Json::Array(path) = &path.1 else {
+                return None;
+            };
+            let mandatory = c
+                .members()?
+                .iter()
+                .any(|(k, v)| k == "mandatory" && matches!(v, Json::Bool(true)));
+            Some((path.clone(), mandatory))
+        })
+        .collect()
 }
 
 /// `getCredential`: the claims, the builder, the proof, the signer.
@@ -915,13 +955,26 @@ async fn issue(
         claim_mapper(realm, &auth.user, &role_ids, m, &mut claims);
     }
 
-    // `validateRequestedClaimsArePresent`: the configuration's mandatory claims.
+    // `validateRequestedClaimsArePresent`: the claims of the configuration and of the stored authorization details,
+    // mandatory when either says so.
     let with_prefix = prefixed(&claims, &mappers, format);
-    for (path, mandatory) in metadata_claims(scope, format) {
-        if mandatory && !path_present(&with_prefix, &path) {
+    let mut wanted: Vec<(Vec<Json>, bool)> = metadata_claims(scope, format)
+        .into_iter()
+        .map(|(path, mandatory)| (path.into_iter().map(Json::String).collect(), mandatory))
+        .collect();
+    for (path, mandatory) in stored_claims(&auth.session, config_id) {
+        match wanted.iter_mut().find(|(p, _)| *p == path) {
+            Some(existing) => existing.1 |= mandatory,
+            None => wanted.push((path, mandatory)),
+        }
+    }
+    for (path, mandatory) in wanted {
+        if let (true, Err(why)) = (mandatory, select(&with_prefix, &path)) {
             return Err(bad_message(
                 realm,
-                "Credential issuance failed: No elements selected after processing claims path pointer. The requested claims are not available in the user profile.",
+                &format!(
+                    "Credential issuance failed: {why}. The requested claims are not available in the user profile."
+                ),
             ));
         }
     }
@@ -1150,14 +1203,17 @@ mod tests {
         let claims: Claims = vec![("email".into(), Json::String("a@b".into()))];
         let nested = prefixed(&claims, &[&m], "jwt_vc");
         assert_eq!(nested.to_text(), r#"{"credentialSubject":{"email":"a@b"}}"#);
-        assert!(path_present(
-            &nested,
-            &["credentialSubject".into(), "email".into()]
-        ));
-        assert!(!path_present(
-            &nested,
-            &["credentialSubject".into(), "name".into()]
-        ));
+        let path =
+            |p: &[&str]| -> Vec<Json> { p.iter().map(|c| Json::String((*c).into())).collect() };
+        assert!(select(&nested, &path(&["credentialSubject", "email"])).is_ok());
+        assert_eq!(
+            select(&nested, &path(&["credentialSubject", "name"])),
+            Err("No elements selected after processing claims path pointer")
+        );
+        assert_eq!(
+            select(&nested, &path(&["credentialSubject", "name", "first"])),
+            Err("No elements currently selected, cannot process further")
+        );
         assert_eq!(
             prefixed(&claims, &[&m], "dc+sd-jwt").to_text(),
             r#"{"email":"a@b"}"#

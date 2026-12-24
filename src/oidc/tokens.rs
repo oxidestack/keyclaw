@@ -418,6 +418,9 @@ pub struct Context<'a> {
     pub parser: Option<(&'a Realm, &'a Client)>,
     /// The JSON array of `authorization_details` a grant adds to the access token and the response.
     pub authorization_details: Option<String>,
+    /// The JSON array of `authorization_details` only the response carries (the authorization code grant's
+    /// `addCustomTokenResponseClaims`; the access token has none).
+    pub response_authorization_details: Option<String>,
 }
 
 /// One organization the user is a member of (`OrganizationProvider.getByMember`), as the organization membership
@@ -737,6 +740,7 @@ impl<'a> Context<'a> {
             inputs: MapperInputs::default(),
             parser,
             authorization_details: None,
+            response_authorization_details: None,
         }
     }
 

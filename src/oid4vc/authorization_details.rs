@@ -130,17 +130,79 @@ fn conflicting(a: &[Json], b: &[Json]) -> bool {
 /// Why `process` did not make details.
 #[derive(Debug, PartialEq)]
 pub enum Failure {
-    /// "Invalid authorization_details": the 400 `invalid_request`.
-    Refused,
+    /// "Invalid authorization_details: <reason>": the 400 `invalid_request`. The reason is the exception's text after
+    /// the prefix, which a stored detail's refusal repeats to the client.
+    Refused(String),
     /// Any other exception: the 500, with the exception's text for the log.
     Uncaught(String),
 }
 
+fn refused<T>(reason: impl Into<String>) -> Result<T, Failure> {
+    Err(Failure::Refused(reason.into()))
+}
+
+/// `getInvalidRequestException("format: " + parameter)`: Jackson could not read the parameter.
+fn malformed<T>(parameter: &str) -> Result<T, Failure> {
+    refused(format!("format: {parameter}"))
+}
+
+/// `List.toString` of a `List<String>`; a missing list is `null`.
+fn list_text(v: Option<&Json>) -> String {
+    match v {
+        Some(Json::Array(items)) => {
+            let parts: Vec<String> = items
+                .iter()
+                .map(|e| match e {
+                    Json::String(s) => s.clone(),
+                    Json::Null => "null".to_owned(),
+                    other => other.to_text(),
+                })
+                .collect();
+            format!("[{}]", parts.join(", "))
+        }
+        _ => "null".to_owned(),
+    }
+}
+
 /// The members of a claims description or `AuthorizationDetail` that Jackson reads with a type.
-fn typed(v: &Json, name: &str, ok: fn(&Json) -> bool) -> Result<(), Failure> {
-    match member(v, name) {
-        Some(m) if !ok(m) => Err(Failure::Refused),
-        _ => Ok(()),
+fn typed(v: &Json, name: &str, ok: fn(&Json) -> bool) -> bool {
+    member(v, name).is_none_or(ok)
+}
+
+/// Jackson's reading of the parameter into `List<AuthorizationDetail>`: whether every member has the type the class
+/// gives it (and a claims description only `path` and `mandatory`).
+fn readable(item: &Json) -> bool {
+    // A `null` element is a null `AuthorizationDetail`.
+    if matches!(item, Json::Null) {
+        return true;
+    }
+    if !matches!(item, Json::Object(_)) {
+        return false;
+    }
+    let string_or_null = |m: &Json| matches!(m, Json::String(_) | Json::Null);
+    if !typed(item, "type", string_or_null)
+        || !typed(item, "credential_configuration_id", string_or_null)
+        || !typed(item, "locations", |m| {
+            matches!(m, Json::Array(_) | Json::Null)
+        })
+    {
+        return false;
+    }
+    match member(item, "claims") {
+        None | Some(Json::Null) => true,
+        Some(Json::Array(claims)) => claims.iter().all(|claim| match claim {
+            Json::Null => true,
+            Json::Object(members) => {
+                // `ClaimsDescription` has `path` and `mandatory` only: Jackson refuses an unknown property.
+                members.iter().all(|(k, _)| k == "path" || k == "mandatory")
+                    && typed(claim, "mandatory", |m| {
+                        matches!(m, Json::Bool(_) | Json::Null)
+                    })
+                    && typed(claim, "path", |m| matches!(m, Json::Array(_) | Json::Null))
+            }
+            _ => false,
+        }),
+        Some(_) => false,
     }
 }
 
@@ -160,36 +222,39 @@ fn claims_valid(configuration: &Json, claims: &[Json]) -> Result<(), Failure> {
         })
         .collect();
     if exposed.is_empty() {
-        return Err(Failure::Refused);
+        return refused("Credential configuration does not expose any claims metadata");
     }
     let mut paths: Vec<&[Json]> = Vec::new();
     for claim in claims {
-        let Json::Object(members) = claim else {
+        let Json::Object(_) = claim else {
             return Err(Failure::Uncaught(
                 "java.lang.NullPointerException: Cannot invoke \"org.keycloak.protocol.oid4vc.model.ClaimsDescription.getPath()\" because \"requestedClaim\" is null"
                     .to_owned(),
             ));
         };
-        // `ClaimsDescription` has `path` and `mandatory` only: Jackson refuses an unknown property.
-        if members.iter().any(|(k, _)| k != "path" && k != "mandatory") {
-            return Err(Failure::Refused);
-        }
-        typed(claim, "mandatory", |m| {
-            matches!(m, Json::Bool(_) | Json::Null)
-        })?;
         let path = match member(claim, "path") {
-            Some(Json::Array(p)) => p.as_slice(),
-            Some(Json::Null) | None => return Err(Failure::Refused),
-            Some(_) => return Err(Failure::Refused),
+            Some(Json::Array(p)) if !p.is_empty() => p.as_slice(),
+            _ => return refused("Invalid claims description: path is required"),
         };
-        if !valid_path(path) || !exposed.contains(&path_text(path)) {
-            return Err(Failure::Refused);
+        if !valid_path(path) {
+            return refused(format!(
+                "Invalid claims path pointer: {}. Path must contain only strings, non-negative integers, and null values.",
+                path_text(path)
+            ));
+        }
+        if !exposed.contains(&path_text(path)) {
+            return refused(format!(
+                "Unsupported claim: {}. This claim is not supported by the credential configuration.",
+                path_text(path)
+            ));
         }
         paths.push(path);
     }
     for (i, a) in paths.iter().enumerate() {
         if paths[i + 1..].iter().any(|b| conflicting(a, b)) {
-            return Err(Failure::Refused);
+            return refused(
+                "Invalid claims descriptions: conflicting or contradictory claims found",
+            );
         }
     }
     Ok(())
@@ -200,42 +265,46 @@ fn claims_valid(configuration: &Json, claims: &[Json]) -> Result<(), Failure> {
 /// issuer, no or an unsupported `credential_configuration_id`, claims the configuration does not expose, no detail).
 pub fn process(realm: &Realm, issuer: &str, parameter: &str) -> Result<Vec<Detail>, Failure> {
     let Some(Json::Array(items)) = parse(parameter) else {
-        return Err(Failure::Refused);
+        return malformed(parameter);
     };
+    // `parseAuthorizationDetails` reads the whole list before any detail is validated.
+    if !items.iter().all(readable) {
+        return malformed(parameter);
+    }
     let supported = issuer_metadata::configurations(realm);
     let mut out = Vec::new();
     for item in &items {
-        // A `null` element is a null `AuthorizationDetail`.
         if matches!(item, Json::Null) {
             return Err(Failure::Uncaught(
                 "java.lang.NullPointerException: Cannot invoke \"org.keycloak.protocol.oid4vc.model.AuthorizationDetail.getType()\" because \"detail\" is null"
                     .to_owned(),
             ));
         }
-        if !matches!(item, Json::Object(_)) {
-            return Err(Failure::Refused);
-        }
-        let string_or_null = |m: &Json| matches!(m, Json::String(_) | Json::Null);
-        typed(item, "type", string_or_null)?;
-        typed(item, "credential_configuration_id", string_or_null)?;
-        if text(item, "type") != Some(OPENID_CREDENTIAL) {
-            return Err(Failure::Refused);
+        let kind = text(item, "type");
+        if kind != Some(OPENID_CREDENTIAL) {
+            return refused(format!(
+                "type: {}, expected={OPENID_CREDENTIAL}",
+                kind.unwrap_or("null")
+            ));
         }
         // `authorization_servers` is always the issuer's, so `locations` must be exactly the issuer.
         match member(item, "locations") {
             Some(Json::Array(l)) if matches!(l.as_slice(), [Json::String(s)] if s == issuer) => {}
-            _ => return Err(Failure::Refused),
+            other => {
+                return refused(format!("locations={}, expected={issuer}", list_text(other)));
+            }
         }
         let claims = match member(item, "claims") {
-            None | Some(Json::Null) => None,
             Some(Json::Array(c)) => Some(c),
-            Some(_) => return Err(Failure::Refused),
+            _ => None,
         };
         let Some(id) = text(item, "credential_configuration_id") else {
-            return Err(Failure::Refused);
+            return refused("credential_configuration_id is required");
         };
         let Some((_, configuration)) = supported.iter().find(|(k, _)| k == id) else {
-            return Err(Failure::Refused);
+            return refused(format!(
+                "Invalid credential configuration: unsupported credential_configuration_id={id}"
+            ));
         };
         if let Some(claims) = claims.filter(|c| !c.is_empty()) {
             claims_valid(configuration, claims)?;
@@ -247,7 +316,7 @@ pub fn process(realm: &Realm, issuer: &str, parameter: &str) -> Result<Vec<Detai
         });
     }
     if out.is_empty() {
-        return Err(Failure::Refused);
+        return refused("no valid authorization details found");
     }
     Ok(out)
 }
@@ -295,6 +364,30 @@ mod tests {
         assert!(c(r#"[null]"#, r#"["a"]"#));
         assert!(c(r#"[1]"#, r#"[null]"#));
         assert!(!c(r#"["a"]"#, r#"[1]"#));
+    }
+
+    #[test]
+    fn locations_print_as_a_java_list() {
+        assert_eq!(list_text(parse(r#"["a","b"]"#).as_ref()), "[a, b]");
+        assert_eq!(list_text(None), "null");
+        assert_eq!(list_text(parse("null").as_ref()), "null");
+    }
+
+    #[test]
+    fn jackson_reads_the_members_with_their_types() {
+        let item = |t: &str| parse(t).expect("json");
+        assert!(readable(&item(
+            r#"{"type":"openid_credential","locations":["x"]}"#
+        )));
+        assert!(readable(&item("null")));
+        assert!(!readable(&item("1")));
+        assert!(!readable(&item(r#"{"type":1}"#)));
+        assert!(!readable(&item(r#"{"locations":"x"}"#)));
+        assert!(!readable(&item(r#"{"claims":[{"path":["a"],"other":1}]}"#)));
+        assert!(!readable(&item(r#"{"claims":[{"path":"a"}]}"#)));
+        assert!(readable(&item(
+            r#"{"claims":[{"path":["a"],"mandatory":true}]}"#
+        )));
     }
 
     #[test]

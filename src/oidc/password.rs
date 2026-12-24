@@ -2278,7 +2278,11 @@ pub(super) fn token_response(
     }
     w.any(&response.other);
     // `tokenResponse.setOtherClaims(AUTHORIZATION_DETAILS, ..)`, after the response mappers.
-    if let Some(details) = &ctx.authorization_details {
+    if let Some(details) = ctx
+        .authorization_details
+        .as_ref()
+        .or(ctx.response_authorization_details.as_ref())
+    {
         w.raw("authorization_details", details);
     }
     Ok(w.finish())

@@ -113,7 +113,7 @@ async fn process<'a>(
         match ad::process(realm, &issuer, parameter) {
             Ok(d) => details_out = d,
             Err(ad::Failure::Uncaught(e)) => return Err(e),
-            Err(ad::Failure::Refused) => {
+            Err(ad::Failure::Refused(_)) => {
                 event.error("invalid_request");
                 return Ok(Answer::error(
                     400,
