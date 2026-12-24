@@ -31,6 +31,8 @@ pub struct Request<'a> {
     pub realm_exists: &'a dyn Fn(&str) -> bool,
     /// `hostname-debug` is on: `DebugHostnameSettingsResource` is deployed.
     pub hostname_debug: bool,
+    /// The `multi-site` feature is on: `LoadBalancerResource` is deployed.
+    pub multi_site: bool,
 }
 
 /// One JAX-RS method a request ran, as `KeycloakTracingCustomizer` names it: a sub-resource locator on the way, or
@@ -100,11 +102,11 @@ fn invoked(class: &'static Class, entry: &'static Entry) -> Invoked {
 }
 
 /// Whether upstream deploys the root resource `name`: `DebugHostnameSettingsResource` only with `hostname-debug`;
-/// `LoadBalancerResource` only with the `multi-site` feature, which keyclaw does not offer.
+/// `LoadBalancerResource` only with the `multi-site` feature.
 fn deployed(name: &str, request: &Request) -> bool {
     match name {
         "DebugHostnameSettingsResource" => request.hostname_debug,
-        "LoadBalancerResource" => false,
+        "LoadBalancerResource" => request.multi_site,
         _ => true,
     }
 }
@@ -558,6 +560,7 @@ mod tests {
                 thrown_by: None,
                 realm_exists: &|name| name == "master",
                 hostname_debug: false,
+                multi_site: false,
             })
             .unwrap();
             // The raw template ends in the method's `/`; Micrometer and the OpenTelemetry route trim it.
@@ -593,6 +596,7 @@ mod tests {
             thrown_by: None,
             realm_exists: &|name| name == "master",
             hostname_debug: false,
+            multi_site: false,
         });
         super::super::request_uri(path, template.as_deref(), false, status)
     }
@@ -1020,6 +1024,7 @@ mod tests {
                 thrown_by: None,
                 realm_exists: &|name| name == "master",
                 hostname_debug: false,
+                multi_site: false,
             })
             .map(|r| {
                 let names: Vec<String> = r
@@ -1102,6 +1107,30 @@ mod tests {
         assert_eq!(ran("GET", "/no/such/resource", 404, None), None);
     }
 
+    /// `LoadBalancerResource` is deployed only with the `multi-site` feature (`KeycloakProcessor.java:897`).
+    #[test]
+    fn the_load_balancer_resource_is_deployed_with_multi_site_only() {
+        let at = |multi_site| {
+            template(&Request {
+                method: "GET",
+                path: "/lb-check",
+                accept: None,
+                content_type: None,
+                status: 200,
+                thrown_by: None,
+                realm_exists: &|_| false,
+                hostname_debug: false,
+                multi_site,
+            })
+        };
+        // The raw template ends in the method's `/`; Micrometer trims it (the oracle's series is `/lb-check`).
+        assert_eq!(
+            at(true).as_deref().map(|t| t.trim_end_matches('/')),
+            Some("/lb-check")
+        );
+        assert_eq!(at(false), None);
+    }
+
     /// A locator the handler reports as having thrown keeps its own template; one it does not name lets the walk go
     /// on (`management_metrics_admin_lookups`).
     #[test]
@@ -1116,6 +1145,7 @@ mod tests {
                 thrown_by,
                 realm_exists: &|name| name == "master",
                 hostname_debug,
+                multi_site: false,
             })
         };
         let user = "/admin/realms/master/users/x/role-mappings/realm";

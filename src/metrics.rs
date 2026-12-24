@@ -1025,6 +1025,7 @@ pub fn main_template(
         thrown_by: response.thrown_by,
         realm_exists: &|name| crate::realm::realm(name).is_some(),
         hostname_debug: crate::hostname::debug::enabled(crate::providers::server_options::get()),
+        multi_site: crate::config::multi_site(crate::providers::server_options::get()),
     })
 }
 
@@ -1048,6 +1049,7 @@ pub fn main_route(
         thrown_by: response.thrown_by,
         realm_exists,
         hostname_debug: crate::hostname::debug::enabled(crate::providers::server_options::get()),
+        multi_site: crate::config::multi_site(crate::providers::server_options::get()),
     })
 }
 

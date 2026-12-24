@@ -1477,6 +1477,11 @@ pub fn remote_infinispan(config: &Config) -> bool {
     feature(config, "multi-site") || feature(config, "clusterless")
 }
 
+/// `MultiSiteUtils.isMultiSiteEnabled`: the `multi-site` feature.
+pub fn multi_site(config: &Config) -> bool {
+    feature(config, "multi-site")
+}
+
 /// `PropertyMapper.isRequired` with its `requiredWhen` text; `cache-remote-host` is the only required option.
 pub fn required_when(key: &str, config: &Config) -> Option<&'static str> {
     (key == "cache-remote-host" && remote_infinispan(config)).then_some(MULTI_SITE_FEATURE_SET)

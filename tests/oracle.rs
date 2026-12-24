@@ -163,6 +163,13 @@
 //!   chunked framing decoded). Masks apply as to answers (a `User-Agent`, a logout token's `jti`), and the listener's
 //!   `<host>:<port>` reads back as `{{capture-host}}:{{capture-port}}`. The step's `capture` works over the answer's
 //!   JSON text, so a body's value can be replayed.
+//! - `infinispan` (scenario): `true` starts a remote Infinispan Server (`common::infinispan`, upstream's test image
+//!   `quay.io/infinispan/server:15.0.19.Final`, user `keycloak` / `Password1!`, the eight clustered caches Keycloak
+//!   expects created as upstream's `InfinispanContainer` creates them) before the server, so `options` (`args`, `env`)
+//!   can name it as `{{infinispan-host}}` and `{{infinispan-port}}` (the oracle's container through Docker's host
+//!   gateway, keyclaw on the loopback): `--features=multi-site`, `--cache=ispn`, `--cache-remote-host={{infinispan-host}}`,
+//!   `--cache-remote-port={{infinispan-port}}`, `--cache-remote-username=keycloak`, `--cache-remote-password=Password1!`,
+//!   `--cache-remote-tls-enabled=false`. Steps may name the two as well. The sidecar is removed with the scenario. It needs Docker on both targets (`needs_docker`, as `ldap`).
 //! - `ldap` (scenario): `"<LDIF under tests/fixtures/>"`, a directory sidecar (`common::ldap`) seeded
 //!   from that LDIF runs for the scenario: upstream's embedded ApacheDS (`LDAPEmbeddedServer`), bind DN
 //!   `uid=admin,ou=system` / `secret`; `ldap/default-users.ldif` is upstream's default tree. Steps name it as
@@ -570,6 +577,7 @@ async fn start_oracle(name: &str, scenario: &Value) -> Target {
         || scenario.get("otlp").is_some()
         || scenario.get("ldap").is_some()
         || scenario.get("http_capture").is_some()
+        || scenario.get("infinispan").is_some()
     {
         run.arg("--add-host=host.docker.internal:host-gateway");
     }
@@ -1300,6 +1308,7 @@ async fn run(
     target: &Target,
     scenario: &Value,
     otlp: Option<&common::otlp::Sink>,
+    infinispan: Option<&common::infinispan::Server>,
 ) -> Run {
     let mut results = Vec::new();
     let mut expired = Vec::new();
@@ -1360,6 +1369,10 @@ async fn run(
     // read back in answers only when the scenario's steps name it, so no other scenario's answers change.
     let own_url = self_url(matches!(target.server, Server::Oracle { .. }), target.http);
     vars.insert("self-url".to_owned(), own_url.clone());
+    if let Some(server) = infinispan {
+        vars.insert("infinispan-host".to_owned(), host.to_owned());
+        vars.insert("infinispan-port".to_owned(), server.port.to_string());
+    }
     vars.insert("http-port".to_owned(), target.http.to_string());
     vars.insert("management-port".to_owned(), target.management.to_string());
     let own_url = self_url_named(scenario).then_some(own_url);
@@ -1891,6 +1904,43 @@ async fn otlp_sink(scenario: &Value, oracle: bool) -> (Option<common::otlp::Sink
     (Some(sink), scenario)
 }
 
+/// `infinispan` (scenario): a remote Infinispan Server for the scenario (`common::infinispan`), started before its
+/// server, and the scenario with `{{infinispan-host}}` and `{{infinispan-port}}` in its `options` naming it as the
+/// oracle's container (`oracle`) or keyclaw reaches it. Without `infinispan`, no sidecar and the scenario unchanged.
+async fn infinispan_sidecar(
+    name: &str,
+    scenario: &Value,
+    oracle: bool,
+) -> Result<(Option<common::infinispan::Server>, Value), String> {
+    if scenario["infinispan"].as_bool() != Some(true) {
+        return Ok((None, scenario.clone()));
+    }
+    let container = format!(
+        "keycloak-rs-ispn-{}-{}",
+        name.replace('_', "-"),
+        std::process::id()
+    );
+    let server = common::infinispan::Server::start(&container, startup_timeout()).await?;
+    let mut scenario = scenario.clone();
+    if let Some(options) = scenario.get_mut("options") {
+        let port = server.port.to_string();
+        walk_strings(options, &|s: &str| {
+            s.replace("{{infinispan-host}}", infinispan_host(oracle))
+                .replace("{{infinispan-port}}", &port)
+        });
+    }
+    Ok((Some(server), scenario))
+}
+
+/// How a target reaches a sidecar on the host: the oracle's container through Docker's host gateway, keyclaw on the loopback.
+fn infinispan_host(oracle: bool) -> &'static str {
+    if oracle {
+        "host.docker.internal"
+    } else {
+        "127.0.0.1"
+    }
+}
+
 fn scenarios_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scenarios")
 }
@@ -1989,7 +2039,8 @@ async fn refused_by_forwarding(
     common::refused_by_forwarding(container, scenario, results).await
 }
 
-/// A scenario that cannot replay without a Docker engine: its `ldap` sidecar builds and runs an image.
+/// A scenario that cannot replay without a Docker engine: its `ldap` sidecar builds and runs an image, its
+/// `infinispan` sidecar runs one.
 /// a recording whose scenario waits for spans (a `spans` step with a count) while its sink received none
 /// at all did not record the oracle's answer: the server never reached the sink (on a native Linux engine, a missing
 /// host-gateway mapping or a loopback-only sink gave steps of `[]`, which looked like a result). The message names
@@ -2010,7 +2061,7 @@ fn silent_sink(scenario: &Value, received: usize) -> Option<String> {
 }
 
 fn needs_docker(scenario: &Value) -> bool {
-    scenario.get("ldap").is_some()
+    scenario.get("ldap").is_some() || scenario.get("infinispan").is_some()
 }
 
 fn pretty(v: &Value) -> String {
@@ -2048,6 +2099,13 @@ async fn scenarios_match_the_oracle() {
         }
         if record {
             let (otlp, started) = otlp_sink(&scenario, true).await;
+            let (ispn, started) = match infinispan_sidecar(&name, &started, true).await {
+                Ok(sidecar) => sidecar,
+                Err(error) => {
+                    failures.push(format!("{name}: {error}; no golden written"));
+                    continue;
+                }
+            };
             let (started, _) = self_url_options(&started, true);
             let target = start_oracle(&name, &started).await;
             let Run {
@@ -2056,7 +2114,7 @@ async fn scenarios_match_the_oracle() {
                 setup,
                 stalls: _,
                 sync_states: _,
-            } = run(&name, &target, &scenario, otlp.as_ref()).await;
+            } = run(&name, &target, &scenario, otlp.as_ref(), ispn.as_ref()).await;
             let broken = refused_by_forwarding(&target, &scenario, &results).await;
             let silent = otlp
                 .as_ref()
@@ -2097,6 +2155,13 @@ async fn scenarios_match_the_oracle() {
             }
         };
         let (otlp, started) = otlp_sink(&scenario, false).await;
+        let (ispn, started) = match infinispan_sidecar(&name, &started, false).await {
+            Ok(sidecar) => sidecar,
+            Err(error) => {
+                failures.push(format!("{name}: {error}"));
+                continue;
+            }
+        };
         let (started, http_bind) = self_url_options(&started, false);
         let target = start_rs(&name, &started, http_bind).await;
         let Run {
@@ -2105,7 +2170,7 @@ async fn scenarios_match_the_oracle() {
             setup,
             stalls,
             sync_states,
-        } = run(&name, &target, &scenario, otlp.as_ref()).await;
+        } = run(&name, &target, &scenario, otlp.as_ref(), ispn.as_ref()).await;
         target.stop().await;
         if let Some(error) = setup {
             failures.push(format!("{name}: {error}"));
@@ -2286,6 +2351,7 @@ fn every_scenario_parses_with_a_valid_step_scale() {
 #[test]
 fn scenarios_with_a_directory_sidecar_need_docker() {
     assert!(needs_docker(&json!({ "ldap": "ldap/default-users.ldif" })));
+    assert!(needs_docker(&json!({ "infinispan": true })));
     assert!(!needs_docker(&json!({ "steps": [] })));
 }
 
@@ -2705,7 +2771,7 @@ async fn a_timed_out_step_reports_the_servers_state() {
     // Not a bare `kill -STOP`: it only queues the signal, and a worker thread that has not stopped yet answers the
     // step on a loaded host.
     common::freeze::freeze(pid);
-    let run = run("stall_report", &target, &scenario, None).await;
+    let run = run("stall_report", &target, &scenario, None, None).await;
     common::freeze::thaw(pid);
     target.stop().await;
     assert_eq!(
@@ -2767,7 +2833,7 @@ async fn a_differing_ldap_sync_step_prints_the_sync_state() {
     // token, realm with the component, then the full sync (step 7)
     scenario["steps"].as_array_mut().unwrap().truncate(8);
     let target = start_rs("sync_state_report", &scenario, None).await;
-    let run = run("sync_state_report", &target, &scenario, None).await;
+    let run = run("sync_state_report", &target, &scenario, None, None).await;
     target.stop().await;
     if let Some(error) = &run.setup {
         eprintln!("no directory sidecar, test skipped: {error}");
