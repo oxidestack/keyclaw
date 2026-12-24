@@ -2428,6 +2428,24 @@ async fn process(
             tab.attempted_username = identity;
         }
     }
+    // `SpnegoAuthenticator.authenticate` with an `Authorization` header, decided ahead of the walk: an authenticated
+    // user is the flow's user like the pass-through's (the execution is `completed`); anything else is not walked.
+    let mut spnego_user: Option<crate::users::User> = None;
+    if cookie_user.is_none()
+        && let Some(e) = browser::find_execution(&flow, browser::SPNEGO)
+        && let Some(header) = request
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            .map(|(_, v)| v.as_str())
+    {
+        if let crate::kerberos::federation::Outcome::Authenticated { user, .. } =
+            boxed(|| crate::kerberos::federation::authenticate_header(realm, header)).await?
+        {
+            scripts_done.push(e.id.clone());
+            spnego_user = Some(user);
+        }
+    }
     if !scripts_done.is_empty() {
         super::login_actions::script_authenticator::save_scripts_done(
             &root.id,
@@ -2439,9 +2457,12 @@ async fn process(
     // The test providers' pass-through authenticator (`PassThroughAuthenticator`), decided ahead
     // of the walk: the user it sets is the flow's user when the walk ends successful without one (a flow that completes
     // without a form); a failed one is attempted.
-    let pass =
+    let mut pass =
         boxed(|| browser::pass_through(realm, &flow, cookie_user.map(|(u, _)| u.id.as_str())))
             .await?;
+    if pass.user.is_none() {
+        pass.user = spnego_user;
+    }
     completed.extend(pass.attempted.iter().map(String::as_str));
     // The executions after a reached pass-through see the user it sets.
     let pass_user = pass
