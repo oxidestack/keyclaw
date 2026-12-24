@@ -35,12 +35,14 @@ cleanup
 
 docker run -d --name "$NAME" -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Kc_Passw0rd!x' \
     -e MSSQL_MEMORY_LIMIT_MB=2048 "$IMAGE" >/dev/null
-for _ in $(seq 1 60); do
-    if docker logs "$NAME" 2>&1 | grep -q 'SQL Server is now ready for client connections'; then break; fi
+ready() {
+    docker exec "$NAME" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Kc_Passw0rd!x' -Q 'SELECT 1' >/dev/null 2>&1
+}
+for _ in $(seq 1 90); do
+    if ready; then break; fi
     sleep 2
 done
-docker logs "$NAME" 2>&1 | grep -q 'SQL Server is now ready for client connections' \
-    || { echo "mssql-swap: SQL Server did not start" >&2; docker logs "$NAME" >&2; exit 1; }
+ready || { echo "mssql-swap: SQL Server did not start" >&2; docker logs "$NAME" >&2; exit 1; }
 
 export KEYCLOAK_RS_SWAP=1 KEYCLOAK_RS_MSSQL=1 KEYCLOAK_RS_MSSQL_PORT=1433
 export KEYCLOAK_RS_MSSQL_ORACLE_SSH="sh -c" KEYCLOAK_RS_MSSQL_ORACLE_PORT="$PORT"
