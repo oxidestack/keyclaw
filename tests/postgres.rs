@@ -2672,6 +2672,27 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::Plain,
         false,
     ),
+    (
+        "plain_prefer_bad_callback",
+        "?sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Plain,
+        false,
+    ),
+    (
+        "plain_require_bad_callback",
+        "?sslmode=require&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Plain,
+        false,
+    ),
+    (
+        "plain_disable_bad_callback",
+        "?sslmode=disable&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Plain,
+        false,
+    ),
     ("prefer", "", "name", TlsServer::Tls, false),
     ("disable", "?sslmode=disable", "name", TlsServer::Tls, false),
     ("allow", "?sslmode=allow", "name", TlsServer::Tls, false),
@@ -3721,6 +3742,15 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::Tls,
         false,
     ),
+    // Back to a server without TLS after every TLS set-up above.
+    ("plain_again_prefer", "", "name", TlsServer::Plain, false),
+    (
+        "plain_again_require",
+        "?sslmode=require",
+        "name",
+        TlsServer::Plain,
+        false,
+    ),
 ];
 
 /// Where the oracle's container gets the certificates (copied in before it starts).
@@ -4029,6 +4059,17 @@ fn copy_server_files(pg: &Pg, dir: &Path, files: &[&str]) {
 /// local socket, which the test's own `psql` uses.
 fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
     if server == TlsServer::Plain {
+        // Back to a server without TLS, whatever the previous set-up was.
+        if pg.psql("postgres", "SHOW ssl").trim() != "off" {
+            pg.psql("postgres", "ALTER SYSTEM SET ssl = off");
+            pg.psql("postgres", "SELECT pg_reload_conf()");
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while pg.psql("postgres", "SHOW ssl").trim() != "off" {
+                assert!(Instant::now() < deadline, "the plain set-up did not apply");
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
         return;
     }
     copy_server_files(
