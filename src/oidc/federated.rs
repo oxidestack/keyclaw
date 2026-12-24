@@ -36,7 +36,8 @@ fn oidc_loader(
         let url = idp.config("jwksUrl").map(str::to_owned);
         return Some(Box::new(move || {
             let url = url.clone().ok_or("JWKS URL is null")?;
-            let jwks = get_json(&url, Some("application/json"), &[])?;
+            // `JWKSHttpUtils.sendJwksRequest`: `HttpClientProvider.getString`, no `Accept` header.
+            let jwks = get_json(&url, None, &[])?;
             Ok(plain(jwks_keys(&jwks, "sig", true)))
         }));
     }
