@@ -76,6 +76,9 @@
 //!   like any other; the sidecar is removed when the invocation ends. Needs Docker.
 //!   An LDAP map in a record (`LDAP Configuration: {k=[v], ...}`, `attributes from LDAP: {k=[v], ...}`) is a Java
 //!   `HashMap`'s print: its entries are compared sorted ([`ldap_maps_as_sets`]).
+//! - A step's `port` may also be `https` (the oracle's 8443, published like the other two; keyclaw's ephemeral HTTPS
+//!   port): `"scheme": "https"` sends the step over TLS, `"http2": true` over HTTP/2 (prior knowledge in clear text, ALPN
+//!   `h2` with `"scheme": "https"`), both as in `tests/oracle.rs`.
 //! - `{{self-url}}` in a step's path, headers and body: the server's own address as it reaches itself,
 //!   `http://localhost:8080` inside the oracle's container and `http://127.0.0.1:<http>` for keyclaw, for a URL the
 //!   server calls back on itself (a brokered login's token endpoint). In the answers and records of an invocation
@@ -1002,6 +1005,7 @@ struct Outcome {
     steps: Vec<Value>,
     http: u16,
     management: u16,
+    https: u16,
     /// `read_files` and `read_json`: each path with its content, `None` when it does not exist.
     files: Vec<(String, Option<String>)>,
     /// The `read_json` paths, whose lines keep a final line end.
@@ -1474,6 +1478,21 @@ async fn oracle_logs(name: &str) -> (String, String) {
     )
 }
 
+/// One request step as `tests/oracle.rs` sends it: `"http2": true` over HTTP/2 (prior knowledge, or ALPN `h2` with
+/// `"scheme": "https"`), otherwise HTTP/1.x in clear text or over TLS.
+async fn send_step(port: u16, step: &Value) -> Value {
+    let tls = match step["scheme"].as_str().unwrap_or("http") {
+        "http" => false,
+        "https" => true,
+        other => panic!("unknown scheme {other:?}; use \"http\" or \"https\""),
+    };
+    match (step["http2"].as_bool() == Some(true), tls) {
+        (true, tls) => common::http2::send(port, step, tls).await,
+        (false, false) => common::send(port, step).await,
+        (false, true) => common::send_tls(port, step).await,
+    }
+}
+
 async fn mapped_port(container: &str, port: u16) -> u16 {
     let out = docker(&["port", container, &format!("{port}/tcp")]).await;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -1545,6 +1564,8 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
             "127.0.0.1::8080",
             "-p",
             "127.0.0.1::9000",
+            "-p",
+            "127.0.0.1::8443",
         ]
         .map(String::from)
         .to_vec();
@@ -1581,7 +1602,7 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
         let server = invocation["server"].as_bool().unwrap_or(false);
         let deadline = Instant::now() + timeout();
         let mut steps = Vec::new();
-        let (mut http, mut management) = (0, 0);
+        let (mut http, mut management, mut https) = (0, 0, 0);
         loop {
             let running = container_running(&container).await;
             let ready = server
@@ -1593,6 +1614,7 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
             if ready {
                 http = mapped_port(&container, 8080).await;
                 management = mapped_port(&container, 9000).await;
+                https = mapped_port(&container, 8443).await;
                 let mut vars = Vars::new();
                 if let Some(sink) = &smtp {
                     sink.seed(&mut vars);
@@ -1616,12 +1638,12 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
                         sink.0.set_script(script);
                     }
                     let step = &substitute(step, &vars);
-                    let port = if step["port"].as_str() == Some("management") {
-                        management
-                    } else {
-                        http
+                    let port = match step["port"].as_str() {
+                        Some("management") => management,
+                        Some("https") => https,
+                        _ => http,
                     };
-                    let result = common::send(port, step).await;
+                    let result = send_step(port, step).await;
                     capture(step, &result, &mut vars);
                     // A close with nothing received stays `closed` only when the server listens there and the
                     // forward reaches it; Docker's port proxy also closes for a port nothing listens on.
@@ -1686,6 +1708,7 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
             steps,
             http,
             management,
+            https,
             files,
             json: strings(&invocation["read_json"]),
             syslog,
@@ -1875,12 +1898,12 @@ async fn replay(name: &str, scenario: &Value) -> Result<Vec<Value>, String> {
                             sink.0.set_script(script);
                         }
                         let step = &substitute(step, &vars);
-                        let port = if step["port"].as_str() == Some("management") {
-                            ports.management
-                        } else {
-                            ports.http
+                        let port = match step["port"].as_str() {
+                            Some("management") => ports.management,
+                            Some("https") => ports.https,
+                            _ => ports.http,
                         };
-                        let result = common::send(port, step).await;
+                        let result = send_step(port, step).await;
                         common::check_unbound(port, &ports.unbound, &result);
                         capture(step, &result, &mut vars);
                         steps.push(result);
@@ -1971,6 +1994,7 @@ async fn replay(name: &str, scenario: &Value) -> Result<Vec<Value>, String> {
                 // Steps, the only text these normalise, ran only once the ports were known.
                 http: ports.as_ref().map_or(0, |p| p.http),
                 management: ports.as_ref().map_or(0, |p| p.management),
+                https: ports.as_ref().map_or(0, |p| p.https),
                 files,
                 json: strings(&invocation["read_json"]),
                 syslog,
@@ -2128,13 +2152,21 @@ fn normalise(outcome: Outcome, scenario: &Value, home: Option<&Path>) -> Value {
     let lines =
         |text: &str| -> Vec<Value> { text.lines().map(|l| Value::String(fix(l))).collect() };
     let mut steps = Value::Array(outcome.steps);
-    let (http, management) = (outcome.http.to_string(), outcome.management.to_string());
+    let (http, management, https) = (
+        outcome.http.to_string(),
+        outcome.management.to_string(),
+        outcome.https.to_string(),
+    );
     common::walk_strings(&mut steps, &|s: &str| {
-        fix(&common::replace_port(
-            &common::replace_port(s, &http, ":{{http-port}}"),
-            &management,
-            ":{{management-port}}",
-        ))
+        let s = common::replace_port(s, &http, ":{{http-port}}");
+        let s = common::replace_port(&s, &management, ":{{management-port}}");
+        // An unpublished HTTPS port is 0: nothing to fold.
+        let s = if outcome.https == 0 {
+            s
+        } else {
+            common::replace_port(&s, &https, ":{{https-port}}")
+        };
+        fix(&s)
     });
     let mut result = json!({
         "exit": outcome.exit,

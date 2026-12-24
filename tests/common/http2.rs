@@ -25,7 +25,7 @@
 //!   answered `101` and stream 1's answer has ended. The connection is then read until the server closes it (or the
 //!   step timeout). The result is `frames` and `closed`, plus `upgrade` (the `101`'s status line) for an upgrade,
 //!   and `trailing` for received bytes that never formed a whole frame (a TLS alert sent to a clear-text client).
-#![allow(dead_code)] // only the oracle harness has HTTP/2 steps
+#![allow(dead_code)] // not every harness uses every function
 
 use bytes::Bytes;
 use serde_json::{Value, json};

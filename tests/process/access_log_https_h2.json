@@ -1,0 +1,37 @@
+{
+  "note": "the access log of requests the first scenario cannot reach: HTTPS (local port 8443, scheme https, secure), HTTP/2 over TLS and over clear text with prior knowledge (`%H` is HTTP/2, `%b` is `-` because bytesWritten stays 0 on an HTTP/2 stream), HTTP/1.0 keep-alive-less requests, and X-Forwarded-Proto ignored without proxy-headers. The local address is the container's on the oracle, hence masked.",
+  "mask": [
+    "A=[0-9a-f.:]+\\|",
+    "\"public_key\":\"[^\"]*\"",
+    "\"scopes_supported\":\\[[^\\]]*\\]"
+  ],
+  "files": {
+    "conf/tls.crt": { "fixture": "https/localhost.crt" },
+    "conf/tls.key": { "fixture": "https/localhost.key" }
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--http-relative-path=/kc",
+        "--https-certificate-file=/opt/keycloak/conf/tls.crt",
+        "--https-certificate-key-file=/opt/keycloak/conf/tls.key",
+        "--http-access-log-enabled=true",
+        "--http-access-log-pattern=A=%A|p=%p|H=%H|r=%r|R=%R|U=%U|sch=%{SCHEME}|sec=%{SECURE}|tp=%{TRANSPORT_PROTOCOL}|s=%s|b=%b"
+      ],
+      "env": {
+        "KEYCLOAK_RS_BIND_PORTS": "8080:0,8443:0,9000:0"
+      },
+      "server": true,
+      "steps": [
+        { "port": "http", "method": "GET", "path": "/kc/realms/master?x=1" },
+        { "port": "http", "method": "GET", "path": "/kc/realms/master", "version": "HTTP/1.0" },
+        { "port": "http", "method": "GET", "path": "/kc/realms/master", "http2": true },
+        { "port": "http", "method": "GET", "path": "/kc/realms/master", "headers": { "X-Forwarded-Proto": "https" } },
+        { "port": "https", "scheme": "https", "method": "GET", "path": "/kc/realms/master" },
+        { "port": "https", "scheme": "https", "method": "GET", "path": "/kc/realms/master", "http2": true },
+        { "port": "https", "scheme": "https", "method": "GET", "path": "/", "http2": true }
+      ]
+    }
+  ]
+}
