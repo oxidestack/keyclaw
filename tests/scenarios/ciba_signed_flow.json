@@ -1,0 +1,137 @@
+{
+ "note": "a CIBA flow whose backchannel authentication request is a signed request object carrying the standard claims jti, iat, exp, nbf and aud besides its own: the auth_req_id still names the device the request created, so the token request after the authentication device's callback is answered.",
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "options": {
+  "args": [
+   "start-dev",
+   "--http-relative-path=/auth"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin",
+   "JAVA_OPTS_APPEND": "-Dauth.server.ssl.required=false -Dauth.server.http.port=8080"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+  "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+  "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]+)$",
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\"",
+  "\"auth_req_id\":\"(?<masked>[^\"]+)\"",
+  "\"bearerToken\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"uone\",\"enabled\":true,\"email\":\"u1@x.org\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"cs\", \"publicClient\": false, \"secret\": \"s1\", \"defaultClientScopes\": [], \"attributes\": {\"oidc.ciba.grant.enabled\": \"true\", \"use.jwks.string\": \"true\", \"jwks.string\": \"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"alg\\\": \\\"RS256\\\", \\\"n\\\": \\\"mgqj6OCD6MVTo7CvfITa6VQVcDdS_CUZpFisCn3EsCdaKJ0xna8XPuRjl3nN9NMzyeiAxXNWSduXOfxaMs--cXiTpAU3fvddIZ4Uyo5d-s9hbEg7L0FAEP7zuJkDsNckr8EmsKlTi6bUmvwLSsKHTtOat-ODOtHocrcuFn5HXkdZF67QsgC1bqq7SrYJj4eNGR77Gi5GkmEmSDGQblYJfHuFBQP-CF4USYGFZdekIjGO8YEEFcLSgmKzbPeWKdIz9ARfdYlXmRr2G6Fwf3bGuXIfDLB853MHlqUIeiD88fYx5T_OGj3VxzoCZ2GZx9guwcoueDxeBPeurHJMTno0ZQ\\\", \\\"e\\\": \\\"AQAB\\\"}]}\", \"ciba.backchannel.auth.request.signing.alg\": \"RS256\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3M6czE="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiIxMTExMTExMS0yMjIyLTQzMzMtODQ0NC01NTU1NTU1NTU1NTUiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6NDEwMDAwMDAwMCwibmJmIjoxODAwMDAwMDAwLCJzY29wZSI6Im9wZW5pZCIsIm1heF9hZ2UiOjYwMCwiY3VzdG9tX2NsYWltX3p3ZWkiOiJnZWxiIiwiYXVkIjpbImh0dHA6Ly9sb2NhbGhvc3QvYXV0aC9yZWFsbXMvZGVtbyIsImh0dHBzOi8vZXhhbXBsZS5jb20iXSwibG9naW5faGludCI6InVvbmUiLCJiaW5kaW5nX21lc3NhZ2UiOiJCQVNUSU9OIn0.GB2naIu-HzaFYddNyFH1q4yWq89QkuVM_ee-fgVASyTGImtb1nftKwLPwb4SeHFhyrlEdUYpJTeiZsr1fIT-jmd36Cd8dlHdCZZ0gA88adiZbFLF_JjqEFQmtWYCOQ2pF_iv5jzbzJ_SzvJc2Mhtt_bTJ3DmbitBXkRfH5klnPtSSFnaLOXqFTKMVdgBm_T_s57keJaT4f26gVOEr3bBo7u7Gi8y1p23dEYC4MTFbXKTdx-lpUJy5U-V2OFg9BhoJDwn-SZ8Qt3whgV1yYn6REwIHWlmCz3CvwOQdJ7ETPrpiI_ZcHXHk7gOO_VzUnLezuOnV-6sqZvh9Fr4OVGGPg",
+   "capture": {
+    "a1": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/auth/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=BASTION",
+   "capture": {
+    "bt1": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt1}}"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/auth/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3M6czE="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{a1}}",
+   "compare_body": false
+  }
+ ]
+}

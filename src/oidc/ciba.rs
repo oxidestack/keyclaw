@@ -790,7 +790,10 @@ async fn authenticate(
         auth_result_id: crypto::uuid_v4(),
         binding_message: parsed.binding_message.clone(),
         acr_values: parsed.acr_values.clone(),
-        other: parsed.additional.clone(),
+        // `setOtherClaims` fills a `HashMap`: the channel request and the `auth_req_id` carry them in its order.
+        other: crate::storage::model_upgrade::java_hash_order(parsed.additional.clone(), |p| {
+            p.0.as_str()
+        }),
     };
     // The client's default scopes shown on the consent screen follow the requested ones.
     let mut shown = String::from(scope);
@@ -1118,7 +1121,13 @@ fn apply_claims(
         parsed.requested_expiry = Some(v);
     }
     int("max_age")?;
-    for (name, value) in claims {
+    // `keySet()` is a `HashSet` of the claim names, so the five that fit in the additional parameters are the first
+    // five in its iteration order, and `jti`, `iat`, `exp` and `aud` of the request object are among the candidates
+    // as any other claim.
+    let names =
+        crate::storage::model_upgrade::java_hash_order(claims.keys().collect(), |k| k.as_str());
+    for name in names {
+        let value = &claims[name];
         if READ.contains(&name.as_str())
             || matches!(
                 name.as_str(),
