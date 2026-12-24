@@ -572,6 +572,9 @@ pub enum Shape {
     /// A Java enum: its constants by name, or a JSON integer (or a string of digits) as the constant's index
     /// (`ALLOW_COERCION_OF_SCALARS`); `""`, floats and any other string fail.
     Enum(&'static [&'static str]),
+    /// A class with a public single-`String` constructor (a delegating creator): a JSON string binds as that
+    /// constructor's argument, which sets the named property; an object binds as the class.
+    Creator(&'static Class, &'static str),
 }
 
 /// A bean class: its simple name (for the unknown-property message) and the properties Jackson knows.
@@ -687,7 +690,8 @@ impl Parser<'_> {
                     }
                 }
             }
-            (Shape::Map(_) | Shape::Class(_) | Shape::Lenient(_), b'{') => {
+            (Shape::Creator(_, _), b'"') => self.value(),
+            (Shape::Map(_) | Shape::Class(_) | Shape::Lenient(_) | Shape::Creator(..), b'{') => {
                 self.i += 1;
                 let mut members = Vec::new();
                 self.ws();
@@ -709,40 +713,42 @@ impl Parser<'_> {
                     self.ws();
                     let member = match shape {
                         Shape::Map(value) => *value,
-                        Shape::Class(class) | Shape::Lenient(class) => match class.shape(&key) {
-                            Some(s) => s,
-                            None if matches!(shape, Shape::Lenient(_)) => {
-                                // Skipped as `ignoreUnknown` skips it (`skipChildren`); it does not bind.
-                                self.value()?;
-                                self.ws();
-                                match self.peek() {
-                                    Some(b',') => {
-                                        self.i += 1;
-                                        continue;
+                        Shape::Class(class) | Shape::Lenient(class) | Shape::Creator(class, _) => {
+                            match class.shape(&key) {
+                                Some(s) => s,
+                                None if matches!(shape, Shape::Lenient(_)) => {
+                                    // Skipped as `ignoreUnknown` skips it (`skipChildren`); it does not bind.
+                                    self.value()?;
+                                    self.ws();
+                                    match self.peek() {
+                                        Some(b',') => {
+                                            self.i += 1;
+                                            continue;
+                                        }
+                                        Some(b'}') => {
+                                            self.i += 1;
+                                            return Ok(Json::Object(members));
+                                        }
+                                        _ => return Err(BindError::Syntax),
                                     }
-                                    Some(b'}') => {
+                                }
+                                None => {
+                                    // Located after the value's first token, as for the root object.
+                                    let vstart = self.peek().ok_or(BindError::Syntax)?;
+                                    self.first_token()?;
+                                    if vstart == b'"' {
                                         self.i += 1;
-                                        return Ok(Json::Object(members));
                                     }
-                                    _ => return Err(BindError::Syntax),
+                                    let (line, column) = self.location();
+                                    *rejected = class.name;
+                                    return Err(BindError::Unrecognized {
+                                        field: key,
+                                        line,
+                                        column,
+                                    });
                                 }
                             }
-                            None => {
-                                // Located after the value's first token, as for the root object.
-                                let vstart = self.peek().ok_or(BindError::Syntax)?;
-                                self.first_token()?;
-                                if vstart == b'"' {
-                                    self.i += 1;
-                                }
-                                let (line, column) = self.location();
-                                *rejected = class.name;
-                                return Err(BindError::Unrecognized {
-                                    field: key,
-                                    line,
-                                    column,
-                                });
-                            }
-                        },
+                        }
                         _ => unreachable!(),
                     };
                     let v = self.bind_value(member, rejected)?;
@@ -758,7 +764,14 @@ impl Parser<'_> {
                     }
                 }
             }
-            (Shape::List(_) | Shape::Map(_) | Shape::Class(_) | Shape::Lenient(_), _) => {
+            (
+                Shape::List(_)
+                | Shape::Map(_)
+                | Shape::Class(_)
+                | Shape::Lenient(_)
+                | Shape::Creator(..),
+                _,
+            ) => {
                 self.value()?;
                 Err(BindError::Mapping)
             }
@@ -3186,4 +3199,32 @@ mod tests {
             Err((BindError::Unrecognized { .. }, "Strict"))
         ));
     }
+
+    #[test]
+    fn a_creator_class_binds_from_a_string_or_an_object() {
+        static OWNER: Class = Class {
+            name: "Owner",
+            properties: &[("id", Shape::Str)],
+        };
+        static HOLDER: Class = Class {
+            name: "Holder",
+            properties: &[("owner", Shape::Creator(&OWNER, "id"))],
+        };
+        assert!(bind(br#"{"owner":"u1"}"#, &HOLDER).is_ok());
+        assert!(bind(br#"{"owner":{"id":"u1"}}"#, &HOLDER).is_ok());
+        assert_eq!(
+            bind(br#"{"owner":1}"#, &HOLDER).unwrap_err().0,
+            BindError::Mapping
+        );
+        assert!(matches!(
+            bind(br#"{"owner":{"x":1}}"#, &HOLDER),
+            Err((BindError::Unrecognized { .. }, "Owner"))
+        ));
+    }
+}
+
+/// The names a class accepts through a setter of another name and never writes: Jackson reads them, `uris` and `scopes`
+/// are what it writes back.
+pub fn setter_only(class: &str, name: &str) -> bool {
+    class == "ResourceRepresentation" && matches!(name, "uri" | "resource_scopes")
 }
