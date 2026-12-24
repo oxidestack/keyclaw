@@ -8,7 +8,7 @@
 //!   `XMLSignatureUtil.validate`: every `ds:Signature` of the document validates (its `SignedInfo` canonicalized and
 //!   verified, each `Reference` dereferenced by `ID`, transformed and digested) and the document element is among the
 //!   signed nodes, or else every assertion is. `validateSingleNode` tries the key the signature's `KeyInfo` names
-//!   (`KeyName`, the first `X509Certificate`) when the locator has it, and only it; else every key.
+//!   (`KeyName`, the first `X509Certificate`, a `KeyValue`) when the locator has it, and only it; else every key.
 //!
 //! The keys come from `createKeyLocatorForClient` ([`client_locator`]): the client's metadata descriptor
 //! (`saml.useMetadataDescriptorUrl` with a `saml.metadataDescriptorUrl`; [`super::metadata_keys`]) or its
@@ -17,7 +17,7 @@
 //! plain `Result<(), String>` whose message only explains.
 //!
 //! Canonicalization is bergshamra-c14n over the `uppsala` DOM. Not ported: XPath and XSLT transforms, references
-//! outside the document, a `KeyValue` in `KeyInfo`.
+//! outside the document, a `KeyValue` that is not an RSA, DSA or EC key.
 
 use bergshamra_c14n::C14nMode;
 use bergshamra_xml::NodeSet;
@@ -27,6 +27,7 @@ use super::metadata_keys::{self, Use};
 use crate::realm::model::Client;
 
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
+const DSIG11_NS: &str = "http://www.w3.org/2009/xmldsig11#";
 const EXC_NS: &str = "http://www.w3.org/2001/10/xml-exc-c14n#";
 const ENVELOPED: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 /// `KeycloakKeySamlExtensionGenerator.NS_URI`.
@@ -110,12 +111,96 @@ impl Certificate {
         now >= self.not_before && now <= self.not_after
     }
 
-    /// `getSubjectX500Principal().getName()` (RDNs joined by `,`).
+    /// `getSubjectDN().getName()` (RDNs joined by `,`), for log lines.
     pub fn subject_name(&self) -> String {
         crate::realm::saml_metadata::subject_dn(&self.der)
             .map(|dn| dn.replace(", ", ","))
             .unwrap_or_default()
     }
+
+    /// `getSubjectX500Principal().getName()`: `X500Name.getRFC2253Name`, the RDNs last first joined by `,`, each
+    /// `AVA.toRFC2253String`: a keyword for the RFC 2253 ones (CN, C, L, ST, O, OU, STREET, DC, UID), else the dotted
+    /// OID; the value as `#` and the hex of its DER when the type is OID-named or not a string type, else the string
+    /// with `,+<>;"\#=` escaped, a leading or trailing space escaped.
+    pub fn subject_rfc2253(&self) -> String {
+        use x509_cert::der::{Decode, Encode, Tagged};
+        let Ok(cert) = x509_cert::Certificate::from_der(&self.der) else {
+            return String::new();
+        };
+        let mut rdns: Vec<String> = cert
+            .tbs_certificate
+            .subject
+            .0
+            .iter()
+            .map(|rdn| {
+                rdn.0
+                    .iter()
+                    .map(|ava| {
+                        let oid = ava.oid.to_string();
+                        let keyword = match oid.as_str() {
+                            "2.5.4.3" => Some("CN"),
+                            "2.5.4.6" => Some("C"),
+                            "2.5.4.7" => Some("L"),
+                            "2.5.4.8" => Some("ST"),
+                            "2.5.4.10" => Some("O"),
+                            "2.5.4.11" => Some("OU"),
+                            "2.5.4.9" => Some("STREET"),
+                            "0.9.2342.19200300.100.1.25" => Some("DC"),
+                            "0.9.2342.19200300.100.1.1" => Some("UID"),
+                            _ => None,
+                        };
+                        // PrintableString, T61String, IA5String, GeneralString, BMPString, UTF8String.
+                        let is_string = matches!(
+                            ava.value.tag().octet(),
+                            0x13 | 0x14 | 0x16 | 0x1b | 0x1e | 0x0c
+                        );
+                        match keyword {
+                            Some(k) if is_string => {
+                                let value = String::from_utf8_lossy(ava.value.value());
+                                format!("{k}={}", escape_rfc2253(&value))
+                            }
+                            _ => {
+                                let der = ava.value.to_der().unwrap_or_default();
+                                let hex: String = der.iter().map(|b| format!("{b:02x}")).collect();
+                                format!("{}=#{hex}", keyword.unwrap_or(&oid))
+                            }
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("+")
+            })
+            .collect();
+        rdns.reverse();
+        rdns.join(",")
+    }
+}
+
+/// `AVA.toRFC2253String`'s escaping of a string value.
+fn escape_rfc2253(value: &str) -> String {
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            // `#` and `=` too, wherever they stand (recorded from the oracle).
+            ',' | '+' | '<' | '>' | ';' | '"' | '\\' | '#' | '=' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\u{0}' => out.push_str("\\00"),
+            _ => out.push(c),
+        }
+    }
+    let chars: Vec<char> = out.chars().collect();
+    let blank = |c: &char| *c == ' ' || *c == '\r';
+    let lead = chars.iter().position(|c| !blank(c)).unwrap_or(chars.len());
+    let trail = chars.iter().rposition(|c| !blank(c));
+    let mut escaped = String::new();
+    for (i, c) in chars.iter().enumerate() {
+        if i < lead || trail.is_none_or(|t| i > t) {
+            escaped.push('\\');
+        }
+        escaped.push(*c);
+    }
+    escaped
 }
 
 /// `SamlProtocolUtils.getPublicKey(samlClient.getClientSigningCertificate())`.
@@ -681,6 +766,13 @@ fn key_info_key(
                 return Ok(key);
             }
             None
+        } else if is(doc, xs, DSIG_NS, "KeyValue") {
+            // `KeyValue.getPublicKey` then `getKey(Key)`; a value the JDK cannot turn into a key is a
+            // `KeyException`, which fails the selection and leaves the key unlocated.
+            match key_value_spki(doc, xs) {
+                Some(encoded) => locator.by_key(&encoded).map_err(Failure::Load)?,
+                None => None,
+            }
         } else {
             None
         };
@@ -689,6 +781,89 @@ fn key_info_key(
         }
     }
     Ok(None)
+}
+
+/// One DER element.
+fn der_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    match content.len() {
+        n if n < 0x80 => out.push(n as u8),
+        n if n < 0x100 => out.extend([0x81, n as u8]),
+        n => out.extend([0x82, (n >> 8) as u8, n as u8]),
+    }
+    out.extend(content);
+    out
+}
+
+/// A positive INTEGER from its big-endian magnitude.
+fn der_integer(magnitude: &[u8]) -> Vec<u8> {
+    let start = magnitude
+        .iter()
+        .position(|&b| b != 0)
+        .unwrap_or(magnitude.len().saturating_sub(1));
+    let mut bytes = magnitude[start..].to_vec();
+    if bytes.first().is_none_or(|b| b & 0x80 != 0) {
+        bytes.insert(0, 0);
+    }
+    der_tlv(0x02, &bytes)
+}
+
+/// The `SubjectPublicKeyInfo` DER (`Key.getEncoded()`) of the key a `ds:KeyValue` holds: `RSAKeyValue`, `DSAKeyValue`
+/// or `ECKeyValue` (`DOMKeyValue.RSA`, `.DSA`, `.EC`).
+fn key_value_spki(doc: &Document, key_value: NodeId) -> Option<Vec<u8>> {
+    use rsa::pkcs8::EncodePublicKey;
+    let value = child_elements(doc, key_value).into_iter().next()?;
+    let part = |name: &str| -> Option<Vec<u8>> {
+        let el = child(doc, value, name)?;
+        base64_lenient(&text(doc, el))
+    };
+    if is(doc, value, DSIG_NS, "RSAKeyValue") {
+        let key = crate::crypto::rsa_public_key(&part("Modulus")?, &part("Exponent")?)?;
+        return Some(key.to_public_key_der().ok()?.as_bytes().to_vec());
+    }
+    if is(doc, value, DSIG_NS, "DSAKeyValue") {
+        // `X509EncodedKeySpec` of a DSA key: `id-dsa` with `Dss-Parms` (p, q, g) and the INTEGER y in the bit string.
+        let int = |name: &str| part(name).map(|b| der_integer(&b));
+        let params = der_tlv(0x30, &[int("P")?, int("Q")?, int("G")?].concat());
+        let algorithm = der_tlv(
+            0x30,
+            &[
+                der_tlv(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01]),
+                params,
+            ]
+            .concat(),
+        );
+        let mut bits = vec![0];
+        bits.extend(int("Y")?);
+        return Some(der_tlv(0x30, &[algorithm, der_tlv(0x03, &bits)].concat()));
+    }
+    if is(doc, value, DSIG11_NS, "ECKeyValue") {
+        use x509_cert::der::Encode;
+        let curve = child_elements(doc, value)
+            .into_iter()
+            .find(|&c| is(doc, c, DSIG11_NS, "NamedCurve"))
+            .and_then(|c| doc.get_attribute(c, "URI").map(str::to_owned))?;
+        let oid = curve.strip_prefix("urn:oid:")?;
+        if !matches!(oid, "1.2.840.10045.3.1.7" | "1.3.132.0.34" | "1.3.132.0.35") {
+            return None;
+        }
+        let point = base64_lenient(&text(
+            doc,
+            child_elements(doc, value)
+                .into_iter()
+                .find(|&c| is(doc, c, DSIG11_NS, "PublicKey"))?,
+        ))?;
+        let curve = x509_cert::der::asn1::ObjectIdentifier::new(oid).ok()?;
+        let info = x509_cert::spki::SubjectPublicKeyInfoOwned {
+            algorithm: x509_cert::spki::AlgorithmIdentifierOwned {
+                oid: "1.2.840.10045.2.1".parse().ok()?,
+                parameters: Some(x509_cert::der::Any::encode_from(&curve).ok()?),
+            },
+            subject_public_key: x509_cert::der::asn1::BitString::from_bytes(&point).ok()?,
+        };
+        return info.to_der().ok();
+    }
+    None
 }
 
 /// `validateSingleNode`: the `SignedInfo`'s signature value with the `KeyInfo`'s key when the locator has it (and only
@@ -835,6 +1010,58 @@ fn validate_reference(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn certificate_of(base64: &str) -> Certificate {
+        Certificate::from_base64(base64).expect("a certificate")
+    }
+
+    #[test]
+    fn a_subject_reads_as_the_jdks_rfc2253_name() {
+        for (cert, name) in [
+            (
+                "MIIDeDCCAmCgAwIBAgIDVNiKMA0GCSqGSIb3DQEBCwUAMFMxCzAJBgNVBAYTAlVTMQswCQYDVQQIDAJDQTELMAkGA1UEBwwCU0YxDDAKBgNVBAoMA09yZzENMAsGA1UECwwEVW5pdDENMAsGA1UEAwwEZnVsbDAgFw0yNjEyMjQwNDIyMDZaGA8yMTI2MTEzMDA0MjIwNlowUzELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkNBMQswCQYDVQQHDAJTRjEMMAoGA1UECgwDT3JnMQ0wCwYDVQQLDARVbml0MQ0wCwYDVQQDDARmdWxsMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9XzjXgH/g7IGrxmhhJAJVSHG6BZxGQ2yIyzsllhhRghBQD2/t3cxJZj+z2hJesBqNJ4T9006uXCUxhEqfo0iN5PFHYNURsP8OFJ9BplVxNSBS0cu7HOJhavvNs/ZhfrJ/h/oI9g2xR+PVAZVrCjc25swxouCOXBZvMN75EBUE5Vy20qVH7U0iGrZdi4CpZK58uhnIWmRGB8/nKKdoKR3ekp3oXTnuE6izbHBhqAS88pMJoZSN52IUpLdZauMdTTayrTLTn4YwoeGJCEEOGhkmYDBu83feBKtV2nginmsRKr1OOAyNDtLJRH94ymrUhfLYGtE7Xk9/lf5lSJoXD+oywIDAQABo1MwUTAdBgNVHQ4EFgQUA3uuXcuhV3D6ICHRkwUqyCrCLlgwHwYDVR0jBBgwFoAUA3uuXcuhV3D6ICHRkwUqyCrCLlgwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAiTsvg2+zOKvdUH2M+c0bhHXpSkpUd29cF2QSEvBSGgrRo8N64saZl4OlRBMG/SW5Sz9kDQulMK6VWmY9DSe1bDE+c1O829kgJmuhRcwxsmpIlyMuIUyQ4cPLrf7hIb1J1kJ3rW4NV/G3XK9eKpzhFF5m58iK60B0vC1V+Gsf6/1xX0a/DxGJvF4g/G0OUlLRa93hxAebpR9eQ8rskeuiyUtQtQhGw3zSCVkro9P+v0IEdM2Y+kl5hnfJLSn54OciJ03ldo5FFz2SpC2UPGJcGaUt24zUIQ+L0A1EaRo2raMQJ8/iqzmd46+mTkjb1eXMO/YMBQj0krkRA7PkdkMUCg==",
+                "CN=full,OU=Unit,O=Org,L=SF,ST=CA,C=US",
+            ),
+            (
+                "MIIDIjCCAgqgAwIBAgIDVNiKMA0GCSqGSIb3DQEBCwUAMCgxDzANBgNVBAoMBkE7QjxDPjEVMBMGA1UEAwwMRG9lLCBKb2huK0pyMCAXDTI2MTIyNDA0MjIwNloYDzIxMjYxMTMwMDQyMjA2WjAoMQ8wDQYDVQQKDAZBO0I8Qz4xFTATBgNVBAMMDERvZSwgSm9obitKcjCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAPV8414B/4OyBq8ZoYSQCVUhxugWcRkNsiMs7JZYYUYIQUA9v7d3MSWY/s9oSXrAajSeE/dNOrlwlMYRKn6NIjeTxR2DVEbD/DhSfQaZVcTUgUtHLuxziYWr7zbP2YX6yf4f6CPYNsUfj1QGVawo3NubMMaLgjlwWbzDe+RAVBOVcttKlR+1NIhq2XYuAqWSufLoZyFpkRgfP5yinaCkd3pKd6F057hOos2xwYagEvPKTCaGUjediFKS3WWrjHU02sq0y05+GMKHhiQhBDhoZJmAwbvN33gSrVdp4Ip5rESq9TjgMjQ7SyUR/eMpq1IXy2BrRO15Pf5X+ZUiaFw/qMsCAwEAAaNTMFEwHQYDVR0OBBYEFAN7rl3LoVdw+iAh0ZMFKsgqwi5YMB8GA1UdIwQYMBaAFAN7rl3LoVdw+iAh0ZMFKsgqwi5YMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAL1a+uDqaagTxfaeoUuKetr1mEhvAjeXjQpKbztbLf2gHRRsKJH1c6Mah2XgAy1W/J5QCKns7RYEU4jzkPYPdTt8rjE9qcwrPzpCkTwd0rOjKQyaFxzcmZZ09Gkb+tbs6+/Iwp64MbQAjXfcCC3iGyFMbGZ/KzHElT/XPcMuRuvu9kk1ccH3GSio+qlo/rLFnTcPbWJTJf+OLLMwIp4gdmbVUwcwC3uTDg2seOlLO7ng2p8JNlqwAIekj/N/ACwh8dCGIsPmT9W3DzjotiNcVyzxkqkFq2TcGHv08Flt+Fk3NF99z3hBwI0c967tLxYThpUJ8VFFoWfMUcTNayyN+5Q=",
+                r"CN=Doe\, John\+Jr,O=A\;B\<C\>",
+            ),
+            (
+                "MIIDHDCCAgSgAwIBAgIDVNiKMA0GCSqGSIb3DQEBCwUAMCUxFDASBgkqhkiG9w0BCQEWBWFAYi5jMQ0wCwYDVQQDDARtYWlsMCAXDTI2MTIyNDA0MjIwNloYDzIxMjYxMTMwMDQyMjA2WjAlMRQwEgYJKoZIhvcNAQkBFgVhQGIuYzENMAsGA1UEAwwEbWFpbDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAPV8414B/4OyBq8ZoYSQCVUhxugWcRkNsiMs7JZYYUYIQUA9v7d3MSWY/s9oSXrAajSeE/dNOrlwlMYRKn6NIjeTxR2DVEbD/DhSfQaZVcTUgUtHLuxziYWr7zbP2YX6yf4f6CPYNsUfj1QGVawo3NubMMaLgjlwWbzDe+RAVBOVcttKlR+1NIhq2XYuAqWSufLoZyFpkRgfP5yinaCkd3pKd6F057hOos2xwYagEvPKTCaGUjediFKS3WWrjHU02sq0y05+GMKHhiQhBDhoZJmAwbvN33gSrVdp4Ip5rESq9TjgMjQ7SyUR/eMpq1IXy2BrRO15Pf5X+ZUiaFw/qMsCAwEAAaNTMFEwHQYDVR0OBBYEFAN7rl3LoVdw+iAh0ZMFKsgqwi5YMB8GA1UdIwQYMBaAFAN7rl3LoVdw+iAh0ZMFKsgqwi5YMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAAQsZhdCOEonAe9S1mX0gCnpYcsgMx2uKDUieuWpFJqWs7EzV7DsQBxAlUKqG2Gpi+p13/y0bi0RsFihGdjprUoKgwGI64utnksHxC71vVzJUN6y0+nPit971P+0ZVU9QJi4N1t8JSLyXJYcST6rFwe594wP3YszrVsbE+UPKLwVq5bUgIfxhV/TvY6cQHd2TFLiUTkGaTt/xyyIrQo/cD+98c+/9yogpNZKMuNHGo7fxZtEAN8Q+m0UcEC/AsdhpJ1m2ayw0f1v0qG4GuoVQBrhiiwWb/5qb49aJe89RktVgnyvnojbpKkG+Vztz4dUymIX9T+oqE0q/rEWMTme54E=",
+                "CN=mail,1.2.840.113549.1.9.1=#16056140622e63",
+            ),
+            (
+                "MIIC8zCCAdugAwIBAgIEEp55IjANBgkqhkiG9w0BAQsFADAQMQ4wDAYDVQQDDAUjaGFzaDAgFw0yNjEyMjQwNDU0MjRaGA8yMTI2MTEzMDA0NTQyNFowEDEOMAwGA1UEAwwFI2hhc2gwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQD1fONeAf+DsgavGaGEkAlVIcboFnEZDbIjLOyWWGFGCEFAPb+3dzElmP7PaEl6wGo0nhP3TTq5cJTGESp+jSI3k8Udg1RGw/w4Un0GmVXE1IFLRy7sc4mFq+82z9mF+sn+H+gj2DbFH49UBlWsKNzbmzDGi4I5cFm8w3vkQFQTlXLbSpUftTSIatl2LgKlkrny6GchaZEYHz+cop2gpHd6SnehdOe4TqLNscGGoBLzykwmhlI3nYhSkt1lq4x1NNrKtMtOfhjCh4YkIQQ4aGSZgMG7zd94Eq1XaeCKeaxEqvU44DI0O0slEf3jKatSF8tga0TteT3+V/mVImhcP6jLAgMBAAGjUzBRMB0GA1UdDgQWBBQDe65dy6FXcPogIdGTBSrIKsIuWDAfBgNVHSMEGDAWgBQDe65dy6FXcPogIdGTBSrIKsIuWDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDicBiTPw6OeCb5P7fhUZwNGZN5yzR+1GWUhNJqr9jyzI6TnHzKIoAj+0Q8/z2tBjoxypAG/VY1sT6cnbVtDTtCbZYq6NIGTZbOOCQIOiz1P6xOappuOdJ/a1F/36ltpejAYQ1mbVH8eZZy+XDFybJvgoPe6/mXEE1WqKwl+/OyBXU6ue4ZEW42/lVa3K/Y3HgLQQPIEh7IgsBwPF/9UZz8YeXLCYa+BWW4e4iBFxUnvtkksf3TfMY4lF/YpOEjgNlO2fLRBx/Zm1QagkpPbkFn1KzAtxdslcZINx4A5uAZRO85hDv0tabX/FOu6IwRKniBDKHiD9saAMEccw2uhgWY",
+                r"CN=\#hash",
+            ),
+            (
+                "MIIC/TCCAeWgAwIBAgIEEp55IjANBgkqhkiG9w0BAQsFADAVMRMwEQYDVQQDDApiYWNrXHNsYXNoMCAXDTI2MTIyNDA0NTQyNFoYDzIxMjYxMTMwMDQ1NDI0WjAVMRMwEQYDVQQDDApiYWNrXHNsYXNoMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9XzjXgH/g7IGrxmhhJAJVSHG6BZxGQ2yIyzsllhhRghBQD2/t3cxJZj+z2hJesBqNJ4T9006uXCUxhEqfo0iN5PFHYNURsP8OFJ9BplVxNSBS0cu7HOJhavvNs/ZhfrJ/h/oI9g2xR+PVAZVrCjc25swxouCOXBZvMN75EBUE5Vy20qVH7U0iGrZdi4CpZK58uhnIWmRGB8/nKKdoKR3ekp3oXTnuE6izbHBhqAS88pMJoZSN52IUpLdZauMdTTayrTLTn4YwoeGJCEEOGhkmYDBu83feBKtV2nginmsRKr1OOAyNDtLJRH94ymrUhfLYGtE7Xk9/lf5lSJoXD+oywIDAQABo1MwUTAdBgNVHQ4EFgQUA3uuXcuhV3D6ICHRkwUqyCrCLlgwHwYDVR0jBBgwFoAUA3uuXcuhV3D6ICHRkwUqyCrCLlgwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEA3HQ6RxOx8S0NBq9eZmfLvM51AcA8S2+9Ue3Lg7X4s8TIh4yqaagzuWaG1v7qRBPS/sJFu0N+YZHQKa5lzJ4O3lfeeg3HCOLVrqBFIsW3iKm8eRlQGDT/5mIMsM/GuaQGEtLxRDTdo9RqsrY8vL1WGZZophVlSNCPwd4REIkkleU2FwuOKDWtqme6v4Z6juF/yUi+F5Tz0OHHginoaspszm2bFkf/PombX+HIkEgtCdWAmWINPnhFlNdNJnTgeklnkk/qK+cxZEb8G6VOXl3gy1qdOsA9TgKlb9UV7dihTLkU57mU0RUieUN5ubOjBejcmuyvTz5MjkYIc1tfQUHnyA==",
+                r"CN=back\\slash",
+            ),
+            (
+                "MIIDFDCCAfygAwIBAgIDVNiKMA0GCSqGSIb3DQEBCwUAMCExDzANBgNVBAsMBnRyYWlsIDEOMAwGA1UEAwwFIGxlYWQwIBcNMjYxMjI0MDQyMjA2WhgPMjEyNjExMzAwNDIyMDZaMCExDzANBgNVBAsMBnRyYWlsIDEOMAwGA1UEAwwFIGxlYWQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQD1fONeAf+DsgavGaGEkAlVIcboFnEZDbIjLOyWWGFGCEFAPb+3dzElmP7PaEl6wGo0nhP3TTq5cJTGESp+jSI3k8Udg1RGw/w4Un0GmVXE1IFLRy7sc4mFq+82z9mF+sn+H+gj2DbFH49UBlWsKNzbmzDGi4I5cFm8w3vkQFQTlXLbSpUftTSIatl2LgKlkrny6GchaZEYHz+cop2gpHd6SnehdOe4TqLNscGGoBLzykwmhlI3nYhSkt1lq4x1NNrKtMtOfhjCh4YkIQQ4aGSZgMG7zd94Eq1XaeCKeaxEqvU44DI0O0slEf3jKatSF8tga0TteT3+V/mVImhcP6jLAgMBAAGjUzBRMB0GA1UdDgQWBBQDe65dy6FXcPogIdGTBSrIKsIuWDAfBgNVHSMEGDAWgBQDe65dy6FXcPogIdGTBSrIKsIuWDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBE5z59mvra2J4aduKcVjO/IwYnLd/0MZVR4eT1NCVPFszh2Y3X9HwsA0LXfLB9YHjQ4/uNVViRBIXIy/JcmTC89oCoSDCDocMOkPK7jT6+pSuW4Gsx6ZCZbKOdIiuiUBswrT1Lp9H+r5kPM/pw9ohHgmAi5QqIjcOoOQ87wwFLsENYVADfBXPDcBOexvcsxrElsIUdM3NjwxCjaZ/Yw4eq9TFxHUGeNaQFqMEI0FrNbx1eowyVqvB1oCoZpPgNRv8eTOYQcyU1jfaBTvk5gQObQ3f6bpkImxjgQ+A6v8uo+bEY5zV2RsTV9QN2MWVtb1Td/95U2dBJ3acOhPVRE17D",
+                r"CN=\ lead,OU=trail\ ",
+            ),
+        ] {
+            assert_eq!(certificate_of(cert).subject_rfc2253(), name);
+        }
+    }
+
+    #[test]
+    fn a_key_value_is_the_certificates_subject_public_key_info() {
+        let xml = r#"<ds:KeyValue xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:RSAKeyValue><ds:Modulus>9XzjXgH/g7IGrxmhhJAJVSHG6BZxGQ2yIyzsllhhRghBQD2/t3cxJZj+z2hJesBqNJ4T9006uXCUxhEqfo0iN5PFHYNURsP8OFJ9BplVxNSBS0cu7HOJhavvNs/ZhfrJ/h/oI9g2xR+PVAZVrCjc25swxouCOXBZvMN75EBUE5Vy20qVH7U0iGrZdi4CpZK58uhnIWmRGB8/nKKdoKR3ekp3oXTnuE6izbHBhqAS88pMJoZSN52IUpLdZauMdTTayrTLTn4YwoeGJCEEOGhkmYDBu83feBKtV2nginmsRKr1OOAyNDtLJRH94ymrUhfLYGtE7Xk9/lf5lSJoXD+oyw==</ds:Modulus><ds:Exponent>AQAB</ds:Exponent></ds:RSAKeyValue></ds:KeyValue>"#;
+        let doc = uppsala::parse(xml).expect("xml");
+        let value = doc.document_element().expect("element");
+        assert_eq!(
+            key_value_spki(&doc, value),
+            Some(certificate_of("MIIC8DCCAdigAwIBAgIDVNiKMA0GCSqGSIb3DQEBCwUAMA8xDTALBgNVBAMMBGt2LWEwIBcNMjYxMjI0MDQyMjA2WhgPMjEyNjExMzAwNDIyMDZaMA8xDTALBgNVBAMMBGt2LWEwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQD1fONeAf+DsgavGaGEkAlVIcboFnEZDbIjLOyWWGFGCEFAPb+3dzElmP7PaEl6wGo0nhP3TTq5cJTGESp+jSI3k8Udg1RGw/w4Un0GmVXE1IFLRy7sc4mFq+82z9mF+sn+H+gj2DbFH49UBlWsKNzbmzDGi4I5cFm8w3vkQFQTlXLbSpUftTSIatl2LgKlkrny6GchaZEYHz+cop2gpHd6SnehdOe4TqLNscGGoBLzykwmhlI3nYhSkt1lq4x1NNrKtMtOfhjCh4YkIQQ4aGSZgMG7zd94Eq1XaeCKeaxEqvU44DI0O0slEf3jKatSF8tga0TteT3+V/mVImhcP6jLAgMBAAGjUzBRMB0GA1UdDgQWBBQDe65dy6FXcPogIdGTBSrIKsIuWDAfBgNVHSMEGDAWgBQDe65dy6FXcPogIdGTBSrIKsIuWDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQCPUm0xI0/977yWw4nreBWVMcnNKF9mZSX9tobA7zMJn9HJnIFZvJl935qvl8IqY8GnTDHJUYGW2gFEe3ICesBWRfrvlleMoWs6thNG/EDjEd3W0wcfhGr/MDv+rIjKXAX8raIoze24RDRhMGmBqSs35++hmvSvKbljFqFqixBgKNo1QZAGvXLWI2L7DCNHZteKi4+5WCbxczG7cwNZIApJspYnbuFa5hoxMdoxAHZH/FLMT1Nvk+fZRHjSAZMpPArW/zESuIoZkXDdZBw5BK1ozHdBPkvLaEjxN6B8QAMD73pyig0ZcbLtkOVQi+GYI31tjhXpuwzd424/eiSZH1v5").encoded)
+        );
+        let bare = uppsala::parse(r#"<ds:KeyValue xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:Other/></ds:KeyValue>"#).expect("xml");
+        assert_eq!(
+            key_value_spki(&bare, bare.document_element().expect("element")),
+            None
+        );
+    }
 
     #[test]
     fn a_certificate_list_drops_expired_ones_and_refuses_unreadable_ones() {
