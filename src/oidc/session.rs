@@ -41,7 +41,10 @@ impl NewSession {
         ObjectWriter::new()
             .str("brokerSessionId", self.broker_session_id.as_deref())
             .str("brokerUserId", self.broker_user_id.as_deref())
-            .str("ipAddress", Some(&self.ip_address))
+            .str(
+                "ipAddress",
+                Some(self.ip_address.as_str()).filter(|ip| !ip.is_empty()),
+            )
             .str("authMethod", Some(self.auth_method))
             .raw(
                 "rememberMe",

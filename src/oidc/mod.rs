@@ -41,6 +41,7 @@ pub mod organization;
 pub mod pairwise;
 pub mod par;
 pub mod password;
+pub mod pre_authorized;
 pub mod refresh;
 pub mod registration;
 pub mod reply;
@@ -590,6 +591,7 @@ fn grant_event_type(grant_type: &str) -> &'static str {
         token_exchange::GRANT_TYPE => "TOKEN_EXCHANGE",
         ciba::GRANT_TYPE => "AUTHREQID_TO_TOKEN",
         device::GRANT_TYPE => "OAUTH2_DEVICE_CODE_TO_TOKEN",
+        pre_authorized::GRANT_TYPE => "CODE_TO_TOKEN",
         uma_grant::GRANT_TYPE => "PERMISSION_TOKEN",
         _ => "LOGIN",
     }
@@ -632,7 +634,8 @@ async fn token<'a>(
         || grant_type == token_exchange::GRANT_TYPE && token_exchange::supported()
         || grant_type == ciba::GRANT_TYPE && ciba::supported()
         || grant_type == device::GRANT_TYPE && device::supported()
-        || grant_type == uma_grant::GRANT_TYPE && crate::authz::enabled();
+        || grant_type == uma_grant::GRANT_TYPE && crate::authz::enabled()
+        || grant_type == pre_authorized::GRANT_TYPE && pre_authorized::supported();
     if !served {
         return Answer::error(
             400,
@@ -648,6 +651,10 @@ async fn token<'a>(
     // `processGrantRequest` authenticates no client and checks no duplicate for the UMA grant.
     if grant_type == uma_grant::GRANT_TYPE {
         return uma_grant::grant(request, realm, &params, event).await;
+    }
+    // Nor is a client authenticated, or a parameter checked for duplicates, for the pre-authorized code grant.
+    if grant_type == pre_authorized::GRANT_TYPE {
+        return pre_authorized::grant(request, realm, &params, event).await;
     }
     let client = match client_auth::authenticate_client(request, realm, &params, event) {
         Ok(c) => c,

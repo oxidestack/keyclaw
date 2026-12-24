@@ -173,6 +173,8 @@ async fn issue<'a>(
         restricted_scopes: None,
         lightweight,
         response_event: Some(client_policies::Event::ServiceAccountTokenResponse),
+        authorization_details: None,
+        untracked: false,
     };
     password::issue(request, realm, client, grant, event, session_id).await
 }

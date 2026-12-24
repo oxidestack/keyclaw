@@ -1,0 +1,786 @@
+{
+ "note": "with oid4vc-vci the token endpoint serves the pre-authorized code grant: no client authentication (a wrong client id and secret are ignored, a disabled client is served), the code is read from the credential offer and is not consumed, the offer's user and client (the user must exist and be enabled) get a persistent user session without a remote address and the access token and the response carry the authorization_details of the offer's configurations or of the request (locations, claims validated against the configuration's metadata). Every refusal of the request's authorization_details is one answer. Tokens, ids, session ids, codes and nonces are random: masked.",
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=oid4vc-vci"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\"",
+  "\"scope\":\"(?<masked>(?:email profile|profile email))\"",
+  "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"time\":[0-9]+",
+  "\"(start|lastAccess)\":[0-9]+",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"createdTimestamp\":[0-9]+",
+  "\"nonce\":\"(?<masked>[^\"]+)\"",
+  "urn:oid4vci:code:(?<masked>[A-Za-z0-9]+)",
+  "credential-offer/(?<masked>[A-Za-z0-9_-]{20,})"
+ ],
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"vco\", \"enabled\": true, \"verifiableCredentialsEnabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"CODE_TO_TOKEN\", \"CODE_TO_TOKEN_ERROR\"]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc01\", \"name\": \"vc-jwt\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.credential_configuration_id\": \"jwt-cfg\", \"vc.format\": \"jwt_vc\", \"vc.verifiable_credential_type\": \"VerifiableCredential\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc01/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"email-claim\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"email\", \"userAttribute\": \"email\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc01/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"name-claim\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"name\", \"userAttribute\": \"firstName\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"vc-issuer\", \"enabled\": true, \"secret\": \"issuer-secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"webOrigins\": [\"http://good.example\"], \"attributes\": {\"oid4vci.enabled\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\": \"john\", \"enabled\": true, \"email\": \"john@email.cz\", \"emailVerified\": true, \"firstName\": \"john\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\", \"temporary\": false}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\": \"tmp\", \"enabled\": true, \"email\": \"tmp@email.cz\", \"emailVerified\": true, \"firstName\": \"tmp\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\", \"temporary\": false}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\": \"pa\", \"enabled\": true, \"email\": \"pa@email.cz\", \"emailVerified\": true, \"firstName\": \"pa\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\", \"temporary\": false}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/users?username=john&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "john": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/users?username=tmp&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "tmp": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/users?username=pa&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "pa": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/roles/credential-offer-create",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "role": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/users/{{john}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\": \"{{role}}\", \"name\": \"credential-offer-create\"}]"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/clients?clientId=vc-issuer",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "vci": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=vc-issuer&client_secret=issuer-secret&username=john&password=password",
+   "capture": {
+    "tj": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer-uri?credential_configuration_id=jwt-cfg&username=john",
+   "headers": {
+    "Authorization": "Bearer {{tj}}",
+    "Accept": "application/json"
+   },
+   "capture": {
+    "n1": "\"nonce\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer/{{n1}}",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "capture": {
+    "c1": "\"pre-authorized_code\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code="
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code=not-a-code"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Origin": "http://good.example"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code=not-a-code"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/token?grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}",
+   "headers": {
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Origin": "http://good.example"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Origin": "http://evil.example"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&pre-authorized_code=other"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&client_id=nobody&client_secret=wrong&scope=openid%20vc-jwt"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer-uri?credential_configuration_id=jwt-cfg&username=pa",
+   "headers": {
+    "Authorization": "Bearer {{tj}}",
+    "Accept": "application/json"
+   },
+   "capture": {
+    "n5": "\"nonce\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer/{{n5}}",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "capture": {
+    "c5": "\"pre-authorized_code\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c5}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/users/{{pa}}/sessions",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%2C{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22nope%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22x%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22zzz%22:{%22a%22:1}}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=notjson"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details="
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5Bnull%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D%2C%22mandatory%22:true}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:null}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22nope%22%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22mandatory%22:true}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D%2C%22extra%22:1}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D}%2C{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D}%2C{%22path%22:%5B%22credentialSubject%22%2C%22other%22%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22email%22%5D}%2C{%22path%22:%5B%22credentialSubject%22%2C%22name%22%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%5B{%22path%22:%5B%22credentialSubject%22%2C%22name%22%5D}%5D}%5D"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D%2C%22claims%22:%22x%22}%5D"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer-uri?credential_configuration_id=jwt-cfg&username=tmp",
+   "headers": {
+    "Authorization": "Bearer {{tj}}",
+    "Accept": "application/json"
+   },
+   "capture": {
+    "n2": "\"nonce\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer/{{n2}}",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "capture": {
+    "c2": "\"pre-authorized_code\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/vco/users/{{tmp}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c2}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer-uri?credential_configuration_id=jwt-cfg&username=john",
+   "headers": {
+    "Authorization": "Bearer {{tj}}",
+    "Accept": "application/json"
+   },
+   "capture": {
+    "n3": "\"nonce\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer/{{n3}}",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "capture": {
+    "c3": "\"pre-authorized_code\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco/users/{{john}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"enabled\": false}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c3}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco/users/{{john}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"enabled\": true}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco/clients/{{vci}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"enabled\": false}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco/clients/{{vci}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"enabled\": true}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": {\"preAuthorizedCodeLifespanS\": \"-5\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer-uri?credential_configuration_id=jwt-cfg&username=john",
+   "headers": {
+    "Authorization": "Bearer {{tj}}",
+    "Accept": "application/json"
+   },
+   "capture": {
+    "n4": "\"nonce\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/oid4vc/credential-offer/{{n4}}",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "capture": {
+    "c4": "\"pre-authorized_code\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": {\"preAuthorizedCodeLifespanS\": \"30\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/events?type=CODE_TO_TOKEN&type=CODE_TO_TOKEN_ERROR&max=100",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc01",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={{c1}}&authorization_details=%5B{%22type%22:%22openid_credential%22%2C%22credential_configuration_id%22:%22jwt-cfg%22%2C%22locations%22:%5B%22http://localhost:{{http-port}}/realms/vco%22%5D}%5D"
+  }
+ ]
+}
