@@ -21,7 +21,7 @@ use crate::realm::model::Client;
 const CODE_LIFESPAN: &str = "preAuthorizedCodeLifespanS";
 const DEFAULT_CODE_LIFESPAN: i64 = 30;
 /// `OID4VCIssuerEndpoint.OID4VCI_ENABLED_ATTRIBUTE_KEY`.
-const OID4VCI_ENABLED: &str = "oid4vci.enabled";
+pub(super) const OID4VCI_ENABLED: &str = "oid4vci.enabled";
 /// `CredentialScopeModel.CONFIGURATION_ID`.
 const CONFIGURATION_ID: &str = "vc.credential_configuration_id";
 /// `OID4VCIConstants.CREDENTIAL_OFFER_CREATE.getName()`.
@@ -44,6 +44,9 @@ pub struct OfferState {
     pub user_id: Option<String>,
     /// Epoch seconds: the offer is expired when the time is past it.
     pub expiration: i64,
+    /// `CredentialOfferState.authorizationDetails`: set when a grant redeemed the offer (`replaceOfferState`); its
+    /// credential identifiers are keys of the stored state too.
+    pub authorization_details: Option<super::authorization_details::Detail>,
 }
 
 impl OfferState {
@@ -114,9 +117,21 @@ pub fn find_by_code(code: &str) -> Option<OfferState> {
         .cloned()
 }
 
+/// `findOfferStateByCredentialId`: the offer state whose authorization details carry the credential identifier.
+pub fn find_by_credential_id(id: &str) -> Option<OfferState> {
+    offers()
+        .values()
+        .find(|s| {
+            s.authorization_details
+                .as_ref()
+                .is_some_and(|d| d.identifiers.iter().any(|i| i == id))
+        })
+        .cloned()
+}
+
 /// How the `Cors` builder of the endpoint is set when the answer is written.
 #[derive(Clone, Copy)]
-enum Origins<'a> {
+pub(super) enum Origins<'a> {
     /// No `Cors.add` on the answer.
     None,
     /// `allowAllOrigins()`.
@@ -128,9 +143,9 @@ enum Origins<'a> {
 /// The `Cors` of `configureCors(authenticated)`: GET and OPTIONS, any origin until the client narrows it, `auth()` for
 /// an authenticated request, `Access-Control-Allow-Methods` and `Content-Type` exposed.
 #[derive(Clone, Copy)]
-struct Cors<'a> {
-    origins: Origins<'a>,
-    auth: bool,
+pub(super) struct Cors<'a> {
+    pub(super) origins: Origins<'a>,
+    pub(super) auth: bool,
 }
 
 impl Cors<'_> {
@@ -175,7 +190,7 @@ impl Cors<'_> {
 }
 
 /// An entity answer: the CORS headers, `content-length`, then `Content-Type` and the REST security headers sorted.
-fn entity(
+pub(super) fn entity(
     request: &Request,
     realm: &Realm,
     cors: Cors<'_>,
@@ -194,7 +209,7 @@ fn entity(
 }
 
 /// `CorsErrorResponseException`: an `OAuth2ErrorRepresentation`; the error code is the enum constant's name.
-fn cors_error(
+pub(super) fn cors_error(
     request: &Request,
     realm: &Realm,
     cors: Cors<'_>,
@@ -241,14 +256,16 @@ fn preflight(request: &Request, realm: &Realm, auth: bool) -> Response {
 }
 
 /// What `BearerTokenAuthenticator.authenticate()` yields: the token's client and the user of its valid session.
-struct Authenticated<'a> {
-    client: &'a Client,
-    user: crate::users::User,
+pub(super) struct Authenticated<'a> {
+    pub(super) client: &'a Client,
+    pub(super) user: crate::users::User,
+    pub(super) token: verify::Token,
+    pub(super) session: crate::oidc::session::StoredSession,
 }
 
 /// `AppAuthManager.BearerTokenAuthenticator.authenticate()` (`verifyIdentityToken`: signature, issuer, type, activity,
 /// revocation, client, user session and user); `Ok(None)` is its `null`.
-async fn authenticate<'a>(
+pub(super) async fn authenticate<'a>(
     request: &Request,
     realm: &'a Realm,
 ) -> Result<Option<Authenticated<'a>>, String> {
@@ -304,11 +321,16 @@ async fn authenticate<'a>(
     if !verify::user_enabled(realm, &user).await? || token.iat() < user.not_before {
         return Ok(None);
     }
-    Ok(Some(Authenticated { client, user }))
+    Ok(Some(Authenticated {
+        client,
+        user,
+        token,
+        session: stored,
+    }))
 }
 
 /// `Boolean.valueOf`, as RESTEasy converts a `boolean` query parameter.
-fn java_boolean(value: &str) -> bool {
+pub(super) fn java_boolean(value: &str) -> bool {
     value.eq_ignore_ascii_case("true")
 }
 
@@ -477,6 +499,7 @@ async fn create(request: &Request, realm: &Realm) -> Result<Response, String> {
         client_id: app_client_id,
         user_id,
         expiration: current_time() + lifespan,
+        authorization_details: None,
     };
     put(state);
     let offer_path = format!("{issuer}/protocol/oid4vc/credential-offer/");
