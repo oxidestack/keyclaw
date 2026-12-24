@@ -396,7 +396,7 @@ pub fn run(name: &str, args: Vec<String>, root: RootOptions, invocation: &Invoca
         Ok(code) => code,
         Err(Failure::Cli(e)) => e.print(),
         Err(Failure::Usage(message)) => {
-            eprintln!("{message}");
+            eprintln!("{}", crate::cli::ansi::error_text(&message));
             exit::USAGE
         }
         Err(Failure::Execution(lines)) => {
@@ -838,7 +838,10 @@ impl<'a> Run<'a> {
                 self.validate(!self.parsed.optimized, true)?;
                 if self.config.profile == "dev" {
                     println!(
-                        "Running the server in development mode. DO NOT use this configuration in production."
+                        "{}",
+                        crate::cli::ansi::bold_red(
+                            "Running the server in development mode. DO NOT use this configuration in production."
+                        )
                     );
                 }
                 self.start()
@@ -1001,7 +1004,10 @@ impl<'a> Run<'a> {
                 let changes = self.changed_build_options();
                 if !changes.is_empty() {
                     println!(
-                        "The previous optimized build will be overridden with the following build options:{changes}\nTo avoid that, run the 'build' command again and then start the optimized server instance using the '--optimized' flag."
+                        "{}",
+                        crate::cli::ansi::bold_red(&format!(
+                            "The previous optimized build will be overridden with the following build options:{changes}\nTo avoid that, run the 'build' command again and then start the optimized server instance using the '--optimized' flag."
+                        ))
                     );
                 }
             }
@@ -2475,11 +2481,11 @@ fn dev_profile_not_allowed(cmd: &str) -> String {
 }
 
 pub fn warn(text: &str) {
-    println!("WARNING: {text}");
+    println!("{}{text}", crate::cli::ansi::warning_prefix());
 }
 
 pub fn info(text: &str) {
-    println!("INFO: {text}");
+    println!("{}{text}", crate::cli::ansi::info_prefix());
 }
 
 /// `kc.config.file` system property, else `KC_CONFIG_FILE`, else `conf/keycloak.conf` under the home if it exists.

@@ -1,6 +1,7 @@
 //! The `kc.sh` command line: the launcher script's own handling (`launcher`), then Keycloak's picocli front
 //! (`Main` and its subcommands), with the same texts and exit codes.
 
+pub mod ansi;
 pub mod help;
 pub mod launcher;
 pub mod tools;
@@ -56,7 +57,7 @@ impl UsageError {
     }
 
     pub fn print(&self) -> i32 {
-        eprintln!("{}", self.message);
+        eprintln!("{}", ansi::error_text(&self.message));
         if let Some(s) = &self.suggestions {
             eprintln!("{s}");
         }
