@@ -1,0 +1,132 @@
+{
+  "note": "UserStorageGracefulDegradationLdapTest.testLoginWithEmbeddedLDAPFailure's finally lambda (cffd639a$1) when the URL it captured is unreachable (`ldap://invalid-server:999`, the broken URL itself): the oracle keeps the pre-update component model for the provider inside the lambda, so the user removal still hits the unreachable server and the answer is a StorageUnavailableException chain. The captured string is re-encoded by `jser_fill` with its new length.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "ldap": "ldap/testing-ldap.ldif",
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"expires_in\":(?P<masked>[0-9]+)",
+    "\"scope\":\"(?P<masked>[^\"]*)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "LDAPQuery@(?P<masked>[0-9a-f]+)"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"test\", \"realm\": \"test\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/test/create-ldap-provider?import=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"baseDn\": \"dc=keycloak,dc=org\", \"usersDn\": \"ou=People,dc=keycloak,dc=org\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"vendor\": \"other\", \"authType\": \"simple\", \"usernameLDAPAttribute\": \"uid\", \"rdnLDAPAttribute\": \"uid\", \"uuidLDAPAttribute\": \"entryUUID\", \"userObjectClasses\": \"inetOrgPerson, organizationalPerson\", \"searchScope\": \"1\", \"pagination\": \"true\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAE1vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5Vc2VyU3RvcmFnZUdyYWNlZnVsRGVncmFkYXRpb25MZGFwVGVzdAAAAAAAAAAAAAAAeHB0AC5vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQATW9yZy9rZXljbG9hay90ZXN0c3VpdGUvZmVkZXJhdGlvbi9sZGFwL1VzZXJTdG9yYWdlR3JhY2VmdWxEZWdyYWRhdGlvbkxkYXBUZXN0dAAybGFtYmRhJHRlc3RMb2dpbldpdGhFbWJlZGRlZExEQVBGYWlsdXJlJDI2YTg4NjhhJDF0ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAs=",
+      "note": "add testldapuser with TestPassword123!"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAE1vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5Vc2VyU3RvcmFnZUdyYWNlZnVsRGVncmFkYXRpb25MZGFwVGVzdAAAAAAAAAAAAAAAeHB0AC5vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQATW9yZy9rZXljbG9hay90ZXN0c3VpdGUvZmVkZXJhdGlvbi9sZGFwL1VzZXJTdG9yYWdlR3JhY2VmdWxEZWdyYWRhdGlvbkxkYXBUZXN0dAAybGFtYmRhJHRlc3RMb2dpbldpdGhFbWJlZGRlZExEQVBGYWlsdXJlJDI2YTg4NjhhJDJ0ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAs=",
+      "note": "connectionUrl invalid, syncRegistrations and importEnabled false"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": {
+        "jser_fill": {
+          "base64": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLlN0cmluZzut0lbn6R17RwIAAHhwAAAAAXQABUBAMEBAdnIATW9yZy5rZXljbG9hay50ZXN0c3VpdGUuZmVkZXJhdGlvbi5sZGFwLlVzZXJTdG9yYWdlR3JhY2VmdWxEZWdyYWRhdGlvbkxkYXBUZXN0AAAAAAAAAAAAAAB4cHQALm9yZy9rZXljbG9hay90ZXN0c3VpdGUvcnVub25zZXJ2ZXIvUnVuT25TZXJ2ZXJ0AANydW50ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWdABNb3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9mZWRlcmF0aW9uL2xkYXAvVXNlclN0b3JhZ2VHcmFjZWZ1bERlZ3JhZGF0aW9uTGRhcFRlc3R0ADJsYW1iZGEkdGVzdExvZ2luV2l0aEVtYmVkZGVkTERBUEZhaWx1cmUkY2ZmZDYzOWEkMXQAOihMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADA==",
+          "text": "ldap://invalid-server:999"
+        }
+      },
+      "note": "the finally lambda: connectionUrl back to the real one, sync and import on, RemoveLdapUser (cffd639a$1); the captured URL is templated and re-encoded"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/components?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the provider's state after the finally lambda"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&username=testldapuser&password=TestPassword123!",
+      "note": "the finally lambda removed testldapuser from the directory: the login fails"
+    }
+  ]
+}

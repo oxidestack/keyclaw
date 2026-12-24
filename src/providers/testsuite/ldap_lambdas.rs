@@ -5566,10 +5566,27 @@ fn steps_2<'a>(
             }
             RemoveLdapUser(username) => {
                 let done = boxed(|| async {
-                    p.remove_users(crate::ldap::Removal::Named(Some(username)))
+                    p.remove_users_typed(crate::ldap::Removal::Named(Some(username)))
                         .await
                 })
                 .await;
+                // `LDAPQuery.getResultList` over a host that does not resolve: the provider's
+                // `StorageUnavailableException` chain reaches the test.
+                if let Err(e) = &done
+                    && e.is_unknown_host()
+                    && let Some((host, port)) = p.connection_address()
+                {
+                    crate::ldap::session::clear_managed();
+                    return Err(Stop::Thrown(Thrown::LdapUnknownHost {
+                        provider: p.name().to_owned(),
+                        host,
+                        port,
+                    }));
+                }
+                let done = done.map_err(|e| match e {
+                    crate::ldap::RemovalFailure::Directory(f) => f.message().to_owned(),
+                    crate::ldap::RemovalFailure::Other(m) => m,
+                });
                 // The directory changes behind Keycloak's back: the user cache keeps what it holds
                 // (testLDAPUserRefreshCache reads the removed user from it); only the request's entries go.
                 crate::ldap::session::clear_managed();

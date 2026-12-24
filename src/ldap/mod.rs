@@ -164,7 +164,7 @@ impl<'a> Provider<'a> {
         self.get(key).filter(|_| !null)
     }
 
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         self.component.name.as_deref().unwrap_or("")
     }
 
@@ -2639,6 +2639,20 @@ pub fn first_provider(realm: &Realm) -> Option<Provider<'_>> {
         .map(|component| Provider { component, realm })
 }
 
+/// Why [`Provider::remove_users_typed`] failed.
+#[derive(Debug)]
+pub enum RemovalFailure {
+    Directory(Failure),
+    Other(String),
+}
+
+impl RemovalFailure {
+    /// The directory's host does not resolve (`CommunicationException` over an `UnknownHostException`).
+    pub fn is_unknown_host(&self) -> bool {
+        matches!(self, RemovalFailure::Directory(Failure::UnknownHost(_)))
+    }
+}
+
 /// What `LDAPTestUtils.removeAllLDAPUsers` / `removeLDAPUserByUsername` remove.
 pub enum Removal<'a> {
     All,
@@ -2650,7 +2664,15 @@ impl Provider<'_> {
     /// `LDAPTestUtils.removeAllLDAPUsers` and `removeLDAPUserByUsername`: the user search under `usersDn` (the
     /// provider's own scope and filter), each matching entry removed from the directory.
     pub async fn remove_users(&self, which: Removal<'_>) -> Result<(), String> {
-        let failed = |e: Failure| e.message().to_owned();
+        self.remove_users_typed(which).await.map_err(|e| match e {
+            RemovalFailure::Directory(f) => f.message().to_owned(),
+            RemovalFailure::Other(m) => m,
+        })
+    }
+
+    /// [`Self::remove_users`] keeping the directory's [`Failure`] apart from other errors.
+    pub async fn remove_users_typed(&self, which: Removal<'_>) -> Result<(), RemovalFailure> {
+        let failed = RemovalFailure::Directory;
         let entries = self.query("").await.map_err(failed)?;
         let attribute = self.username_attribute();
         let mut c = directory::connect(&self.settings()).await.map_err(failed)?;
@@ -2659,10 +2681,10 @@ impl Provider<'_> {
             let remove = match which {
                 Removal::All => true,
                 Removal::Named(None) => {
-                    result = Err(
+                    result = Err(RemovalFailure::Other(
                         "java.lang.NullPointerException: Cannot invoke \"String.equals(Object)\" because \"username\" is null"
                             .to_owned(),
-                    );
+                    ));
                     break;
                 }
                 Removal::Named(Some(name)) => entry.first(&attribute) == Some(name),
@@ -2674,6 +2696,17 @@ impl Provider<'_> {
         }
         c.close().await;
         result
+    }
+
+    /// The first `connectionUrl`'s host and port, as the JNDI provider names them.
+    pub fn connection_address(&self) -> Option<(String, Option<u16>)> {
+        let url = self.settings().urls.into_iter().next()?;
+        let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+        let authority = rest.split('/').next()?;
+        match authority.rsplit_once(':') {
+            Some((h, p)) if p.parse::<u16>().is_ok() => Some((h.to_owned(), p.parse().ok())),
+            _ => Some((authority.to_owned(), None)),
+        }
     }
 
     /// `LDAPTestUtils.addLDAPUser` and `updateLDAPPassword`: a user with its whole profile in the directory, then
