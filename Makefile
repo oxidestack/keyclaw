@@ -62,7 +62,7 @@ ORACLE_PORT ?= 28080
 ORACLE_MANAGEMENT_PORT ?= 29000
 IMAGE ?= keycloak-rs:26.5.3
 
-.PHONY: test record record-oracle record-process record-postgres record-h2 swap oracle oracle-stop image image-test image-process \
+.PHONY: test record record-oracle record-process record-tty record-postgres record-h2 swap oracle oracle-stop image image-test image-process \
 	image-platform submodules worktree-image upstream-tests upstream-tests-all upstream-results testsuite-providers \
 	upstream-dist-tests upstream-dist-tests-all upstream-dist-results upstream-ci
 
@@ -73,7 +73,7 @@ test:
 # ports. KEYCLOAK_RS_SCENARIO=<substring> records only matching oracle/process scenarios, and then `record` skips
 # `record-postgres` and `record-h2` (their goldens have no per-scenario filter), so `KEYCLOAK_RS_SCENARIO=<name> make
 # record` re-records only that scenario's golden. `record-oracle` / `record-process` record one harness.
-record: record-oracle record-process $(if $(KEYCLOAK_RS_SCENARIO),,record-postgres record-h2)
+record: record-oracle record-process record-tty $(if $(KEYCLOAK_RS_SCENARIO),,record-postgres record-h2)
 	$(if $(KEYCLOAK_RS_SCENARIO),@echo "KEYCLOAK_RS_SCENARIO is set: record-postgres and record-h2 skipped")
 
 record-oracle:
@@ -81,6 +81,9 @@ record-oracle:
 
 record-process:
 	KEYCLOAK_RS_RECORD=1 KEYCLOAK_RS_ORACLE_IMAGE=$(ORACLE_IMAGE) cargo test --test process process_scenarios_match_the_oracle -- --nocapture
+
+record-tty:
+	KEYCLOAK_RS_RECORD=1 KEYCLOAK_RS_ORACLE_IMAGE=$(ORACLE_IMAGE) cargo test --test tty -- --nocapture
 
 # PostgreSQL goldens: the embedded schema snapshot (src/storage/postgres/golden/) and tests/postgres/*.golden.*.
 # Builds and keeps the local image keycloak-rs-oracle-postgres:26.5.3 (the oracle after `build --db=postgres`);
