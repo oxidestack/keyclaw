@@ -441,7 +441,7 @@ pub async fn send(port: u16, step: &Value) -> Value {
 /// first) is presented when the server asks for one. A failed handshake is recorded as `{"error": "tls"}`, and so is a
 /// TLS failure on the first read: under TLS 1.3 the server judges the client's certificate after the client's side of
 /// the handshake is done, so a refused certificate arrives as an alert (or a close) in place of the answer.
-#[allow(dead_code)] // the process harness has no HTTPS steps
+#[allow(dead_code)]
 pub async fn send_tls(port: u16, step: &Value) -> Value {
     let stream = match TcpStream::connect(("127.0.0.1", port)).await {
         Ok(s) => s,
