@@ -36,6 +36,14 @@ In a clone made without `--recursive`, run `git submodule update --init` once.
 - `cargo build` builds the server.
 - `make image` builds the drop-in container image for your machine's architecture; it needs Docker.
 
+Faster local builds (opt-in, never used by CI or `make image`): `make fast-build`, `make fast-test-build` and
+`make fast-check` run the same commands on the stable compiler with rustc's parallel front end (`-Zthreads=4`, set
+with `FAST_THREADS`; `RUSTC_BOOTSTRAP=1` lets stable accept the flag, so no second toolchain is installed) in a
+separate build directory (`target/fast-dev`). On a loaded 10-core Mac a cold build took 221 s against 248 s and a cold
+`cargo test --no-run` 253 s against 290 s (about 12% less); an incremental rebuild after an edit in `src/admin` showed
+no gain (about 35-53 s either way), so use plain `cargo` for edit-build loops. The reference build stays plain
+`cargo` on the pinned stable toolchain. To remove the opt-in, delete `mk/fast-dev.mk` and this paragraph.
+
 ## Testing
 
 Tests sit at a few seams only; add a test at one of them, not next to a private function.
