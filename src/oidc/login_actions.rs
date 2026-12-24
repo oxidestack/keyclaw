@@ -846,6 +846,14 @@ async fn process(
             })
             .await;
         }
+        Some(Form::Negotiate) => {
+            return boxed(|| {
+                negotiate_action(
+                    request, realm, client, root, tab, &flow, cookies, headers, event,
+                )
+            })
+            .await;
+        }
         Some(Form::X509) => {
             return boxed(|| {
                 x509_confirmation(
@@ -2886,6 +2894,54 @@ async fn click_through(
                 .await
         }
         None => return Err("the browser flow after the click-through is not supported".into()),
+    };
+    save(&mut root, tab);
+    Ok(response)
+}
+
+/// `SpnegoAuthenticator.action`: `context.attempted()`, so the flow goes on past the execution to its next challenge.
+#[allow(clippy::too_many_arguments)]
+async fn negotiate_action(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    mut root: auth_session::RootSession,
+    mut tab: AuthSession,
+    flow: &[crate::realm::model::Execution],
+    cookies: Cookies<'_>,
+    mut headers: Headers,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    unmark_challenged(&root.id, &tab);
+    let mut ended = script_authenticator::scripts_done(&root.id, &tab.tab_id);
+    ended.extend(completed_executions(&root.id, &tab.tab_id));
+    if let Some(id) = tab.execution.as_deref() {
+        ended.push(format!("{}{id}", browser::ATTEMPTED));
+    }
+    headers.cookies(cookies);
+    script_authenticator::save_scripts_done(&root.id, &tab.tab_id, &ended);
+    let done: Vec<&str> = ended.iter().map(String::as_str).collect();
+    let replace = FormState {
+        replace_history: true,
+        ..FormState::default()
+    };
+    let response = match browser::first_step(flow, &done) {
+        Some(browser::Step::Challenge(e, form)) => {
+            tab.execution = Some(e.id.clone());
+            event.rollback();
+            browser::form_page(
+                request, realm, client, &root.id, &mut tab, form, replace, headers,
+            )
+            .await
+        }
+        Some(browser::Step::NoUser) => {
+            tab.execution = None;
+            browser::unknown_user_page(request, realm, client, &root.id, &tab, headers, true, event)
+                .await
+        }
+        None => {
+            return Err("the browser flow after the Kerberos challenge is not supported".into());
+        }
     };
     save(&mut root, tab);
     Ok(response)

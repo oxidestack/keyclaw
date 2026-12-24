@@ -397,7 +397,13 @@ pub enum Form {
     /// `auth-x509-client-username-form` (`X509ClientCertificateAuthenticator`): the identity confirmation page,
     /// `login-x509-info.ftl`, for the user the request's client certificate maps to (the tab's user).
     X509,
+    /// `auth-spnego` (`SpnegoAuthenticator`) of an `ALTERNATIVE` execution, no `Authorization` header sent: the `401`
+    /// `WWW-Authenticate: Negotiate` page whose form posts back (`optionalChallengeRedirect`); the post attempts it.
+    Negotiate,
 }
+
+/// `SpnegoAuthenticatorFactory.PROVIDER_ID`.
+const SPNEGO: &str = "auth-spnego";
 
 /// `X509ClientCertificateAuthenticatorFactory.PROVIDER_ID`.
 pub const X509_BROWSER: &str = "auth-x509-client-username-form";
@@ -1072,7 +1078,7 @@ fn walk_level<'a>(
     }
     let resumed = alternatives.iter().position(|e| holds_completed(e, ctx));
     // Another option the selection offers: an alternative that is not attempted on every walk (the cookie, the
-    // redirector, the organization authenticator) and is not the passwordless execution itself.
+    // `auth-spnego` (no `requiresUser`, never offered), the redirector, the organization authenticator) and is not the passwordless execution itself.
     let others = alternatives.iter().any(|a| {
         !matches!(
             a.authenticator.as_deref(),
@@ -1202,6 +1208,17 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
             Some(walked)
         }
         Some("auth-cookie") => Some(Walked::NotSuccessful),
+        // `SpnegoAuthenticator.authenticate` without an `Authorization` header forces the optional challenge (a
+        // required execution answers the error page instead, not walked); with one the token is validated.
+        Some(SPNEGO)
+            if e.requirement == 2
+                && ctx.headers.is_some_and(|h| {
+                    !h.iter()
+                        .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+                }) =>
+        {
+            Some(Walked::Challenge(e, Form::Negotiate))
+        }
         // `X509ClientCertificateAuthenticator.authenticate`: no client certificate is attempted; with one the
         // callers decide ahead of the walk ([`crate::oidc::password::x509::browser`]): an attempted one is among
         // `completed` as `ATTEMPTED`, any other shows the confirmation page.
@@ -1747,6 +1764,7 @@ pub fn form_of(flow: &[Execution], id: &str) -> Option<Form> {
                 Some("webauthn-authenticator-passwordless") => Some(Form::WebAuthnPasswordless),
                 Some("organization") => Some(Form::Organization),
                 Some(X509_BROWSER) => Some(Form::X509),
+                Some(SPNEGO) => Some(Form::Negotiate),
                 a if crate::providers::click_through::is(a) => Some(Form::ClickThrough),
                 a if crate::providers::testsuite::is_push_button(a) => Some(Form::PushButton),
                 _ => None,
@@ -2526,6 +2544,9 @@ pub async fn form_page(
         )
         .await;
     }
+    if form == Form::Negotiate {
+        return negotiate_page(request, realm, tab, headers);
+    }
     // `createSuccessResponse`: the confirmation page's `formData` for the tab's user (`context.getUser()`).
     let mut x509_form = None;
     if form == Form::X509 {
@@ -2727,9 +2748,11 @@ pub async fn form_page(
         Form::Password => Page::LoginPassword,
         // Never rendered: the authorization endpoint redirects instead; the flow's error page.
         Form::X509 => Page::LoginX509Info,
-        Form::IdpRedirect | Form::CredentialSetupRequired | Form::DenyAccess | Form::PushButton => {
-            Page::Login
-        }
+        Form::IdpRedirect
+        | Form::CredentialSetupRequired
+        | Form::DenyAccess
+        | Form::PushButton
+        | Form::Negotiate => Page::Login,
     };
     // `ClientSessionCode.getOrGenerateCode`: the tab's active code until an action request uses it up.
     let code = tab
@@ -2947,6 +2970,44 @@ async fn push_button_page(
             h.1 = "text/html".to_owned();
         }
     }
+    response
+}
+
+/// `SpnegoAuthenticator.optionalChallengeRedirect`: `401` with `WWW-Authenticate: Negotiate` and a hand-written form
+/// that posts back to the flow's action (`continue` attempts the execution).
+fn negotiate_page(
+    request: &Request,
+    realm: &Realm,
+    tab: &mut AuthSession,
+    headers: Headers,
+) -> Response {
+    let code = tab
+        .active_code
+        .clone()
+        .unwrap_or_else(auth_session::new_code);
+    tab.active_code = Some(code.clone());
+    let action = action_url(request, realm, tab, Some(&code), AUTHENTICATE_PATH);
+    let html = format!(
+        "<HTML><HEAD><TITLE>Kerberos Unsupported</TITLE></HEAD><BODY Onload=\"document.forms[0].submit()\"><FORM METHOD=\"POST\" ACTION=\"{action}\"><NOSCRIPT><P>JavaScript is disabled. We strongly recommend to enable it. You were unable to login via Kerberos.  Click the button below to login via an alternative method .</P><INPUT name=\"continue\" TYPE=\"SUBMIT\" VALUE=\"CONTINUE\" /></NOSCRIPT></FORM></BODY></HTML>"
+    );
+    let mut response = headers.page(realm, 401, "en", html);
+    response.headers.retain(|(k, _)| *k != "Content-Language");
+    for h in &mut response.headers {
+        if h.0 == "Content-Type" {
+            h.1 = "text/html".to_owned();
+        }
+    }
+    // Among the sorted trailing headers.
+    let at = response
+        .headers
+        .iter()
+        .position(|(k, _)| {
+            *k > "WWW-Authenticate" && k.starts_with(|c: char| c.is_ascii_uppercase())
+        })
+        .unwrap_or(response.headers.len());
+    response
+        .headers
+        .insert(at, ("WWW-Authenticate", "Negotiate".to_owned()));
     response
 }
 
