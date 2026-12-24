@@ -850,7 +850,7 @@ async fn do_browser_logout(
                 // The endpoint's `@NoCache`.
                 let mut headers = super::super::browser::Headers::default();
                 headers.push("Cache-Control", "no-cache");
-                let mut r = headers.redirect(realm, &location, false);
+                let mut r = headers.redirect(realm, &location, request);
                 prepend_cookies(&mut r, cookies);
                 return Ok(Some(r));
             }
@@ -1467,7 +1467,7 @@ async fn saml_browser_logout_inner(
         BrowserLogout::Redirect(location) => {
             // The logout session stays saved (with the requester's `LOGGED_OUT`) for `logout_response`.
             let headers = super::super::browser::Headers::default();
-            let mut r = headers.redirect(realm, &location, false);
+            let mut r = headers.redirect(realm, &location, request);
             prepend_cookies(&mut r, cookies);
             Ok(Some(r))
         }

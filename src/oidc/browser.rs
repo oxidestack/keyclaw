@@ -42,6 +42,24 @@ pub enum HeaderSet<'a> {
     Request(&'a Request),
 }
 
+impl HeaderSet<'_> {
+    /// Whether the HTML set applies, for the callers that still take a bool: a form request, as
+    /// `DefaultSecurityHeadersProvider.isHtml` reads it.
+    pub fn is_html(self) -> bool {
+        match self {
+            HeaderSet::Html => true,
+            HeaderSet::Generic => false,
+            HeaderSet::Request(request) => request.header("Content-Type").is_some_and(|c| {
+                c.split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+            }),
+        }
+    }
+}
+
 impl From<bool> for HeaderSet<'_> {
     fn from(html: bool) -> Self {
         if html {
@@ -3345,7 +3363,7 @@ pub enum Authenticated {
 /// identity cookies, the `LOGIN` event and the redirect with a code (`OIDCLoginProtocol.authenticated`). The tab is
 /// removed from its root session.
 #[allow(clippy::too_many_arguments)]
-pub async fn finish(
+pub async fn finish<'h>(
     request: &Request,
     realm: &Realm,
     client: &Client,
@@ -3355,7 +3373,7 @@ pub async fn finish(
     cookies: Cookies<'_>,
     headers: Headers,
     event: &mut EventBuilder,
-    html: bool,
+    html: impl Into<HeaderSet<'h>> + Copy,
 ) -> Result<Response, String> {
     finish_with(
         request,
@@ -3383,7 +3401,7 @@ fn broker_auth_time(tab: &AuthSession) -> Option<i64> {
 /// `IdentityBrokerService.finishBrokerAuthentication`'s event never had them (`afterFirstBrokerLogin` removes
 /// `auth_method`).
 #[allow(clippy::too_many_arguments)]
-pub async fn finish_with(
+pub async fn finish_with<'h>(
     request: &Request,
     realm: &Realm,
     client: &Client,
@@ -3393,7 +3411,7 @@ pub async fn finish_with(
     mut cookies: Cookies<'_>,
     mut headers: Headers,
     event: &mut EventBuilder,
-    html: bool,
+    html: impl Into<HeaderSet<'h>> + Copy,
     flow_details: bool,
 ) -> Result<Response, String> {
     let now = crate::clock::current_time();
@@ -3715,7 +3733,15 @@ pub async fn finish_with(
             Some(tab.attempted_username.as_deref().unwrap_or(&user.username)),
         );
         let response = crate::saml::login::authenticated(
-            request, realm, client, tab, &user, &sid, &notes, headers, html,
+            request,
+            realm,
+            client,
+            tab,
+            &user,
+            &sid,
+            &notes,
+            headers,
+            html.into().is_html(),
         )
         .await?;
         event.success();
@@ -3871,7 +3897,6 @@ pub async fn finish_with(
             &issuer,
             token_scope,
             headers,
-            html,
         ),
     };
     match built {
@@ -3910,7 +3935,7 @@ pub async fn finish_with(
                 root_id,
                 &finished,
                 page_headers,
-                html,
+                html.into().is_html(),
                 400,
                 "unexpectedErrorHandlingRequestMessage",
                 &[],

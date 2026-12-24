@@ -1,0 +1,97 @@
+{
+  "note": "answers without entity whose security headers follow the request's media type: RESTEasy's automatic OPTIONS of the introspection endpoint, and the authorization endpoint's prompt=none redirect to the client (error=invalid_request without PKCE, error=login_required with it) for a plain, a JSON, a form and an XML request.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "note": "introspect automatic OPTIONS, no request Content-Type",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/token/introspect"
+    },
+    {
+      "note": "introspect automatic OPTIONS, JSON request: REST set",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "introspect automatic OPTIONS, form request: HTML set",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "prompt=none redirect, no request Content-Type",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=s1&prompt=none"
+    },
+    {
+      "note": "prompt=none redirect, JSON request: REST set",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=s2&prompt=none",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "prompt=none redirect, XML request: REST set",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=s3&prompt=none",
+      "headers": {
+        "Content-Type": "application/xml"
+      }
+    },
+    {
+      "note": "prompt=none redirect, form request: HTML set",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=s4&prompt=none",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "prompt=none redirect, no request Content-Type (with PKCE: login_required)",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=p1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&prompt=none"
+    },
+    {
+      "note": "prompt=none redirect, JSON request: REST set (with PKCE: login_required)",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=p2&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&prompt=none",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "prompt=none redirect, XML request: REST set (with PKCE: login_required)",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=p3&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&prompt=none",
+      "headers": {
+        "Content-Type": "application/xml"
+      }
+    },
+    {
+      "note": "prompt=none redirect, form request: HTML set (with PKCE: login_required)",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=account-console&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fmaster%2Faccount%2F&response_type=code&scope=openid&state=p4&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&prompt=none",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    }
+  ],
+  "mask": [
+    "iss=http%3A%2F%2Flocalhost%3A[0-9]+",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH)=(?<masked>[^;]+);"
+  ]
+}

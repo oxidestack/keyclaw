@@ -1841,7 +1841,7 @@ impl Run<'_> {
                 self.save();
                 let mut headers = std::mem::take(&mut self.headers);
                 headers.cookies(self.cookies);
-                let mut response = headers.redirect_with(self.realm, 401, "", false);
+                let mut response = headers.redirect_with(self.realm, 401, "", self.request);
                 response.headers.retain(|(k, _)| *k != "Location");
                 let at = response
                     .headers

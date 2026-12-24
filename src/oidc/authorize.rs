@@ -12,7 +12,7 @@ pub(super) mod request_jwe;
 pub(super) mod response_jwe;
 
 use super::auth_session::{self, AuthSession, RootSession};
-use super::browser::{self, Authenticated, FormState, Headers, NO_BACK_BUTTON};
+use super::browser::{self, Authenticated, FormState, HeaderSet, Headers, NO_BACK_BUTTON};
 use super::client_jws;
 use super::cookies::{self, Cookies};
 use super::event::{EventBuilder, details};
@@ -1126,7 +1126,6 @@ pub(super) fn redirect_error_in(
         &issuer,
         None,
         headers,
-        form_request(request),
     )
     .unwrap_or_else(|e| {
         super::log_uncaught(&e);
@@ -1166,7 +1165,6 @@ pub(super) fn auth_response(
     issuer: &str,
     token_scope: Option<&str>,
     headers: Headers,
-    html: bool,
 ) -> Result<Option<Response>, String> {
     let jwt_mode = matches!(
         mode,
@@ -1192,12 +1190,12 @@ pub(super) fn auth_response(
         }
         ResponseMode::Fragment | ResponseMode::FragmentJwt => {
             let location = browser::redirect_with(redirect_uri, true, params);
-            headers.redirect(realm, &absolute_location(request, &location), html)
+            headers.redirect(realm, &absolute_location(request, &location), request)
         }
         // `jwt` is resolved to `query.jwt` or `fragment.jwt` by `OIDCResponseMode.parse`.
         ResponseMode::Query | ResponseMode::QueryJwt | ResponseMode::Jwt => {
             let location = browser::redirect_with(redirect_uri, false, params);
-            headers.redirect(realm, &absolute_location(request, &location), html)
+            headers.redirect(realm, &absolute_location(request, &location), request)
         }
     }))
 }
@@ -1314,16 +1312,10 @@ pub(crate) fn escape_attribute(value: &str) -> String {
     out
 }
 
-/// `DefaultSecurityHeadersProvider.isHtml`: a response without a media type (a redirect) gets the HTML security
-/// headers when the request is a form (`buildPost`).
-pub(super) fn form_request(request: &Request) -> bool {
-    request.header("Content-Type").is_some_and(|c| {
-        c.split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .eq_ignore_ascii_case("application/x-www-form-urlencoded")
-    })
+/// `DefaultSecurityHeadersProvider.addHeaders`: a response without a media type (a redirect) gets the set its
+/// request's media type chooses (REST for JSON or XML, HTML for a form).
+pub(super) fn form_request(request: &Request) -> HeaderSet<'_> {
+    HeaderSet::Request(request)
 }
 
 /// `RedirectUtils.verifyRedirectUri(session, redirectUri, client, requireRedirectUri)`: without a parameter, the
@@ -2608,7 +2600,7 @@ async fn process(
             root.tabs.push(tab);
             auth_session::store(root);
             event.rollback();
-            return Ok(Some(headers.redirect_with(realm, 303, &location, false)));
+            return Ok(Some(headers.redirect_with(realm, 303, &location, request)));
         }
         browser::Step::Challenge(e, browser::Form::Organization) => {
             let Some(step) = org_step.as_ref() else {
@@ -2821,7 +2813,6 @@ fn passive_login_required(
         &issuer,
         None,
         headers,
-        form_request(request),
     )
 }
 

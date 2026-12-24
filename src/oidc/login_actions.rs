@@ -650,7 +650,7 @@ async fn process(
                     headers.cookies(cookies);
                     save(&mut root, tab);
                     event.rollback();
-                    return Ok(headers.redirect_with(realm, 303, &location, false));
+                    return Ok(headers.redirect_with(realm, 303, &location, request));
                 }
                 browser::Step::Challenge(e, Form::Organization) => {
                     let Some(step) = org_step.as_ref() else {
@@ -2208,7 +2208,7 @@ fn cancel_login(
     }
     params.push(("iss", &issuer));
     let location = browser::redirect_with(&tab.redirect_uri, fragment, &params);
-    headers.redirect(realm, &location, true)
+    headers.redirect(realm, &location, request)
 }
 
 /// `OrganizationAuthenticator.action` (`crate::oidc::organization`): the identity-first page again, the broker

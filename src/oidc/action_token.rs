@@ -1527,7 +1527,7 @@ async fn invite_org(
         if let Some(r) = redirect_uri {
             // "always redirect to the expected URI if provided"
             phase.save();
-            return Ok(headers.redirect(realm, &r, false));
+            return Ok(headers.redirect(realm, &r, request));
         }
     }
     Ok(required_actions::redirect_to_required_actions(
