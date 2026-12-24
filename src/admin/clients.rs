@@ -4107,11 +4107,11 @@ async fn sessions(
             })
             .collect();
         items.push(format!(
-            r#"{{"id":{},"username":{},"userId":{},"ipAddress":{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":{}}}"#,
+            r#"{{"id":{},"username":{},"userId":{}{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":{}}}"#,
             json_string(&s.session.id),
             json_string(&user.username),
             json_string(&user.id),
-            json_string(&s.ip_address),
+            super::users::user_sessions::ip_member(&s.ip_address),
             s.session.started * 1000,
             last_access * 1000,
             s.session.remember_me,

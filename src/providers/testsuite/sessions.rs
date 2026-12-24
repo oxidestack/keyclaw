@@ -117,6 +117,53 @@ pub fn authentication_session_tabs_count(request: &Request, realm: &Realm) -> Re
     )
 }
 
+/// `pre-authorized-code` (`GET`, `?realm=&userSessionId=&clientId=&expiration=`): `getPreAuthorizedCode` stores a
+/// credential offer for the user of the session (`oid4vc_natural_person`, issuer of the request's realm), expiring at
+/// `expiration` (epoch seconds), and answers its pre-authorized code. A session the cache does not hold is a
+/// `NullPointerException` at `userSession.getUser()`; a non-integer `expiration` does not convert (404).
+pub async fn pre_authorized_code(request: &Request, realm: &Realm) -> Response {
+    let params = Params::of(request);
+    let expiration = match params.one("expiration") {
+        None => 0,
+        Some(v) => match v.parse::<i32>() {
+            Ok(n) => i64::from(n),
+            Err(_) => return json_answer(Some(realm), 404, r#"{"error":"HTTP 404 Not Found"}"#),
+        },
+    };
+    let target = match realm_param(realm, &params) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let cached = match session(realm, &target, params.one("userSessionId"), false).await {
+        Ok(c) => c,
+        Err(r) if r.status == 404 => {
+            return uncaught(
+                realm,
+                "java.lang.NullPointerException: Cannot invoke \"org.keycloak.models.UserSessionModel.getUser()\" because \"userSession\" is null",
+            );
+        }
+        Err(r) => return r,
+    };
+    let code = format!(
+        "urn:oid4vci:code:{}",
+        crate::realm::import::clients::random_string(64)
+    );
+    crate::oid4vc::offer::put(crate::oid4vc::offer::OfferState {
+        realm_id: target.id.clone(),
+        nonce: crate::crypto::b64url(&crate::crypto::random_bytes(64)),
+        issuer: crate::oidc::verify::realm_url(request, realm),
+        credential_configuration_ids: vec!["oid4vc_natural_person".to_owned()],
+        pre_authorized_code: Some(code.clone()),
+        client_id: params.one("clientId"),
+        user_id: Some(cached.session.user_id.clone()),
+        expiration,
+    });
+    let r = Response::new(200)
+        .header("content-length", code.len().to_string())
+        .header("Content-Type", "text/plain;charset=UTF-8");
+    crate::realm::http::security_headers(r, Some(realm), true).body(code)
+}
+
 /// `remove-expired`.
 pub async fn remove_expired(request: &Request, realm: &Realm) -> Response {
     let params = Params::of(request);

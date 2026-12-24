@@ -339,6 +339,14 @@ fn supported_credentials(realm: &Realm) -> Json {
     Json::Object(out)
 }
 
+/// `getSupportedCredentials` in order: the credential configuration ids with their metadata.
+pub fn configurations(realm: &Realm) -> Vec<(String, Json)> {
+    match supported_credentials(realm) {
+        Json::Object(members) => members,
+        _ => Vec::new(),
+    }
+}
+
 /// `getBatchCredentialIssuance`: the realm attribute when it is an integer of at least 2.
 fn batch(realm: &Realm) -> Option<Json> {
     let n = batch_size(realm.attribute(BATCH_SIZE)?)?;

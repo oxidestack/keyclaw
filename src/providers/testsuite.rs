@@ -492,6 +492,9 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
             boxed(|| sessions::last_session_refresh(request, realm)).await
         }
         ("GET" | "HEAD", "token-context") => sessions::token_context(request, realm),
+        ("GET" | "HEAD", "pre-authorized-code") => {
+            boxed(|| sessions::pre_authorized_code(request, realm)).await
+        }
         ("GET" | "HEAD", "get-client-sessions-count") => {
             boxed(|| sessions::client_sessions_count(request, realm)).await
         }

@@ -68,17 +68,27 @@ fn session_json(
         })
         .collect();
     format!(
-        r#"{{"id":{},"username":{},"userId":{},"ipAddress":{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":{}}}"#,
+        r#"{{"id":{},"username":{},"userId":{}{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":{}}}"#,
         json_string(&s.session.id),
         json_string(&user.username),
         json_string(&user.id),
-        json_string(&s.ip_address),
+        ip_member(&s.ip_address),
         s.session.started * 1000,
         last_access.unwrap_or(s.session.last_session_refresh) * 1000,
         s.session.remember_me,
         clients.join(","),
         crate::lightweight::is_id(&s.session.user_id),
     )
+}
+
+/// The `ipAddress` member of a session representation: absent for a session without a remote address (the
+/// pre-authorized code grant's), which Jackson leaves out as a null.
+pub(in crate::admin) fn ip_member(ip: &str) -> String {
+    if ip.is_empty() {
+        String::new()
+    } else {
+        format!(r#","ipAddress":{}"#, json_string(ip))
+    }
 }
 
 /// `GET users/{id}/sessions`.

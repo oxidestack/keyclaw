@@ -47,6 +47,11 @@ pub struct OfferState {
 }
 
 impl OfferState {
+    /// `CredentialOfferState.isExpired`.
+    pub fn is_expired(&self) -> bool {
+        current_time() > self.expiration
+    }
+
     /// `CredentialsOffer` as the stored state's JSON round trip leaves it for Jackson to write (`NON_NULL`): the grants
     /// first when there are any, then the issuer and the configuration ids (the oracle's order).
     fn offer_json(&self) -> String {
@@ -83,26 +88,29 @@ fn offers() -> MutexGuard<'static, HashMap<String, OfferState>> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-/// `putOfferState`: stored under the nonce; entries past their lifespan are dropped on the way.
-fn put(state: OfferState) {
+/// How long an expired offer stays readable. Upstream stores the offer in `singleUseObjects` with the absolute
+/// expiration time as the lifespan in seconds, so an expired offer is found (and refused as expired) for decades;
+/// here it is dropped a day after it expired.
+const EXPIRED_KEPT: i64 = 86_400;
+
+/// `putOfferState`: stored under the nonce; offers expired for long are dropped on the way.
+pub fn put(state: OfferState) {
     let now = current_time();
     let mut map = offers();
-    map.retain(|_, s| s.expiration >= now);
+    map.retain(|_, s| s.expiration + EXPIRED_KEPT >= now);
     map.insert(state.nonce.clone(), state);
 }
 
-/// `findOfferStateByNonce`: the offer, unless its lifespan (the `singleUseObjects` entry's) has run out.
+/// `findOfferStateByNonce`: the offer, expired or not.
 fn find_by_nonce(nonce: &str) -> Option<OfferState> {
-    let now = current_time();
-    offers().get(nonce).filter(|s| s.expiration >= now).cloned()
+    offers().get(nonce).cloned()
 }
 
-/// `findOfferStateByCode`: the offer whose grant carries `code`.
+/// `findOfferStateByCode`: the offer whose grant carries `code`, expired or not.
 pub fn find_by_code(code: &str) -> Option<OfferState> {
-    let now = current_time();
     offers()
         .values()
-        .find(|s| s.expiration >= now && s.pre_authorized_code.as_deref() == Some(code))
+        .find(|s| s.pre_authorized_code.as_deref() == Some(code))
         .cloned()
 }
 
@@ -557,6 +565,9 @@ pub async fn offer(request: &Request, name: &str, nonce: &str) -> Option<Respons
     let Some(state) = find_by_nonce(&nonce) else {
         return Some(bad(format!("No credential offer state for nonce: {nonce}")));
     };
+    if state.is_expired() {
+        return Some(bad("Credential offer already expired".to_owned()));
+    }
     Some(entity(
         request,
         realm,

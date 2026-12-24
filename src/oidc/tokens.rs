@@ -416,6 +416,8 @@ pub struct Context<'a> {
     /// scopes for another client first keeps that client's scopes (the admin evaluate endpoints after
     /// `resolveLightweightAccessTokenRoles`).
     pub parser: Option<(&'a Realm, &'a Client)>,
+    /// The JSON array of `authorization_details` a grant adds to the access token and the response.
+    pub authorization_details: Option<String>,
 }
 
 /// One organization the user is a member of (`OrganizationProvider.getByMember`), as the organization membership
@@ -734,6 +736,7 @@ impl<'a> Context<'a> {
             session_id: None,
             inputs: MapperInputs::default(),
             parser,
+            authorization_details: None,
         }
     }
 

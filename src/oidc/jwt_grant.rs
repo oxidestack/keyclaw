@@ -454,6 +454,8 @@ async fn issue<'a>(
         restricted_scopes,
         lightweight: false,
         response_event: None,
+        authorization_details: None,
+        untracked: false,
     };
     password::issue(request, realm, client, grant, event, session_id)
         .await

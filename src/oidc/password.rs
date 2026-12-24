@@ -1620,6 +1620,8 @@ async fn authenticate_and_issue<'a>(
         restricted_scopes: None,
         lightweight,
         response_event: Some(client_policies::Event::ResourceOwnerPasswordCredentialsResponse),
+        authorization_details: None,
+        untracked: false,
     };
     // `AuthenticationProcessor.attachSession`: the user session becomes the context's (`setUserSession`: the MDC's
     // `userId`, `sessionId` and `ipAddress`). The other grants that bring an authentication session create the user
@@ -1676,6 +1678,12 @@ pub(super) struct Grant<'g> {
     /// The client-policy response context `createTokenResponse` triggers once the tokens are built
     /// (`SERVICE_ACCOUNT_TOKEN_RESPONSE`, `RESOURCE_OWNER_PASSWORD_CREDENTIALS_RESPONSE`), if any.
     pub response_event: Option<client_policies::Event>,
+    /// The `authorization_details` the access token (`setOtherClaims`) and the response carry, as the JSON array's
+    /// text, when the grant produced them (`PreAuthorizedCodeGrantType`).
+    pub authorization_details: Option<String>,
+    /// A user session without a remote address, and an event without the session: how
+    /// `PreAuthorizedCodeGrantType` creates its session (`createUserSession(null, ..., ipAddress = null, ...)`).
+    pub untracked: bool,
 }
 
 /// A `ClientPolicyException` caught by a grant: the event's `client_policy_error` details and error, and the answer
@@ -1747,7 +1755,7 @@ async fn issue_with<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn issue_tokens<'a>(
+pub(super) async fn issue_tokens<'a>(
     request: &Request,
     realm: &'a Realm,
     client: &'a Client,
@@ -1777,6 +1785,7 @@ async fn issue_tokens<'a>(
         grant.restricted_scopes.as_deref(),
     );
     ctx.lightweight |= grant.lightweight;
+    ctx.authorization_details = grant.authorization_details.clone();
     ctx.user_session_notes = user_notes
         .iter()
         .filter_map(|(k, v)| match v {
@@ -1949,7 +1958,11 @@ async fn issue_tokens<'a>(
             user_id: user.id.clone(),
             realm_id: realm.id.clone(),
             started: now,
-            ip_address: request.remote_host().unwrap_or_default(),
+            ip_address: if grant.untracked {
+                String::new()
+            } else {
+                request.remote_host().unwrap_or_default()
+            },
             auth_method: grant.auth_method,
             state: grant.state,
             remember_me: false,
@@ -1963,7 +1976,9 @@ async fn issue_tokens<'a>(
     store::backend().execute(&after).await?;
 
     // The user session (none for a transient one), then `AccessTokenResponseBuilder.build` and `success()`.
-    event.session((!grant.transient || grant.transient_sid).then_some(sid.as_str()));
+    event.session(
+        (!grant.untracked && (!grant.transient || grant.transient_sid)).then_some(sid.as_str()),
+    );
     token_details(
         event,
         &access,
@@ -2121,6 +2136,16 @@ fn access_token_of(
     if tokens::apply_mappers(ctx, &mut access, Target::Access).is_err() {
         return Err("mapper failure".into());
     }
+    // `accessToken.setOtherClaims(AUTHORIZATION_DETAILS, ..)`, after the mappers.
+    if let Some(details) = ctx
+        .authorization_details
+        .as_deref()
+        .and_then(|d| serde_json::from_str::<Value>(d).ok())
+    {
+        access
+            .other
+            .insert("authorization_details".into(), JValue::Json(details));
+    }
     // `DpopProtocolMapper.transformAccessToken` (`DPoPUtil.getTransientProtocolMapper`, last of the mappers for an
     // OpenID Connect client): the proof's key binds the token and makes it a `DPoP` one.
     let mut token_type = token_type;
@@ -2252,6 +2277,10 @@ pub(super) fn token_response(
         return Err("mapper failure".into());
     }
     w.any(&response.other);
+    // `tokenResponse.setOtherClaims(AUTHORIZATION_DETAILS, ..)`, after the response mappers.
+    if let Some(details) = &ctx.authorization_details {
+        w.raw("authorization_details", details);
+    }
     Ok(w.finish())
 }
 
