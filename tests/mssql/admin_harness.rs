@@ -18,6 +18,8 @@ use tokio::net::TcpStream;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
 
 pub const SA: &str = "Kc_Passw0rd!x";
+/// Set by a suite that wants the oracle to start without a bootstrap admin (`tests/mssql_swap.rs`'s table flows).
+pub static NO_BOOTSTRAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 pub fn port() -> Option<u16> {
@@ -253,7 +255,7 @@ pub fn oracle_full(
     let _ = o.remote(&format!("docker rm -f -v {ORACLE} >/dev/null 2>&1"));
     let run = format!(
         "docker run -d --name {ORACLE} --network host {} {} -e KC_DB=mssql -e {} -e KC_DB_USERNAME=sa -e {} \
-         -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin {image} start-dev --db=mssql \
+         {bootstrap} {image} start-dev --db=mssql \
          --http-port={http} --http-management-port={} {}",
         workdir.map(|w| format!("-w {w}")).unwrap_or_default(),
         providers
@@ -262,7 +264,12 @@ pub fn oracle_full(
         quote(&format!("KC_DB_URL={}", db.stand_url())),
         quote(&format!("KC_DB_PASSWORD={SA}")),
         http + 1000,
-        extra.join(" ")
+        extra.join(" "),
+        bootstrap = if NO_BOOTSTRAP.load(Ordering::SeqCst) {
+            ""
+        } else {
+            "-e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin"
+        },
     );
     let (ok, text) = o.remote(&run);
     assert!(ok, "docker run of the oracle: {text}");
