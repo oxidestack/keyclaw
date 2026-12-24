@@ -3,8 +3,7 @@
 //! credential identifier of a redeemed offer, the realm's `oid4vc` mappers of its client scope fill the claims, the
 //! format's builder and signer make the credential, and `jwt` proofs bind it to the holder's key.
 //!
-//! Not ported: request and response encryption (`credential_response_encryption` and a `application/jwt` request are
-//! answered with the 500), attestation proofs and key attestation.
+//! Request and response encryption are [`super::encryption`]'s. Not ported: attestation proofs and key attestation.
 
 use std::collections::HashSet;
 
@@ -185,45 +184,44 @@ struct CredentialRequest {
     identifier: Option<String>,
     jwt_proofs: Vec<String>,
     attestation_proofs: Vec<String>,
-    encryption: bool,
+    encryption: Option<super::encryption::Params>,
 }
 
-/// Why a request body is not a `CredentialRequest`: Jackson's text where it is known.
-fn parse_request(
-    request: &Request,
-    realm: &Realm,
-    payload: &str,
-) -> Result<CredentialRequest, Stop> {
-    let invalid = |detail: &str| {
-        bad(
-            request,
-            realm,
-            "INVALID_CREDENTIAL_REQUEST",
-            Some(&format!("Failed to parse JSON request: {detail}")),
-        )
-    };
+/// Why a request body is not a `CredentialRequest`.
+enum ParseFail {
+    /// Jackson's message (the `JsonProcessingException`).
+    Json(String),
+    /// `normalizeProofFields`'s `BadRequestException`: the error type and description.
+    Normalize(&'static str, &'static str),
+}
+
+/// `JsonSerialization.mapper.readValue(payload, CredentialRequest.class)` and `normalizeProofFields`.
+fn parse_request_inner(payload: &str, bytes: bool) -> Result<CredentialRequest, ParseFail> {
+    let invalid = ParseFail::Json;
     let location = "\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]";
     let Some(root) = parse(payload) else {
         return Err(invalid(
-            "Unrecognized token: was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')",
+            super::encryption::json_syntax_error(payload, bytes).unwrap_or_else(|| {
+                "Unrecognized token: was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')".to_owned()
+            }),
         ));
     };
     let Json::Object(members) = &root else {
         return Err(match &root {
-            Json::Array(_) => invalid(&format!(
+            Json::Array(_) => invalid(format!(
                 "Cannot deserialize value of type `org.keycloak.protocol.oid4vc.model.CredentialRequest` from Array value (token `JsonToken.START_ARRAY`){location}"
             )),
-            Json::String(s) => invalid(&format!(
+            Json::String(s) => invalid(format!(
                 "Cannot construct instance of `org.keycloak.protocol.oid4vc.model.CredentialRequest` (although at least one Creator exists): no String-argument constructor/factory method to deserialize from String value ('{s}'){location}"
             )),
-            other => invalid(&format!(
+            other => invalid(format!(
                 "Cannot construct instance of `org.keycloak.protocol.oid4vc.model.CredentialRequest` (although at least one Creator exists): no int/Int-argument constructor/factory method to deserialize from {}{location}",
                 other.to_text()
             )),
         });
     };
     let mismatch = |field: &str| {
-        invalid(&format!(
+        invalid(format!(
             "Cannot deserialize value of `{field}` of the credential request{location}"
         ))
     };
@@ -249,18 +247,17 @@ fn parse_request(
                 _ => return Err(mismatch(key)),
             },
             "credential_response_encryption" => {
-                out.encryption = !matches!(value, Json::Null);
+                out.encryption =
+                    super::encryption::parse_params(value, payload).map_err(invalid)?;
             }
             _ => {}
         }
     }
     // `normalizeProofFields`.
     if proof.is_some() && proofs.is_some() {
-        return Err(bad(
-            request,
-            realm,
+        return Err(ParseFail::Normalize(
             "INVALID_CREDENTIAL_REQUEST",
-            Some("Both 'proof' and 'proofs' must not be present at the same time"),
+            "Both 'proof' and 'proofs' must not be present at the same time",
         ));
     }
     if let Some(p) = proof {
@@ -289,14 +286,120 @@ fn parse_request(
         }
     }
     if !out.jwt_proofs.is_empty() && !out.attestation_proofs.is_empty() {
-        return Err(bad(
-            request,
-            realm,
+        return Err(ParseFail::Normalize(
             "INVALID_PROOF",
-            Some("The 'proofs' object must not contain multiple proof types."),
+            "The 'proofs' object must not contain multiple proof types.",
         ));
     }
     Ok(out)
+}
+
+/// [`parse_request_inner`] of a request body, its failures as the answers.
+fn parse_request(
+    request: &Request,
+    realm: &Realm,
+    payload: &str,
+) -> Result<CredentialRequest, Stop> {
+    parse_request_inner(payload, false).map_err(|fail| match fail {
+        ParseFail::Json(detail) => bad(
+            request,
+            realm,
+            "INVALID_CREDENTIAL_REQUEST",
+            Some(&format!("Failed to parse JSON request: {detail}")),
+        ),
+        ParseFail::Normalize(error, description) => bad(request, realm, error, Some(description)),
+    })
+}
+
+/// `validateRequestEncryption`: the request the payload is, decrypted when it is a JWE.
+fn validate_request_encryption(
+    request: &Request,
+    realm: &Realm,
+    payload: &str,
+    meta: Option<&super::encryption::RequestMetadata>,
+) -> Result<CredentialRequest, Stop> {
+    let jwt_content = request.header("Content-Type").is_some_and(|c| {
+        c.split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .eq_ignore_ascii_case("application/jwt")
+    });
+    let required = meta.is_some_and(|m| m.required);
+    if required || jwt_content {
+        let Some(meta) = meta else {
+            return Err(bad(
+                request,
+                realm,
+                "INVALID_ENCRYPTION_PARAMETERS",
+                Some(
+                    "Received JWT content-type request, but credential_request_encryption is not supported.",
+                ),
+            ));
+        };
+        let decrypted =
+            super::encryption::decrypt_request(realm, payload, meta).and_then(|bytes| {
+                let content = String::from_utf8_lossy(&bytes).into_owned();
+                parse_request_inner(&content, true).map_err(|fail| match fail {
+                    ParseFail::Json(detail) => {
+                        format!("Failed to parse decrypted JWE payload: {detail}")
+                    }
+                    ParseFail::Normalize(..) => "HTTP 400 Bad Request".to_owned(),
+                })
+            });
+        match decrypted {
+            Ok(req) => return Ok(req),
+            Err(message) if required => {
+                return Err(bad(
+                    request,
+                    realm,
+                    "INVALID_ENCRYPTION_PARAMETERS",
+                    Some(&format!(
+                        "Encryption is required but request is not a valid JWE: {message}"
+                    )),
+                ));
+            }
+            Err(message) => {
+                return Err(bad(
+                    request,
+                    realm,
+                    "INVALID_ENCRYPTION_PARAMETERS",
+                    Some(&format!(
+                        "Request has JWT content-type but is not a valid JWE: {message}"
+                    )),
+                ));
+            }
+        }
+    }
+    parse_request(request, realm, payload)
+}
+
+/// An encryption step's failure as the answer.
+fn encryption_stop(request: &Request, realm: &Realm, failure: super::encryption::Failure) -> Stop {
+    use super::encryption::Failure;
+    match failure {
+        Failure::Invalid(description) => bad(
+            request,
+            realm,
+            "INVALID_ENCRYPTION_PARAMETERS",
+            Some(&description),
+        ),
+        Failure::Description(description) => {
+            let none = Cors {
+                origins: Origins::None,
+                auth: true,
+            };
+            Stop::Answer(offer::entity(
+                request,
+                realm,
+                none,
+                400,
+                "application/json",
+                format!(r#"{{"error_description":{}}}"#, json_string(&description)).into_bytes(),
+            ))
+        }
+        Failure::Uncaught(text) => Stop::Uncaught(text),
+    }
 }
 
 /// `getClientScopes(false)`: the client's optional scopes by name.
@@ -319,25 +422,9 @@ async fn run(request: &Request, realm: &Realm) -> Result<Response, Stop> {
             Some("Request payload is null or empty."),
         ));
     }
-    // `validateRequestEncryption`: no request encryption is advertised, so a JWT request is refused.
-    let jwt_content = request.header("Content-Type").is_some_and(|c| {
-        c.split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .eq_ignore_ascii_case("application/jwt")
-    });
-    if jwt_content {
-        return Err(bad(
-            request,
-            realm,
-            "INVALID_ENCRYPTION_PARAMETERS",
-            Some(
-                "Received JWT content-type request, but credential_request_encryption is not supported.",
-            ),
-        ));
-    }
-    let req = parse_request(request, realm, &payload)?;
+    // `getConfig` fails for a required request encryption the realm has no key for.
+    let meta = super::encryption::request_metadata(realm).map_err(Stop::Uncaught)?;
+    let req = validate_request_encryption(request, realm, &payload, meta.as_ref())?;
 
     // `getAuthResult`.
     let invalid_token = || {
@@ -367,10 +454,20 @@ async fn run(request: &Request, realm: &Realm) -> Result<Response, Stop> {
     let Some(auth) = offer::authenticate(request, realm).await? else {
         return Err(invalid_token());
     };
-    if req.encryption {
-        return Err(Stop::Uncaught(
-            "credential_response_encryption is not ported".to_owned(),
+    // Encryption required by the issuer, then the parameters the request gave.
+    if super::well_known::encryption_required(realm) && req.encryption.is_none() {
+        return Err(bad(
+            request,
+            realm,
+            "INVALID_ENCRYPTION_PARAMETERS",
+            Some(
+                "Response encryption is required by the Credential Issuer, but no encryption parameters were provided.",
+            ),
         ));
+    }
+    if let Some(params) = &req.encryption {
+        super::encryption::validate_response(realm, params)
+            .map_err(|f| encryption_stop(request, realm, f))?;
     }
     // `checkClientEnabled`.
     let Some(client_session) = auth.session.client.as_ref() else {
@@ -575,6 +672,18 @@ async fn run(request: &Request, realm: &Realm) -> Result<Response, Stop> {
         origins: Origins::None,
         auth: false,
     };
+    if let Some(params) = &req.encryption {
+        let jwe = super::encryption::encrypt_response(realm, params, &body)
+            .map_err(|f| encryption_stop(request, realm, f))?;
+        return Ok(offer::entity(
+            request,
+            realm,
+            none,
+            200,
+            "application/jwt",
+            jwe.into_bytes(),
+        ));
+    }
     Ok(offer::entity(
         request,
         realm,

@@ -202,8 +202,8 @@ pub(super) fn entity(
         .add(Response::new(status), request, false)
         .header("content-length", body.len().to_string());
     let mut headers: Vec<(&'static str, String)> = vec![("Content-Type", content_type.to_owned())];
-    // `image/png` is not a type the REST security filter frames: no `X-Frame-Options`.
-    let rest = content_type != "image/png";
+    // `image/png` and `application/jwt` are not types the REST security filter frames: no `X-Frame-Options`.
+    let rest = !matches!(content_type, "image/png" | "application/jwt");
     headers.extend(security_headers(Response::new(status), Some(realm), rest).headers);
     crate::oidc::reply::sorted(r, headers).body(body)
 }

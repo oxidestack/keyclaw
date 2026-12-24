@@ -7,6 +7,7 @@
 
 pub mod authorization_details;
 pub mod credential;
+mod encryption;
 pub mod http;
 pub mod issuer_metadata;
 pub mod ld;
