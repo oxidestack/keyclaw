@@ -594,20 +594,29 @@ impl Binding<'_> {
     /// `verifySignature(SAML_RESPONSE_KEY, holder)`: `Ok(false)` for a `VerificationException`, `Err` for the
     /// `RuntimeException` of a key locator that cannot be built or (POST binding) a key load that failed.
     fn verify_signature(&self, doc: &SamlResponse, idp: &IdentityProvider) -> Result<bool, String> {
+        self.verify_signature_detail(doc, idp).map(|e| e.is_none())
+    }
+
+    /// [`Self::verify_signature`] with the `VerificationException`'s message in place of `false`.
+    fn verify_signature_detail(
+        &self,
+        doc: &SamlResponse,
+        idp: &IdentityProvider,
+    ) -> Result<Option<String>, String> {
         if self.artifact {
             // `ArtifactBinding.verifySignature`: the second pass keeps what the first one verified.
-            return Ok(true);
+            return Ok(None);
         }
         if self.post {
             // `PostBinding.verifySignature`: an unsigned login response with assertions is checked on its assertion.
             if !doc.has_signature && doc.is_login_response && doc.assertion_count > 0 {
-                return Ok(true);
+                return Ok(None);
             }
             // `SamlProtocolUtils.verifyDocumentSignature(document, getIDPKeyLocator())`.
             let locator = idp_locator(self.realm_id, idp)?;
             match super::signature::verify_document(&doc.xml, &locator) {
-                Ok(()) => Ok(true),
-                Err(super::signature::Failure::Invalid(_)) => Ok(false),
+                Ok(()) => Ok(None),
+                Err(super::signature::Failure::Invalid(message)) => Ok(Some(message)),
                 Err(super::signature::Failure::Load(cause)) => {
                     Err(format!("java.lang.RuntimeException: {cause}"))
                 }
@@ -623,7 +632,11 @@ impl Binding<'_> {
                 Some(&doc.xml),
                 &locator,
             )
-            .is_ok())
+            .err()
+            .map(|failure| match failure {
+                super::signature::Failure::Invalid(message)
+                | super::signature::Failure::Load(message) => message,
+            }))
         }
     }
 }
@@ -844,8 +857,16 @@ async fn execute(
         ev.error("invalid_saml_response");
         return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
     }
-    if idp_config_true(idp, "validateSignature") && !binding.verify_signature(&doc, idp)? {
-        log_error("validation failed");
+    let invalid = if idp_config_true(idp, "validateSignature") {
+        binding.verify_signature_detail(&doc, idp)?
+    } else {
+        None
+    };
+    if let Some(message) = invalid {
+        // `logger.error("validation failed", e)`: the record's first line carries the exception.
+        log_error(&format!(
+            "validation failed: org.keycloak.common.VerificationException: {message}"
+        ));
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_signature");
         return Ok(error_page(
