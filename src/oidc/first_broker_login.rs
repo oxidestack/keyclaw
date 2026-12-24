@@ -2210,6 +2210,11 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
     let Some(username) = username else {
         return Err("a first broker login without a username is not supported".into());
     };
+    let alias = run.context.alias();
+    let transient = provider(realm, &alias).is_some_and(|i| i.transient_users());
+    if transient {
+        return create_transient_user(run, e, &username);
+    }
     if let Some(walked) = existing::duplicate(run, e, &username).await? {
         return Ok(walked);
     }
@@ -2265,6 +2270,56 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
         }
     }
     run.state.user_id = Some(id);
+    run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
+    mark_completed(run.state, &e.id);
+    Ok(Walked::Successful)
+}
+
+/// `IdpCreateUserIfUniqueAuthenticator` for an identity provider with `doNotStoreUsers`: no duplicate check, and a
+/// `LightweightUserAdapter` owned by the root session (its id is `lightweight-<root session id>`) with the context's
+/// attributes, kept with the login until the user session takes it over.
+fn create_transient_user(
+    run: &mut Run<'_>,
+    e: &Execution,
+    username: &str,
+) -> Result<Walked, String> {
+    let mut light = crate::lightweight::Lightweight::new(&run.realm.id, &run.root_id, username);
+    // The context's attributes by key but the username.
+    let mut attributes: Vec<(String, Vec<String>)> = run
+        .context
+        .attributes()
+        .into_iter()
+        .map(|(n, v)| (n, v.into_iter().flatten().collect()))
+        .collect();
+    attributes.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, values) in attributes {
+        if name.eq_ignore_ascii_case(up::USERNAME) {
+            continue;
+        }
+        let first = values.first().map(|v| v.as_str()).filter(|v| !v.is_empty());
+        match name.as_str() {
+            "email" => light.user.email = first.map(up::java_lower),
+            "firstName" => light.user.first_name = first.map(str::to_owned),
+            "lastName" => light.user.last_name = first.map(str::to_owned),
+            _ => light
+                .user
+                .attributes
+                .extend(values.into_iter().map(|v| (name.clone(), v))),
+        }
+    }
+    if run
+        .configs
+        .get(&e.id)
+        .and_then(|c| c.get("require.password.update.after.registration"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    {
+        light
+            .user
+            .required_actions
+            .push("UPDATE_PASSWORD".to_owned());
+    }
+    run.state.user_id = Some(light.user.id.clone());
+    crate::lightweight::put_pending(&light);
     run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
@@ -2525,9 +2580,15 @@ async fn after_with(
         ));
     }
     state.remove_note(super::broker::BROKERED_CONTEXT_NOTE);
-    let user = match &state.user_id {
-        Some(id) => crate::users::by_id(id).await?,
-        None => None,
+    // A transient user is kept with its login until its user session exists.
+    let mut transient = match &state.user_id {
+        Some(id) if crate::lightweight::is_id(id) => crate::lightweight::load(id).await?,
+        _ => None,
+    };
+    let user = match (&transient, &state.user_id) {
+        (Some(light), _) => Some(light.user.clone()),
+        (None, Some(id)) => crate::users::by_id(id).await?,
+        (None, None) => None,
     };
     let Some(user) = user else {
         return Ok(failure(
@@ -2539,7 +2600,11 @@ async fn after_with(
         .user(Some(&user.id))
         .detail("username", Some(&user.username));
     // `checkOverrideLink`: the link the flow confirmed to override goes first.
-    let previous = boxed(|| override_link::previous_link(&state, &user.id, &alias)).await?;
+    let previous = if transient.is_some() {
+        None
+    } else {
+        boxed(|| override_link::previous_link(&state, &user.id, &alias)).await?
+    };
     let mut writes = Vec::new();
     let mut granted_read_token = false;
     // `isAddReadTokenRoleOnCreate`: the `broker` client's `read-token` role (`grantRole` is a no-op for a role the
@@ -2560,7 +2625,13 @@ async fn after_with(
         // A user of a storage provider without import keeps its mappings in the federated storage
         // (`fed_user_role_mapping`, after the `federated_user` index row).
         let federated = crate::providers::custom_storage::storage_id(&user.id).is_some();
-        let granted = if federated {
+        let granted = if let Some(light) = &mut transient {
+            // A transient user holds the grant in its own note.
+            if !light.user.role_ids.contains(&role) {
+                light.user.role_ids.push(role.clone());
+            }
+            true
+        } else if federated {
             user.role_ids.contains(&role)
         } else {
             !crate::store::backend()
@@ -2594,6 +2665,7 @@ async fn after_with(
     // `UserStorageManager.addFederatedIdentity`: a user of a storage provider without import keeps its links in
     // `broker_link` (after the `federated_user` index row).
     let link_federated = crate::providers::custom_storage::storage_id(&user.id).is_some();
+    // A transient user has no federated identity (`!(federatedUser instanceof LightweightUserAdapter)`).
     let link_table = if link_federated {
         "broker_link"
     } else {
@@ -2609,7 +2681,9 @@ async fn after_with(
         });
     }
     let token = context.text("token").map_or(Value::Null, Value::String);
-    if link_federated {
+    if transient.is_some() {
+        // Nothing to link: the user lives in its session.
+    } else if link_federated {
         writes.extend(crate::providers::custom_storage::index_write(&realm.id, &user.id).await?);
         writes.push(Write::Insert {
             table: "broker_link",
@@ -2649,7 +2723,9 @@ async fn after_with(
     };
     store::backend().execute(&writes).await?;
     // The grant changes the user the login goes on with (`grantRole` on the model).
-    let user = if granted_read_token {
+    let user = if let Some(light) = &transient {
+        light.user.clone()
+    } else if granted_read_token {
         crate::users::by_id(&user.id).await?.unwrap_or(user)
     } else {
         user
@@ -2731,7 +2807,13 @@ async fn after_with(
             );
             super::broker::apply_session_notes(&mut state, &notes);
         }
-        if mapper_writes.is_empty() {
+        if let Some(light) = &mut transient {
+            // The mappers' grants and attributes land on the transient user's own model.
+            let mut applied = user;
+            crate::lightweight::apply(&mut applied, &mapper_writes).await?;
+            light.user = applied.clone();
+            applied
+        } else if mapper_writes.is_empty() {
             user
         } else {
             // The mappers' role grants and group joins reach the workflows' event listener as the admin API's do.
@@ -2749,6 +2831,9 @@ async fn after_with(
             crate::users::by_id(&user.id).await?.unwrap_or(user)
         }
     };
+    if let Some(light) = &transient {
+        crate::lightweight::put_pending(light);
+    }
     if let Some(previous) = previous {
         event.send_copy(|c| {
             c.event("FEDERATED_IDENTITY_OVERRIDE_LINK")

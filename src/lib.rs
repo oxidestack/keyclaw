@@ -28,6 +28,7 @@ pub mod http1;
 pub mod java;
 pub mod json;
 pub mod ldap;
+pub mod lightweight;
 pub mod logging;
 pub mod main_plane;
 pub mod management;
