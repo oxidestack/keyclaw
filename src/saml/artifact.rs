@@ -539,11 +539,15 @@ fn respond(
     client: Option<&Client>,
     encryption: Option<&super::encrypt::Encryption>,
 ) -> Result<Response, String> {
-    // `encryptDocument` of a message without assertion (a logout message sent as an artifact) is not encrypted here;
-    // upstream's `getSAMLNSPrefix` throws there (not recorded).
+    // `encryptDocument` of a message without assertion (a logout message sent as an artifact): `getSAMLNSPrefix` throws
+    // `IllegalStateException`, which `artifactResolve` answers as `RequestDenied`
+    // (`BaseSAML2BindingBuilder.java:299`).
     let encrypt = |root: &mut El| match encryption {
-        Some(e) if contains_assertion(root) => e.encrypt_document(root),
-        _ => Ok(()),
+        Some(_) if !contains_assertion(root) => {
+            Err("Unable to find assertion in saml response document".to_owned())
+        }
+        Some(e) => e.encrypt_document(root),
+        None => Ok(()),
     };
     let mut encrypted = false;
     if let Some(client) = client {
