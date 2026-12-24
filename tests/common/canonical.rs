@@ -798,6 +798,18 @@ pub const SET_VALUED: &[SetRule] = &[
         upstream: "the same, for each client of a partial export (ModelToRepresentation.toRepresentation(client) in ExportUtils.exportRealm)",
     },
     SetRule {
+        path: "",
+        kind: SetKind::GroupedByIfAll {
+            has: "decisionStrategy",
+            by: &["name"],
+        },
+        only_in: &["admin_management_permissions_v1"],
+        upstream: "GET clients/{id}/authz/resource-server/policy lists the policies JPAPolicyStore.find selects by server id \
+                   with no ORDER BY (model/jpa/.../authorization/jpa/store/JPAPolicyStore.java:150-). The rows come back in the \
+                   database's physical order, which on SQL Server is its clustered primary key's (random ids) and on PostgreSQL \
+                   the insertion order; the oracle and keyclaw then list the policies of one database differently.",
+    },
+    SetRule {
         path: "clientScopes.[].protocolMappers",
         kind: SetKind::Array,
         only_in: &[],
