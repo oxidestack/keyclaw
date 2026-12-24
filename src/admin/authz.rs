@@ -2015,6 +2015,89 @@ fn script_request(request: &Request, rep: &Value) -> crate::authz::evaluation::S
     }
 }
 
+static EVALUATION_STRINGS: Shape = Shape::List(&Shape::Str);
+static EVALUATION_CONTEXT: Shape = Shape::Map(&Shape::Map(&Shape::Str));
+static EVALUATION_RESOURCES: Shape = Shape::List(&Shape::Class(&RESOURCE_REP));
+
+/// `PolicyEvaluationRequest`.
+static EVALUATION_REQUEST: crate::json::Class = crate::json::Class {
+    name: "PolicyEvaluationRequest",
+    properties: &[
+        ("context", EVALUATION_CONTEXT),
+        ("resources", EVALUATION_RESOURCES),
+        ("resourceType", Shape::Str),
+        ("clientId", Shape::Str),
+        ("userId", Shape::Str),
+        ("roleIds", EVALUATION_STRINGS),
+        ("entitlements", Shape::Bool),
+    ],
+};
+
+/// The body of `policy/evaluate` and `permission/evaluate` as Jackson binds it to a `PolicyEvaluationRequest`
+/// (`JsonNull` for no content or `null`: the method then fails on its null `userId`). A string where a resource's
+/// `owner` or a `scopes` item is a bean binds through the class's one-`String` constructor or setter.
+fn evaluation_request(body: &[u8]) -> Result<Value, Response> {
+    match crate::json::bind(body, &EVALUATION_REQUEST) {
+        Ok(root) => Ok(root.value()),
+        Err((crate::json::BindError::Null, _)) => Ok(Value::Null),
+        Err((crate::json::BindError::Mapping, class)) => {
+            let wrapped = std::str::from_utf8(body)
+                .ok()
+                .and_then(crate::json::parse)
+                .and_then(wrap_strings);
+            match wrapped {
+                Some(text) => match crate::json::bind(text.as_bytes(), &EVALUATION_REQUEST) {
+                    Ok(root) => Ok(root.value()),
+                    Err((e, class)) => Err(e.response(class)),
+                },
+                None => Err(crate::json::BindError::Mapping.response(class)),
+            }
+        }
+        Err((e, class)) => Err(e.response(class)),
+    }
+}
+
+/// The request with each resource's string `owner` as `{"id": ...}` and string `scopes` items as `{"name": ...}`;
+/// `None` when there is nothing to wrap.
+fn wrap_strings(root: Json) -> Option<String> {
+    let Json::Object(mut members) = root else {
+        return None;
+    };
+    let mut changed = false;
+    for (k, v) in members.iter_mut() {
+        let (true, Json::Array(resources)) = (k == "resources", v) else {
+            continue;
+        };
+        for resource in resources.iter_mut() {
+            let Json::Object(fields) = resource else {
+                continue;
+            };
+            for (name, value) in fields.iter_mut() {
+                match (name.as_str(), &mut *value) {
+                    ("owner", Json::String(id)) => {
+                        *value =
+                            Json::Object(vec![("id".into(), Json::String(std::mem::take(id)))]);
+                        changed = true;
+                    }
+                    ("scopes", Json::Array(items)) => {
+                        for item in items.iter_mut() {
+                            if let Json::String(scope) = item {
+                                *item = Json::Object(vec![(
+                                    "name".into(),
+                                    Json::String(std::mem::take(scope)),
+                                )]);
+                                changed = true;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    changed.then(|| write(&Json::Object(members)))
+}
+
 /// `PolicyEvaluationService.evaluate` on the admin permissions client: the request's first resource as the requested
 /// user would be granted it (`createIdentity`, `createPermissions`, the FGAP evaluator, `EvaluationDecisionCollector`),
 /// answered by `FGAPPolicyEvaluationResponseBuilder`.
@@ -2033,8 +2116,9 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
             r#"{"error":"server_error","error_description":"Error while evaluating permissions."}"#,
         )
     };
-    let Ok(rep) = serde_json::from_slice::<Value>(&cx.request.body) else {
-        return validation(target);
+    let rep = match evaluation_request(&cx.request.body) {
+        Ok(rep) => rep,
+        Err(r) => return r,
     };
     let resources = rep["resources"].as_array().cloned().unwrap_or_default();
     let resource_type = rep["resourceType"].as_str().map(str::to_owned);
@@ -2456,8 +2540,9 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
             r#"{"error":"server_error","error_description":"Error while evaluating permissions."}"#,
         )
     };
-    let Ok(rep) = serde_json::from_slice::<Value>(&cx.request.body) else {
-        return validation(target);
+    let rep = match evaluation_request(&cx.request.body) {
+        Ok(rep) => rep,
+        Err(r) => return r,
     };
     let requested = rep["resources"].as_array().cloned().unwrap_or_default();
     // `createIdentity`, before the `try`: no user id, or a user the token cannot be read for, escapes the handler.
