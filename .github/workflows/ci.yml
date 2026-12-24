@@ -829,6 +829,35 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  providers-suite:
+    # The published-providers suite (providers-suite/): third-party provider JARs fetched by URL and SHA-256, run on the oracle
+    # image (every one must be green) and on the keycloak-rs image built from this checkout (`make image`, a cold release
+    # build), gated on providers-suite/expected-red.txt: a JAR keyclaw refuses is an expected failure, any other difference
+    # from the oracle fails, and so does an entry that no longer differs.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash providers-suite/ci.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: providers-suite-results
+          path: |
+            providers-suite/target/
+          retention-days: 7
+          if-no-files-found: ignore
+
   old-suite-cli:
     # Upstream's old Arquillian suite, cli tranche: the 71 kcadm.sh/kcreg.sh tests against the Rust CLIs, three runs (upstream's
     # server with its Java CLI as the baseline, client-cli-rs on upstream's server, client-cli-rs on the keycloak-rs image built
