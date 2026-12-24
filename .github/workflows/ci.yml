@@ -329,12 +329,12 @@ jobs:
           if-no-files-found: error
 
   test-oracle:
-    # tests/oracle.rs in three shards, each replaying the scenarios whose name hashes to its shard (KEYCLOAK_RS_SHARD=<i>/3,
+    # tests/oracle.rs in eight shards, each replaying the scenarios whose name hashes to its shard (KEYCLOAK_RS_SHARD=<i>/8,
     # FNV-1a, tests/oracle.rs): a scenario added later lands in one shard and moves no other. Raise N here and in the
     # matrix together. Runs when `test-oracle-build` failed too: its upload can fail after a good build, and a failed need
     # otherwise skips this job; `ci/oracle-shard.sh run` then finds no archive and builds here, so a lost artifact costs
     # time, never a result. `!cancelled()` keeps the job's own `if:`, which a bare `needs:` would skip on a failure.
-    name: test-oracle-${{ matrix.shard }}of3
+    name: test-oracle-${{ matrix.shard }}of8
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
     needs: [test-oracle-build]
     runs-on: ubuntu-24.04
@@ -345,10 +345,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       KEYCLOAK_RS_NO_DOCKER: "1"
-      KEYCLOAK_RS_SHARD: ${{ matrix.shard }}/3
+      KEYCLOAK_RS_SHARD: ${{ matrix.shard }}/8
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
@@ -381,7 +381,7 @@ jobs:
       - if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: test-oracle-${{ matrix.shard }}of3-diagnostics
+          name: test-oracle-${{ matrix.shard }}of8-diagnostics
           path: scenario-actuals/
           retention-days: 7
           if-no-files-found: ignore

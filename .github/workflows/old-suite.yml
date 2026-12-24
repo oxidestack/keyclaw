@@ -45,7 +45,9 @@ permissions: {}
 jobs:
   old-suite:
     name: old-suite-${{ inputs.target }}
-    runs-on: ubuntu-24.04
+    # By hand on a branch of this repository: the project's own big runner (it binds the fixed host ports the old suite needs,
+    # hence the ports label, carried by one runner only).
+    runs-on: [self-hosted, keyclaw-dc, keyclaw-dc-ports]
     permissions:
       contents: read  # actions/checkout reads the repository
     timeout-minutes: 360
@@ -116,3 +118,6 @@ jobs:
             upstream-tests/old-suite/target/${{ inputs.target }}-cli-rs/
           retention-days: 14
           if-no-files-found: warn
+      # The runner is a long-lived machine: the image this run built goes with it.
+      - if: ${{ always() }}
+        run: docker image rm -f "$IMAGE" > /dev/null 2>&1 || true

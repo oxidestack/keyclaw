@@ -40,7 +40,9 @@ case $SUITE in
         ;;
 esac
 
-SIDECAR_IMAGE=keycloak-rs-ldap:26.5.3
+# A tag of this run's own: a runner's Docker daemon may be shared with other runs (tests/common/ldap.rs reads it).
+SIDECAR_IMAGE=keycloak-rs-ldap:26.5.3-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-$$}
+export KEYCLOAK_RS_LDAP_IMAGE=$SIDECAR_IMAGE
 
 # The harness labels every sidecar it starts `keycloak-rs.run=$KEYCLOAK_RS_RUN_ID` (tests/common/ldap.rs);
 # this job's id is set below, so the sweep removes exactly this run's containers, whatever their names or creation order.
