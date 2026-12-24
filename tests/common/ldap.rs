@@ -18,6 +18,12 @@ use std::time::{Duration, Instant};
 
 /// The sidecar image, tagged with the oracle's version (the upstream artifact it runs).
 pub const IMAGE: &str = "keycloak-rs-ldap:26.5.3";
+
+/// The image the sidecars run: [`IMAGE`], or `KEYCLOAK_RS_LDAP_IMAGE` when set. A runner whose Docker daemon is shared by
+/// several runs gives each run a tag of its own, so none builds or removes another's image.
+fn image() -> String {
+    std::env::var("KEYCLOAK_RS_LDAP_IMAGE").unwrap_or_else(|_| IMAGE.to_owned())
+}
 /// The directory's port inside the sidecar (upstream's `ldap.port` default, `10389`).
 const INNER_PORT: u16 = 10389;
 /// The directory's `ldaps` port inside the sidecar (upstream's `ldaps.port` default, `10636`).
@@ -75,8 +81,10 @@ async fn ensure_image() -> Result<(), String> {
 }
 
 async fn build_image() -> Result<(), String> {
+    let image = image();
+    let image = image.as_str();
     let present = tokio::process::Command::new("docker")
-        .args(["image", "inspect", IMAGE])
+        .args(["image", "inspect", image])
         .output()
         .await
         .map_err(|e| format!("docker: {e}"))?;
@@ -85,20 +93,20 @@ async fn build_image() -> Result<(), String> {
     }
     let context = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ldap");
     let build = tokio::process::Command::new("docker")
-        .args(["build", "--progress=plain", "-t", IMAGE])
+        .args(["build", "--progress=plain", "-t", image])
         .arg(&context)
         .kill_on_drop(true)
         .output();
     let build = tokio::time::timeout(BUILD_TIMEOUT, build)
         .await
-        .map_err(|_| format!("docker build {IMAGE}: did not finish within {BUILD_TIMEOUT:?}"))?
-        .map_err(|e| format!("docker build {IMAGE}: {e}"))?;
+        .map_err(|_| format!("docker build {image}: did not finish within {BUILD_TIMEOUT:?}"))?
+        .map_err(|e| format!("docker build {image}: {e}"))?;
     if !build.status.success() {
         // The failing step's own output (Maven's reason) is the end of the plain progress log, not the build's summary.
         let log = String::from_utf8_lossy(&build.stderr);
         let lines: Vec<&str> = log.lines().collect();
         let tail = lines[lines.len().saturating_sub(40)..].join("\n");
-        return Err(format!("docker build {IMAGE}: {tail}"));
+        return Err(format!("docker build {image}: {tail}"));
     }
     Ok(())
 }
@@ -160,7 +168,7 @@ impl Directory {
                 // `enableStartTLS`, `keystoreFile`, `certificatePassword`, `ldaps.port`).
                 "--entrypoint",
                 "sh",
-                IMAGE,
+                &image(),
                 "-c",
                 &format!(
                     "exec java -Dldap.host=0.0.0.0 -Dldap.port={INNER_PORT} -Dldaps.port={INNER_TLS_PORT} \
