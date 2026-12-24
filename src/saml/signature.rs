@@ -256,7 +256,7 @@ pub fn client_locator(realm_id: &str, client: &Client) -> Result<Locator, String
 
 /// `SAMLEndpoint.getIDPKeyLocator` of a provider without a metadata descriptor: the certificates of its comma-separated
 /// `signingCertificate`, whitespace removed. One that is not valid now is left out (`checkValidity`, "Ignoring invalid
-/// certificate"); one that cannot be read is the `RuntimeException` (`Err`).
+/// certificate", the JDK's text of the certificate); one that cannot be read is the `RuntimeException` (`Err`).
 pub fn certificates_locator(
     certificates: Option<&str>,
     now_millis: i64,
@@ -271,10 +271,17 @@ pub fn certificates_locator(
         let certificate = Certificate::from_base64(&compact)
             .map_err(|e| format!("org.keycloak.saml.common.exceptions.ProcessingException: {e}"))?;
         if !certificate.valid_at(now_millis) {
-            tracing::warn!(
-                "Ignoring invalid certificate: {}",
-                certificate.subject_name()
-            );
+            crate::logging::log(&crate::logging::Record {
+                level: crate::logging::Level::Warn,
+                category: "org.keycloak.broker.saml.SAMLEndpoint",
+                logger_class: "org.jboss.logging.Logger",
+                thread: "executor-thread-1",
+                thread_id: 1,
+                message: &format!(
+                    "Ignoring invalid certificate: {}",
+                    super::certificate_text::jdk_text(&certificate.der)
+                ),
+            });
             continue;
         }
         if !keys
@@ -629,7 +636,13 @@ pub fn verify_document(xml: &str, locator: &Locator) -> Result<(), Failure> {
     }
     let mut signed = Vec::new();
     for signature in signatures {
-        validate_single(&doc, signature, locator, &mut signed)?;
+        // `SAML2Signature.validate` answers `false` for a value that does not verify: "Invalid signature on document".
+        validate_single(&doc, signature, locator, &mut signed).map_err(|e| match e {
+            Failure::Invalid(m) if m == "signature value does not verify" => {
+                Failure::Invalid("Invalid signature on document".into())
+            }
+            other => other,
+        })?;
     }
     let root = doc.document_element().ok_or("no document element")?;
     if signed.contains(&root) {
