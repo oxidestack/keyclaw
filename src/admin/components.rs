@@ -1117,6 +1117,14 @@ pub(crate) struct KerberosProvider {
     pub read_only: bool,
     /// `isAllowPasswordAuthentication()` (`Boolean.valueOf`): the provider supports, validates and updates passwords.
     pub allow_password_authentication: bool,
+    /// `getKeyTab()`, `getServerPrincipal()`, `getKerberosRealm()`: what the SPNEGO acceptor logs in with.
+    pub key_tab: Option<String>,
+    pub server_principal: Option<String>,
+    pub kerberos_realm: Option<String>,
+    /// `isUpdateProfileFirstLogin()` (`Boolean.valueOf`).
+    pub update_profile_first_login: bool,
+    /// The provider's priority (`UserStorageProviderModel.getPriority`, 0 when absent).
+    pub priority: i64,
 }
 
 /// The realm's enabled Kerberos user storage providers, in physical order.
@@ -1141,6 +1149,14 @@ pub(crate) async fn enabled_kerberos(target: &Realm) -> Result<Vec<KerberosProvi
         read_only: first(&c, "editMode").as_deref() == Some("READ_ONLY"),
         allow_password_authentication: first(&c, "allowPasswordAuthentication")
             .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+        key_tab: first(&c, "keyTab"),
+        server_principal: first(&c, "serverPrincipal"),
+        kerberos_realm: first(&c, "kerberosRealm"),
+        update_profile_first_login: first(&c, "updateProfileFirstLogin")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+        priority: first(&c, "priority")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0),
         id: c.id,
     })
     .collect())

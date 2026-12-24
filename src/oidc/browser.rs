@@ -403,7 +403,7 @@ pub enum Form {
 }
 
 /// `SpnegoAuthenticatorFactory.PROVIDER_ID`.
-const SPNEGO: &str = "auth-spnego";
+pub const SPNEGO: &str = "auth-spnego";
 
 /// `X509ClientCertificateAuthenticatorFactory.PROVIDER_ID`.
 pub const X509_BROWSER: &str = "auth-x509-client-username-form";
@@ -1175,7 +1175,8 @@ pub const ATTEMPTED: &str = "attempted:";
 
 fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> {
     if ctx.completed.contains(&e.id.as_str()) {
-        if e.authenticator.as_deref() == Some(PASSTHROUGH) {
+        // A Kerberos login ahead of the walk ([`crate::kerberos::federation`]) sets the user like the pass-through.
+        if matches!(e.authenticator.as_deref(), Some(PASSTHROUGH | SPNEGO)) {
             reach_pass_through(ctx);
         }
         return Some(Walked::Successful);
