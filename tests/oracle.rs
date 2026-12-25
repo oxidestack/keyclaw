@@ -161,7 +161,10 @@
 //!   answers `{"http_capture": [{"request_line": "POST /bc HTTP/1.1", "headers": [[name, value]...], "body": "..."}]}`:
 //!   each request's request line, header names (as sent, in order) with their values, and body (`Content-Length` or
 //!   chunked framing decoded). Masks apply as to answers (a `User-Agent`, a logout token's `jti`), and the listener's
-//!   `<host>:<port>` reads back as `{{capture-host}}:{{capture-port}}` (in answers of every step too). The step's `capture` works over the answer's
+//!   `<host>:<port>` reads back as `{{capture-host}}:{{capture-port}}` (in answers of every step too). `{{capture-host}}`
+//!   and `{{capture-port}}` may also stand in `options` (the listener starts before the server), so a `proxy-mappings`
+//!   option can name the listener as the proxy (`http_capture_proxy`: a request in absolute form, a `CONNECT`). The
+//!   step's `capture` works over the answer's
 //!   JSON text, so a body's value can be replayed.
 //! - `infinispan` (scenario): `true` starts a remote Infinispan Server (`common::infinispan`, upstream's test image
 //!   `quay.io/infinispan/server:15.0.19.Final`, user `keycloak` / `Password1!`, the eight clustered caches Keycloak
@@ -1309,6 +1312,7 @@ async fn run(
     scenario: &Value,
     otlp: Option<&common::otlp::Sink>,
     infinispan: Option<&common::infinispan::Server>,
+    capture_listener: Option<&common::http_capture::Capture>,
 ) -> Run {
     let mut results = Vec::new();
     let mut expired = Vec::new();
@@ -1390,21 +1394,17 @@ async fn run(
     } else {
         None
     };
-    // `http_capture` (scenario): a request listener, reached as the SMTP sink is.
-    let (capture_listener, capture_address) = match scenario.get("http_capture") {
-        Some(spec) if !spec.is_null() && spec.as_bool() != Some(false) => {
-            let listener = common::http_capture::Capture::start(spec).await;
-            vars.insert("capture-host".to_owned(), host.to_owned());
-            vars.insert("capture-port".to_owned(), listener.port.to_string());
-            vars.insert(
-                "capture-url".to_owned(),
-                format!("http://{host}:{}", listener.port),
-            );
-            let address = format!("{host}:{}", listener.port);
-            (Some(listener), Some(address))
-        }
-        _ => (None, None),
-    };
+    // `http_capture` (scenario): the request listener started before the server (`capture_sink`), reached as the
+    // SMTP sink is.
+    let capture_address = capture_listener.map(|listener| {
+        vars.insert("capture-host".to_owned(), host.to_owned());
+        vars.insert("capture-port".to_owned(), listener.port.to_string());
+        vars.insert(
+            "capture-url".to_owned(),
+            format!("http://{host}:{}", listener.port),
+        );
+        format!("{host}:{}", listener.port)
+    });
     // `http_files` (scenario): a static-file responder, reached as the SMTP sink is.
     let (files_responder, files_address) = match scenario
         .get("http_files")
@@ -1615,7 +1615,6 @@ async fn run(
         }
         if let Some(count) = step.get("http_capture") {
             let listener = capture_listener
-                .as_ref()
                 .expect("an `http_capture` step needs `\"http_capture\"` on its scenario");
             let mut result = listener
                 .take(count.as_u64().expect("`http_capture` is a count") as usize)
@@ -1944,6 +1943,35 @@ fn infinispan_host(oracle: bool) -> &'static str {
     }
 }
 
+/// `http_capture` (scenario): the request listener, started before the server, and the scenario with
+/// `{{capture-host}}` and `{{capture-port}}` in its `options` naming it as the oracle's container (`oracle`) or keyclaw
+/// reaches it (a `proxy-mappings` option can then name the listener as the proxy). Without `http_capture`, no
+/// listener and the scenario unchanged.
+async fn capture_sink(
+    scenario: &Value,
+    oracle: bool,
+) -> (Option<common::http_capture::Capture>, Value) {
+    let spec = &scenario["http_capture"];
+    if spec.is_null() || spec.as_bool() == Some(false) {
+        return (None, scenario.clone());
+    }
+    let listener = common::http_capture::Capture::start(spec).await;
+    let host = if oracle {
+        "host.docker.internal"
+    } else {
+        "127.0.0.1"
+    };
+    let port = listener.port.to_string();
+    let mut scenario = scenario.clone();
+    if let Some(options) = scenario.get_mut("options") {
+        walk_strings(options, &|s: &str| {
+            s.replace("{{capture-host}}", host)
+                .replace("{{capture-port}}", &port)
+        });
+    }
+    (Some(listener), scenario)
+}
+
 fn scenarios_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scenarios")
 }
@@ -2109,6 +2137,7 @@ async fn scenarios_match_the_oracle() {
                     continue;
                 }
             };
+            let (capture, started) = capture_sink(&started, true).await;
             let (started, _) = self_url_options(&started, true);
             let target = start_oracle(&name, &started).await;
             let Run {
@@ -2117,7 +2146,15 @@ async fn scenarios_match_the_oracle() {
                 setup,
                 stalls: _,
                 sync_states: _,
-            } = run(&name, &target, &scenario, otlp.as_ref(), ispn.as_ref()).await;
+            } = run(
+                &name,
+                &target,
+                &scenario,
+                otlp.as_ref(),
+                ispn.as_ref(),
+                capture.as_ref(),
+            )
+            .await;
             let broken = refused_by_forwarding(&target, &scenario, &results).await;
             let silent = otlp
                 .as_ref()
@@ -2165,6 +2202,7 @@ async fn scenarios_match_the_oracle() {
                 continue;
             }
         };
+        let (capture, started) = capture_sink(&started, false).await;
         let (started, http_bind) = self_url_options(&started, false);
         let target = start_rs(&name, &started, http_bind).await;
         let Run {
@@ -2173,7 +2211,15 @@ async fn scenarios_match_the_oracle() {
             setup,
             stalls,
             sync_states,
-        } = run(&name, &target, &scenario, otlp.as_ref(), ispn.as_ref()).await;
+        } = run(
+            &name,
+            &target,
+            &scenario,
+            otlp.as_ref(),
+            ispn.as_ref(),
+            capture.as_ref(),
+        )
+        .await;
         target.stop().await;
         if let Some(error) = setup {
             failures.push(format!("{name}: {error}"));
@@ -2774,7 +2820,7 @@ async fn a_timed_out_step_reports_the_servers_state() {
     // Not a bare `kill -STOP`: it only queues the signal, and a worker thread that has not stopped yet answers the
     // step on a loaded host.
     common::freeze::freeze(pid);
-    let run = run("stall_report", &target, &scenario, None, None).await;
+    let run = run("stall_report", &target, &scenario, None, None, None).await;
     common::freeze::thaw(pid);
     target.stop().await;
     assert_eq!(
@@ -2836,7 +2882,7 @@ async fn a_differing_ldap_sync_step_prints_the_sync_state() {
     // token, realm with the component, then the full sync (step 7)
     scenario["steps"].as_array_mut().unwrap().truncate(8);
     let target = start_rs("sync_state_report", &scenario, None).await;
-    let run = run("sync_state_report", &target, &scenario, None, None).await;
+    let run = run("sync_state_report", &target, &scenario, None, None, None).await;
     target.stop().await;
     if let Some(error) = &run.setup {
         eprintln!("no directory sidecar, test skipped: {error}");
