@@ -303,6 +303,22 @@ pub fn oracle_full(
     let _ = o.remote(&format!("docker stop -t 30 {ORACLE}"));
 }
 
+/// The oracle container's log as lines, the leading timestamp of each dropped (as `Run::lines` does for keyclaw's).
+/// Call it from the `during` callback of [`oracle_with`], while the container exists.
+pub fn oracle_log_lines() -> Vec<String> {
+    let ssh: Vec<String> = std::env::var("KEYCLOAK_RS_MSSQL_ORACLE_SSH")
+        .expect("KEYCLOAK_RS_MSSQL_ORACLE_SSH")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let o = Oracle { ssh };
+    let (_, logs) = o.remote(&format!("docker logs {ORACLE} 2>&1"));
+    let ts = regex::Regex::new(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ").unwrap();
+    logs.lines()
+        .map(|l| ts.replace(l, "").into_owned())
+        .collect()
+}
+
 pub fn rs(db: &Db, extra: &[(&str, &str)], during: &mut dyn FnMut(u16)) {
     rs_args(db, &[], extra, during)
 }
