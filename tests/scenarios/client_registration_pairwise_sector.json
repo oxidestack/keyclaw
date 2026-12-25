@@ -1,0 +1,251 @@
+{
+  "note": "Client registration with a pairwise subject and a sector_identifier_uri: PairwiseSubMapperValidator fetches the URI (HttpClientProvider.getString) and every redirect URI must be in the fetched JSON list. A matching list, a superset, a mismatching list, a body that is not a JSON list, a 404, an unreachable host and an admin-created pairwise mapper; what is stored (client read back, its mappers) and the requests the server sends (the capture listener).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "http_capture": {
+    "responses": {
+      "/ok": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "[\"https://a.example/cb\"]"
+      },
+      "/super": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "[\"https://a.example/cb\", \"https://z.example/other\"]"
+      },
+      "/mismatch": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "[\"https://other.example/cb\"]"
+      },
+      "/text": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/plain"
+        },
+        "body": "not json"
+      },
+      "/missing": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "[\"https://a.example/cb\"]"
+      }
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "logout_token=(?<masked>[A-Za-z0-9_.-]+)",
+    "\"(client_secret|secret)\":\"(?<masked>[A-Za-z0-9]{32})\"",
+    "\"(client_id_issued_at)\":(?<masked>[0-9]+)",
+    "\"client.secret.creation.time\":\"(?<masked>[0-9]+)\"",
+    "\"registration_access_token\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ps\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ps/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":100,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"ok\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\"], \"sector_identifier_uri\": \"{{capture-url}}/ok\"}",
+      "capture": {
+        "rat_ok": "\"registration_access_token\":\"([^\"]+)\"",
+        "cid_ok": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ps/clients-registrations/openid-connect/{{cid_ok}}",
+      "headers": {
+        "Authorization": "Bearer {{rat_ok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ps/clients?clientId={{cid_ok}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "uuid_ok": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ps/clients/{{uuid_ok}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"super\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\"], \"sector_identifier_uri\": \"{{capture-url}}/super\"}",
+      "capture": {
+        "rat_super": "\"registration_access_token\":\"([^\"]+)\"",
+        "cid_super": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"mismatch\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\"], \"sector_identifier_uri\": \"{{capture-url}}/mismatch\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"text\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\"], \"sector_identifier_uri\": \"{{capture-url}}/text\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"missing\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\"], \"sector_identifier_uri\": \"{{capture-url}}/missing\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"down\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\"], \"sector_identifier_uri\": \"http://localhost:1/sector.json\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ps/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"two\", \"subject_type\": \"pairwise\", \"redirect_uris\": [\"https://a.example/cb\", \"https://b.example/cb\"], \"sector_identifier_uri\": \"{{capture-url}}/ok\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ps/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"adm-ok\", \"enabled\": true, \"redirectUris\": [\"https://a.example/cb\"], \"protocolMappers\": [{\"name\": \"pairwise\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"{{capture-url}}/ok\", \"pairwiseSubAlgorithmSalt\": \"salt\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ps/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"adm-bad\", \"enabled\": true, \"redirectUris\": [\"https://a.example/cb\"], \"protocolMappers\": [{\"name\": \"pairwise\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"{{capture-url}}/mismatch\", \"pairwiseSubAlgorithmSalt\": \"salt\"}}]}"
+    },
+    {
+      "http_capture": 8
+    }
+  ],
+  "sort_scopes": true
+}
