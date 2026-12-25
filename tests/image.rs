@@ -227,21 +227,30 @@ fn docker_ok(args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// The image's `.Config` for the platform `DOCKER_DEFAULT_PLATFORM` names (`make image-test PLATFORM=…`), which
-/// `docker run` honours but `docker image inspect` does not; without it, the Docker host's own platform.
+/// The image's `.Config` for the platform `DOCKER_DEFAULT_PLATFORM` names (`make image-test PLATFORM=...`); without
+/// it, the Docker host's own platform. `docker image inspect --platform` is newer than the hosted runners' docker, so
+/// the tag is inspected as it resolves and, when that is another platform, the wanted variant is pulled first (as
+/// `docker run --platform` would) and the tag inspected again.
 fn config(image: &str) -> Value {
     let platform = std::env::var("DOCKER_DEFAULT_PLATFORM").unwrap_or_default();
-    let mut args = vec!["image", "inspect"];
+    let inspect = |format: &str| docker(&["image", "inspect", "-f", format, image]);
     if !platform.is_empty() {
-        args.extend(["--platform", &platform]);
+        let have = inspect("{{.Os}}/{{.Architecture}}");
+        let matches = have.status.success()
+            && normalized_platform(&String::from_utf8_lossy(&have.stdout))
+                == normalized_platform(&platform);
+        if !matches {
+            docker(&["pull", "-q", "--platform", &platform, image]);
+        }
     }
-    args.extend(["-f", "{{json .Config}}", image]);
-    // `docker run --platform` pulls a missing variant, `docker image inspect --platform` refuses it ("does not provide
-    // the specified platform"); pull that variant first, as the other tests' `docker run` would.
-    if !platform.is_empty() && !docker(&args).status.success() {
-        docker(&["pull", "-q", "--platform", &platform, image]);
-    }
-    serde_json::from_str(&docker_ok(&args)).expect("image config")
+    serde_json::from_str(&docker_ok(&[
+        "image",
+        "inspect",
+        "-f",
+        "{{json .Config}}",
+        image,
+    ]))
+    .expect("image config")
 }
 
 #[test]

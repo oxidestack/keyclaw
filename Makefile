@@ -153,12 +153,15 @@ worktree-image: submodules
 # (`make image PLATFORMS=linux/amd64,linux/arm64`) stays a two-platform index and each platform is tested in turn;
 # `image-platform` stops when the tag has no such variant and names the revision it tests.
 IMAGE_UNDER_TEST = $(if $(PLATFORM),image-platform,image)
+# `docker image inspect --platform` is newer than the hosted runners' docker, so the check reads the platform of the
+# image the tag resolves to (`.Os/.Architecture`): the host's own variant of a multi-arch tag.
 image-platform:
 	@[ -n "$(PLATFORM)" ] || { echo "image-platform needs PLATFORM=<os/arch>" >&2; exit 1; }
-	@docker image inspect --platform $(PLATFORM) $(IMAGE) >/dev/null || { echo "$(IMAGE) has no $(PLATFORM) variant:" \
+	@have=$$(docker image inspect --format '{{.Os}}/{{.Architecture}}' $(IMAGE)) && [ "$$have" = "$(PLATFORM)" ] || { \
+		echo "$(IMAGE) has no $(PLATFORM) variant (it is $${have:-missing}):" \
 		"build it first, e.g. \`make image PLATFORMS=linux/amd64,linux/arm64\`" >&2; exit 1; }
-	@echo "testing the $(PLATFORM) variant of $(IMAGE) as built (revision $$(docker image inspect --platform \
-		$(PLATFORM) --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' $(IMAGE)); HEAD is" \
+	@echo "testing the $(PLATFORM) variant of $(IMAGE) as built (revision $$(docker image inspect --format \
+		'{{index .Config.Labels "org.opencontainers.image.revision"}}' $(IMAGE)); HEAD is" \
 		"$$(git rev-parse HEAD)); not rebuilt"
 
 # Image checks against the oracle image (tests/image.rs): layout and metadata, and a Dockerfile `FROM` each image
