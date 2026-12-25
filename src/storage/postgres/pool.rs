@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use super::url::{Datasource, PoolSizes};
+use crate::metrics::Agroal;
 use deadpool_postgres::{Hook, HookError, Metrics};
 use deadpool_postgres::{
     Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime, Timeouts,
@@ -38,6 +39,66 @@ const HOUSEKEEPING_TICK: Duration = Duration::from_secs(1);
 /// wraps it.
 pub(crate) const ACQUISITION_TIMEOUT_MESSAGE: &str =
     "Unable to acquire JDBC Connection [Sorry, acquisition timeout!] [n/a]";
+
+/// Agroal's `ConnectionPoolMetrics` for the `agroal_*` families (`quarkus.datasource.metrics.enabled`, which
+/// `metrics-enabled` turns on): the pool's counts, kept as the pool changes. The gauges (active, available, awaiting)
+/// are read off the pool when scraped ([`agroal`]).
+mod counters {
+    use std::sync::atomic::AtomicU64;
+
+    pub static ACQUIRED: AtomicU64 = AtomicU64::new(0);
+    pub static CREATED: AtomicU64 = AtomicU64::new(0);
+    pub static DESTROYED: AtomicU64 = AtomicU64::new(0);
+    pub static REAPED: AtomicU64 = AtomicU64::new(0);
+    pub static MAX_USED: AtomicU64 = AtomicU64::new(0);
+    pub static BLOCKING_TOTAL_NANOS: AtomicU64 = AtomicU64::new(0);
+    pub static BLOCKING_MAX_NANOS: AtomicU64 = AtomicU64::new(0);
+    pub static CREATION_TOTAL_NANOS: AtomicU64 = AtomicU64::new(0);
+    pub static CREATION_MAX_NANOS: AtomicU64 = AtomicU64::new(0);
+}
+
+fn bump(counter: &std::sync::atomic::AtomicU64, by: u64) {
+    counter.fetch_add(by, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn read(counter: &std::sync::atomic::AtomicU64) -> u64 {
+    counter.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The pool's [`Agroal`] values now, or `None` while there is no pool (not yet started).
+fn agroal() -> Option<Agroal> {
+    let status = POOL.get()?.status();
+    let millis = |nanos: u64| nanos as f64 / 1_000_000.0;
+    let acquired = read(&counters::ACQUIRED);
+    let created = read(&counters::CREATED);
+    let blocking_total = millis(read(&counters::BLOCKING_TOTAL_NANOS));
+    let creation_total = millis(read(&counters::CREATION_TOTAL_NANOS));
+    Some(Agroal {
+        active: status.size.saturating_sub(status.available) as u64,
+        available: status.available as u64,
+        awaiting: status.waiting as u64,
+        max_used: read(&counters::MAX_USED),
+        acquired,
+        created,
+        destroyed: read(&counters::DESTROYED),
+        reaped: read(&counters::REAPED),
+        invalid: closed_found() as u64,
+        blocking_total,
+        blocking_average: if acquired == 0 {
+            0.0
+        } else {
+            blocking_total / acquired as f64
+        },
+        blocking_max: millis(read(&counters::BLOCKING_MAX_NANOS)),
+        creation_total,
+        creation_average: if created == 0 {
+            0.0
+        } else {
+            creation_total / created as f64
+        },
+        creation_max: millis(read(&counters::CREATION_MAX_NANOS)),
+    })
+}
 
 /// A connection taken from the pool; it goes back when dropped.
 pub(crate) type Connection = Object;
@@ -81,20 +142,27 @@ pub(crate) async fn install(ds: &Datasource) {
         let builder = builder.pre_recycle(Hook::sync_fn(move |client, metrics: &Metrics| {
             if client.is_closed() {
                 CLOSED_FOUND.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                bump(&counters::DESTROYED, 1);
                 return Err(HookError::message("closed"));
             }
             match lifetime {
                 Some(lifetime) if metrics.age() >= lifetime => {
+                    bump(&counters::DESTROYED, 1);
                     Err(HookError::message("max lifetime"))
                 }
                 _ => Ok(()),
             }
+        }));
+        let builder = builder.post_create(Hook::sync_fn(|_, _| {
+            bump(&counters::CREATED, 1);
+            Ok(())
         }));
         builder
             .build()
             .expect("a pool with the Tokio runtime builds")
     });
     if fresh {
+        crate::metrics::agroal_source(agroal);
         // Before the first connection is taken: a boot step that took one while the fill held them all would open one
         // more than Agroal, whose requests wait for the connections its fill is opening.
         fill(pool, sizes.initial.max(sizes.min)).await;
@@ -155,7 +223,11 @@ impl PgjdbcConnect {
         &self,
         pg_config: &tokio_postgres::Config,
     ) -> Result<(tokio_postgres::Client, tokio::task::JoinHandle<()>), tokio_postgres::Error> {
+        let started = std::time::Instant::now();
         let (client, connection) = pg_config.connect(self.tls.clone()).await?;
+        let took = started.elapsed().as_nanos() as u64;
+        bump(&counters::CREATION_TOTAL_NANOS, took);
+        counters::CREATION_MAX_NANOS.fetch_max(took, std::sync::atomic::Ordering::Relaxed);
         let task = tokio::spawn(async move {
             // pgjdbc and Agroal log nothing when a pooled connection drops; the pool notices on the next use.
             let _ = connection.await;
@@ -174,20 +246,29 @@ async fn housekeeping(pool: Pool, sizes: PoolSizes) {
             return;
         }
         if let Some(lifetime) = sizes.max_lifetime {
-            pool.retain(|_, metrics| metrics.age() < lifetime);
+            let gone = pool
+                .retain(|_, metrics| metrics.age() < lifetime)
+                .removed
+                .len();
+            bump(&counters::DESTROYED, gone as u64);
         }
         since_reap += HOUSEKEEPING_TICK;
         if since_reap >= IDLE_REMOVAL_INTERVAL {
             since_reap = Duration::ZERO;
             let mut removable = pool.status().size.saturating_sub(sizes.min);
-            pool.retain(|_, metrics| {
-                if removable > 0 && metrics.last_used() >= IDLE_REMOVAL_INTERVAL {
-                    removable -= 1;
-                    false
-                } else {
-                    true
-                }
-            });
+            let gone = pool
+                .retain(|_, metrics| {
+                    if removable > 0 && metrics.last_used() >= IDLE_REMOVAL_INTERVAL {
+                        removable -= 1;
+                        false
+                    } else {
+                        true
+                    }
+                })
+                .removed
+                .len() as u64;
+            bump(&counters::DESTROYED, gone);
+            bump(&counters::REAPED, gone);
         }
         fill(&pool, sizes.min).await;
     }
@@ -212,7 +293,22 @@ async fn fill(pool: &Pool, target: usize) {
 /// A connection from the pool; `None` when there is none (no PostgreSQL datasource). Waiting longer than the
 /// acquisition timeout fails with [`PoolError::Timeout`].
 pub(crate) async fn acquire() -> Option<Result<Object, PoolError>> {
-    Some(POOL.get()?.get().await)
+    let pool = POOL.get()?;
+    let started = std::time::Instant::now();
+    let taken = pool.get().await;
+    if taken.is_ok() {
+        // Agroal counts the acquisitions that succeeded, and the time they blocked for.
+        let waited = started.elapsed().as_nanos() as u64;
+        bump(&counters::ACQUIRED, 1);
+        bump(&counters::BLOCKING_TOTAL_NANOS, waited);
+        counters::BLOCKING_MAX_NANOS.fetch_max(waited, std::sync::atomic::Ordering::Relaxed);
+        let status = pool.status();
+        counters::MAX_USED.fetch_max(
+            status.size.saturating_sub(status.available) as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+    Some(taken)
 }
 
 /// [`acquire`] with the failure as Hibernate reports it to a request: Agroal's timeout message, else the error's text.

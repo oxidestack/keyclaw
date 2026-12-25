@@ -2406,8 +2406,47 @@ const POOL_CASES: [PoolCase; 2] = [
 const EXHAUSTED_POOL_CASES: [PoolCase; 1] =
     [("max-size 4, exhausted", &["--db-pool-max-size=4"], true)];
 
-fn pool_golden_path() -> std::path::PathBuf {
-    manifest_dir().join("tests/postgres/pool_sizes.golden.json")
+fn pool_golden_path(metrics: bool) -> std::path::PathBuf {
+    manifest_dir().join(if metrics {
+        "tests/postgres/agroal_metrics.golden.json"
+    } else {
+        "tests/postgres/pool_sizes.golden.json"
+    })
+}
+
+/// [`agroal_scrape`] again and again until `done` holds of it (a scrape within 15 s that never does is the result).
+fn agroal_scrape_until(management: u16, done: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let scrape = agroal_scrape(management);
+        if done(&scrape) || Instant::now() >= deadline {
+            return scrape;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// The `agroal_*` series of one scrape of the management port: the counts and gauges as they are, the timing
+/// families and the acquisitions as whether they have moved.
+fn agroal_scrape(management: u16) -> Value {
+    let (raw, _) = management_request(management, "GET", "/metrics", Duration::from_secs(60));
+    let series =
+        regex::Regex::new(r#"(?m)^(agroal_\w+?)(?:_total)?\{datasource="default"\} (\S+)$"#)
+            .unwrap();
+    let mut out = serde_json::Map::new();
+    for c in series.captures_iter(&raw) {
+        let name = c[1].to_owned();
+        let value: f64 = c[2].parse().unwrap_or(f64::NAN);
+        // The acquisitions are Hibernate's (the oracle's boot makes 22), the milliseconds the run's own.
+        let shown = if name.contains("_milliseconds") || name == "agroal_acquire_count" {
+            Value::Bool(value > 0.0)
+        } else {
+            Value::from(value as i64)
+        };
+        out.insert(name, shown);
+    }
+    assert!(!out.is_empty(), "no agroal series in:\n{raw}");
+    Value::Object(out)
 }
 
 /// The server's connections to `db` (`psql`'s own, the lock holder's included, left out).
@@ -2428,7 +2467,13 @@ fn server_connections(pg: &Pg, db: &str) -> usize {
 /// creations while `realm`, `user_entity` and `client` are locked for 15 s:
 /// the connections while they wait, and each answer's status, body and latency (at once, after Agroal's 5 s
 /// acquisition timeout, or held until the lock went).
-fn pool_outcome(pg: &Pg, db: &str, port: u16, initial: Option<usize>, lock: bool) -> Value {
+fn pool_outcome(
+    pg: &Pg,
+    db: &str,
+    (port, management): (u16, Option<u16>),
+    initial: Option<usize>,
+    lock: bool,
+) -> Value {
     std::thread::sleep(Duration::from_secs(5));
     let idle = server_connections(pg, db);
     let mut outcome = serde_json::Map::new();
@@ -2436,6 +2481,9 @@ fn pool_outcome(pg: &Pg, db: &str, port: u16, initial: Option<usize>, lock: bool
         Some(n) => outcome.insert(format!("idle at least {n}"), Value::Bool(idle >= n)),
         None => outcome.insert("idle".into(), idle.into()),
     };
+    if let Some(m) = management {
+        outcome.insert("agroal idle".into(), agroal_scrape(m));
+    }
     if !lock {
         return Value::Object(outcome);
     }
@@ -2494,17 +2542,37 @@ fn pool_outcome(pg: &Pg, db: &str, port: u16, initial: Option<usize>, lock: bool
                     })
                 })
                 .collect();
-            std::thread::sleep(Duration::from_secs(9));
+            // Four requests hold a connection each, the others wait for one: scraped once four are waiting (the oracle
+            // also showed five, for a task of the server's own that wanted a connection meanwhile).
+            let waiting_scrape = management.map(|m| {
+                let mut scrape =
+                    agroal_scrape_until(m, |s| s["agroal_awaiting_count"].as_u64() >= Some(4));
+                let waiting = scrape["agroal_awaiting_count"].as_u64().unwrap();
+                scrape["agroal_awaiting_count"] = Value::Bool(waiting >= 4);
+                scrape
+            });
+            if management.is_none() {
+                std::thread::sleep(Duration::from_secs(9));
+            }
             let waiting = server_connections(pg, db);
+            // The waiters past the acquisition timeout have gone, the holders still hold.
+            let timed_out_scrape = management.map(|m| {
+                agroal_scrape_until(m, |s| s["agroal_awaiting_count"].as_u64() == Some(0))
+            });
             // The 15 s hold, from when the lock was seen.
             std::thread::sleep(Duration::from_secs(15).saturating_sub(locked.elapsed()));
             release_table_lock(pg, db);
             let mut answers: Vec<Value> = creators.into_iter().map(|c| c.join().unwrap()).collect();
             answers.sort_by_key(|a| a.to_string());
             assert_released(holder.join().unwrap());
-            (waiting, answers)
+            (waiting, answers, waiting_scrape, timed_out_scrape)
         })
     };
+    if let Some(m) = management {
+        outcome.insert("agroal while waiting".into(), locker.2.clone().unwrap());
+        outcome.insert("agroal after the timeout".into(), locker.3.clone().unwrap());
+        outcome.insert("agroal after".into(), agroal_scrape(m));
+    }
     outcome.insert("connections while locked".into(), locker.0.into());
     outcome.insert("answers".into(), Value::Array(locker.1));
     Value::Object(outcome)
@@ -2513,6 +2581,11 @@ fn pool_outcome(pg: &Pg, db: &str, port: u16, initial: Option<usize>, lock: bool
 /// The oracle `start --optimized` on `pg`/`db` with `args`, the bootstrap admin from the environment (its password
 /// has no command-line form); calls `during` with the HTTP port once started.
 fn oracle_pool_run(pg: &Pg, db: &str, args: &[&str], during: &mut dyn FnMut(u16)) {
+    oracle_pool_run_ports(pg, db, args, &mut |http, _| during(http));
+}
+
+/// [`oracle_pool_run`] with the management port too (metrics are served there).
+fn oracle_pool_run_ports(pg: &Pg, db: &str, args: &[&str], during: &mut dyn FnMut(u16, u16)) {
     let oracle = Container::named(unique("pool-oracle"));
     let name = &oracle.name;
     let host = format!("--db-url-host={}", pg.name);
@@ -2529,13 +2602,20 @@ fn oracle_pool_run(pg: &Pg, db: &str, args: &[&str], during: &mut dyn FnMut(u16)
         &pg.network,
         "-p",
         "127.0.0.1::8080",
+        "-p",
+        "127.0.0.1::9000",
         "-e",
         "KC_BOOTSTRAP_ADMIN_USERNAME=admin",
         "-e",
         "KC_BOOTSTRAP_ADMIN_PASSWORD=admin",
         &image,
         "start",
-        "--optimized",
+        // The image is built for PostgreSQL without metrics (a build option): a run that turns them on builds again.
+        if args.contains(&"--metrics-enabled=true") {
+            "--db=postgres"
+        } else {
+            "--optimized"
+        },
         "--http-enabled=true",
         "--hostname-strict=false",
         &host,
@@ -2562,11 +2642,18 @@ fn oracle_pool_run(pg: &Pg, db: &str, args: &[&str], during: &mut dyn FnMut(u16)
         .and_then(|l| l.rsplit(':').next())
         .and_then(|p| p.trim().parse().ok())
         .expect("mapped HTTP port");
-    during(port);
+    let mapping = String::from_utf8_lossy(&docker(&["port", name, "9000/tcp"]).stdout).into_owned();
+    let management = mapping
+        .lines()
+        .next()
+        .and_then(|l| l.rsplit(':').next())
+        .and_then(|p| p.trim().parse().ok())
+        .expect("mapped management port");
+    during(port, management);
 }
 
 /// Runs `cases` on the oracle (recording: their outcomes merged into the golden) or on keyclaw (compared with it).
-fn pool_cases(tag: &str, cases: &[PoolCase]) {
+fn pool_cases(tag: &str, cases: &[PoolCase], metrics: bool) {
     if needs_docker("the pool comparison (it locks tables beside an oracle container)") {
         return;
     }
@@ -2581,8 +2668,18 @@ fn pool_cases(tag: &str, cases: &[PoolCase]) {
             .map(|n| n.parse().unwrap());
         let mut outcome = Value::Null;
         if recording() {
-            oracle_pool_run(&pg, &db, args, &mut |port| {
-                outcome = pool_outcome(&pg, &db, port, initial, *lock);
+            let mut args = args.to_vec();
+            if metrics {
+                args.push("--metrics-enabled=true");
+            }
+            oracle_pool_run_ports(&pg, &db, &args, &mut |port, management| {
+                outcome = pool_outcome(
+                    &pg,
+                    &db,
+                    (port, metrics.then_some(management)),
+                    initial,
+                    *lock,
+                );
             });
         } else {
             let mut all = rs_db_args(&pg, &db);
@@ -2591,8 +2688,17 @@ fn pool_cases(tag: &str, cases: &[PoolCase]) {
                 ("KC_BOOTSTRAP_ADMIN_USERNAME", "admin"),
                 ("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin"),
             ];
-            let run = run_rs_in(&all, &admin, &[], &mut |port| {
-                outcome = pool_outcome(&pg, &db, port, initial, *lock);
+            if metrics {
+                all.push("--metrics-enabled=true".to_owned());
+            }
+            let run = run_rs_ports(&all, &admin, &[], &mut |port, management| {
+                outcome = pool_outcome(
+                    &pg,
+                    &db,
+                    (port, metrics.then_some(management)),
+                    initial,
+                    *lock,
+                );
             });
             assert!(run.started, "{run:?}");
             // Shown when the case fails: what keyclaw logged about a request that failed or was dropped.
@@ -2606,7 +2712,7 @@ fn pool_cases(tag: &str, cases: &[PoolCase]) {
         }
         outcomes.insert(name.to_string(), outcome);
     }
-    let path = pool_golden_path();
+    let path = pool_golden_path(metrics);
     let mut golden: Value = std::fs::read_to_string(&path)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -2627,7 +2733,7 @@ fn pool_cases(tag: &str, cases: &[PoolCase]) {
 /// `initial-size`.
 #[test]
 fn pool_sizes_follow_the_db_pool_options_as_the_oracle() {
-    pool_cases("pool", &POOL_CASES);
+    pool_cases("pool", &POOL_CASES, false);
 }
 
 /// with `db-pool-max-size=4` the oracle never has more than four connections, serves four requests that
@@ -2635,7 +2741,22 @@ fn pool_sizes_follow_the_db_pool_options_as_the_oracle() {
 /// database it holds four (the boot's peak).
 #[test]
 fn an_exhausted_pool_fails_after_the_acquisition_timeout_as_the_oracle() {
-    pool_cases("pool-exhausted", &EXHAUSTED_POOL_CASES);
+    pool_cases("pool-exhausted", &EXHAUSTED_POOL_CASES, false);
+}
+
+/// the `agroal_*` families carry the pool's live counts as the oracle's Agroal reports them: after a start (the
+/// boot's connections created, none in use), and with `db-pool-max-size=4` while four requests hold a connection and
+/// four wait for one, after the waiters timed out, and once the holders are done.
+#[test]
+fn agroal_metrics_follow_the_pool_as_the_oracle() {
+    pool_cases(
+        "pool-agroal",
+        &[
+            ("defaults", &[], false),
+            ("max-size 4, exhausted", &["--db-pool-max-size=4"], true),
+        ],
+        true,
+    );
 }
 
 /// The server's TLS set-up a TLS case runs against. The cases are ordered by it; each set-up is made once, in this
