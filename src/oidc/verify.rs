@@ -471,6 +471,7 @@ async fn transient_session(
         }),
         broker_session_id: None,
         broker_user_id: None,
+        transient_user: Some(Box::new(user)),
     }))
 }
 
