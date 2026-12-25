@@ -121,32 +121,33 @@ pub(crate) fn unwrap_cek(
             | "ECDH-ES+A256KW"
             | "dir"
             | "A128KW"
-            | "A192KW"
-            | "A256KW"
     ) {
         return Err(format!(
             "java.lang.IllegalArgumentException: Not found provider of algorithm type: {alg}"
         ));
     }
-    if matches!(alg, "dir" | "A128KW" | "A192KW" | "A256KW") {
-        // The key-wrap providers take a secret key; a private key is none.
+    // The key-wrap providers take a secret key; a private key is none. Only `A128KW` has a provider of its family.
+    if alg == "dir" {
         return Err("java.lang.IllegalArgumentException: Empty key".into());
     }
+    if alg == "A128KW" {
+        return Err("java.lang.IllegalArgumentException: Key length not 128/192/256 bits.".into());
+    }
+    // `ECDH-ES*`: the header's `epk` is read before the key's kind is.
+    if alg.starts_with("ECDH-ES") && header.get("epk").is_none_or(Value::is_null) {
+        return Err("java.lang.NullPointerException: Cannot invoke \"org.keycloak.jose.jwk.ECPublicJWK.getCrv()\" because \"jwk\" is null".into());
+    }
     let encrypted_key = java_b64url_decode(encrypted_key)?;
-    let rsa_failure = || {
-        if alg == "RSA1_5" {
-            "javax.crypto.BadPaddingException: Decryption error"
-        } else {
-            "javax.crypto.BadPaddingException: Padding error in decryption"
-        }
-        .to_owned()
-    };
+    let rsa_failure = || "javax.crypto.BadPaddingException: Padding error in decryption".to_owned();
     match (key, alg.starts_with("ECDH-ES")) {
         (Material::Rsa { key, .. }, false) => {
             rsa_unwrap(key, alg, &encrypted_key).ok_or_else(rsa_failure)
         }
         (Material::Ec { key, .. }, true) => ecdh_es_cek(key, alg, enc, header, &encrypted_key)
             .ok_or_else(|| "java.security.InvalidKeyException: key agreement failed".to_owned()),
+        (Material::Rsa { .. }, true) => {
+            Err("java.security.InvalidKeyException: can't identify EC private key.".into())
+        }
         _ => {
             Err("java.security.InvalidKeyException: the key is not of the algorithm's kind".into())
         }
@@ -263,7 +264,7 @@ fn rsa_unwrap(key: &crate::crypto::RsaKey, alg: &str, encrypted_key: &[u8]) -> O
     let der = crate::crypto::b64_decode(&key.stored_private_key())?;
     let private = rsa::PrivateKey::from_pkcs1_der(&der).ok()?;
     match alg {
-        "RSA1_5" => private.decrypt(rsa::Pkcs1v15Encrypt, encrypted_key).ok(),
+        "RSA1_5" => pkcs1v15_decrypt(&private, encrypted_key),
         "RSA-OAEP" => private
             .decrypt(rsa::Oaep::<sha1_0_11::Sha1>::new(), encrypted_key)
             .ok(),
@@ -271,6 +272,27 @@ fn rsa_unwrap(key: &crate::crypto::RsaKey, alg: &str, encrypted_key: &[u8]) -> O
             .decrypt(rsa::Oaep::<rsa::sha2::Sha256>::new(), encrypted_key)
             .ok(),
     }
+}
+
+/// `RSA/ECB/PKCS1Padding` decryption as the JDK does it: bad padding is an error, where the `rsa` crate's
+/// `Pkcs1v15Encrypt` answers a synthetic message (implicit rejection).
+fn pkcs1v15_decrypt(private: &rsa::PrivateKey, ciphertext: &[u8]) -> Option<Vec<u8>> {
+    use rsa::traits::PublicKeyParts;
+    let size = private.size();
+    if ciphertext.len() > size {
+        return None;
+    }
+    let c = crate::crypto::boxed_uint(&num_bigint_dig::BigUint::from_bytes_be(ciphertext));
+    let m = rsa::hazmat::rsa_decrypt_and_check(private, None::<&mut rand_0_10::rngs::SysRng>, &c)
+        .ok()?;
+    let bytes = m.to_be_bytes();
+    let padded = bytes.get(bytes.len().checked_sub(size)?..)?;
+    // `0x00 0x02 PS 0x00 M` with at least eight non-zero bytes of padding.
+    if padded.first() != Some(&0) || padded.get(1) != Some(&2) {
+        return None;
+    }
+    let end = padded.iter().skip(2).position(|b| *b == 0)? + 2;
+    (end >= 10).then(|| padded[end + 1..].to_vec())
 }
 
 /// `JWERegistry.ENC_PROVIDERS`.

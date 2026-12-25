@@ -353,7 +353,14 @@ pub(crate) fn encode_jwe(
         }
     }
     encode(key_management, content, key, zip, None, plain).ok_or_else(|| {
-        "java.security.InvalidKeyException: the JWK is not a key of the algorithm".to_owned()
+        match (key_management, &key.material) {
+            (
+                KeyManagement::Rsa1_5 | KeyManagement::RsaOaep | KeyManagement::RsaOaep256,
+                Material::Ec { .. } | Material::Okp { .. },
+            ) => "java.security.InvalidKeyException: unknown key type passed to RSA".to_owned(),
+            _ => "java.security.InvalidKeyException: the JWK is not a key of the algorithm"
+                .to_owned(),
+        }
     })
 }
 

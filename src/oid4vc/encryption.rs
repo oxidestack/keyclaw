@@ -369,8 +369,23 @@ pub(super) fn encrypt_response(
 ) -> Result<String, Failure> {
     let jwk = validate_parameters(params)?;
     let invalid_jwk = || Failure::Invalid("Invalid JWK: Failed to parse public key.".to_owned());
-    let key = crate::oidc::client_jws::jwk_key(&jwk.raw.value()).ok_or_else(invalid_jwk)?;
     let alg = select_alg(realm, jwk)?.unwrap_or_default();
+    // SunRsaSign takes a modulus of 505 to 511 bits as one of 512 (its length rounded up to whole bytes), and the
+    // cipher then finds the block too short for the content key.
+    if let Some(block) = rounded_up_modulus(&jwk.raw.value()) {
+        let padding = match alg.as_str() {
+            "RSA-OAEP" => Some(42),
+            "RSA-OAEP-256" => Some(66),
+            _ => None,
+        };
+        if let Some(padding) = padding {
+            return Err(Failure::Description(format!(
+                "Encryption operation failed: org.keycloak.jose.jwe.JWEException: javax.crypto.IllegalBlockSizeException: Data must not be longer than {} bytes",
+                block.saturating_sub(padding)
+            )));
+        }
+    }
+    let key = crate::oidc::client_jws::jwk_key(&jwk.raw.value()).ok_or_else(invalid_jwk)?;
     let mut content = body.as_bytes().to_vec();
     if let Some(zip) = &params.zip {
         if zip != "DEF" {
@@ -390,6 +405,17 @@ pub(super) fn encrypt_response(
             "Encryption operation failed: org.keycloak.jose.jwe.JWEException: {cause}"
         ))
     })
+}
+
+/// The block size in bytes (64) of an RSA JWK whose modulus has 505 to 511 bits.
+fn rounded_up_modulus(jwk: &serde_json::Value) -> Option<usize> {
+    if jwk.get("kty").and_then(serde_json::Value::as_str) != Some("RSA") {
+        return None;
+    }
+    let n = java_b64url_decode(jwk.get("n")?.as_str()?).ok()?;
+    let first = n.iter().position(|b| *b != 0)?;
+    let bits = (n.len() - first) * 8 - n[first].leading_zeros() as usize;
+    (505..512).contains(&bits).then_some(64)
 }
 
 /// A message `e.getMessage()` gives for an `IllegalArgumentException`: the text after the class name.
@@ -503,8 +529,10 @@ pub(super) fn decrypt_request(
                     .to_owned()
             })?
     } else {
+        // `A256GCM`'s provider checks the unwrapped key against `getExpectedCEKLength`.
         return Err(format!(
-            "Failed to decrypt JWE: java.security.InvalidKeyException: Invalid AES key length: {} bytes",
+            "Failed to decrypt JWE: java.lang.IllegalStateException: Length of aes key should be {}, but was {}",
+            content.cek_len(),
             cek.len()
         ));
     };
