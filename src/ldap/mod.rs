@@ -185,6 +185,105 @@ impl<'a> Provider<'a> {
             .unwrap_or(0)
     }
 
+    pub fn component_id(&self) -> &str {
+        &self.component.id
+    }
+
+    /// `LDAPProviderKerberosConfig` when `allowKerberosAuthentication` is on: the keytab, the server principal and the
+    /// provider's Kerberos realm, and its priority.
+    pub fn kerberos_settings(&self) -> Option<KerberosSettings> {
+        self.get("allowKerberosAuthentication")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            .then(|| KerberosSettings {
+                id: self.component.id.clone(),
+                key_tab: self.get("keyTab").map(str::to_owned),
+                server_principal: self.get("serverPrincipal").map(str::to_owned),
+                priority: self.priority(),
+            })
+    }
+
+    /// `LDAPStorageProvider.findOrCreateAuthenticatedUser` for the principal `prefix@REALM` an SPNEGO login
+    /// authenticated: the local user holding it (by the `KERBEROS_PRINCIPAL` attribute when `krbPrincipalAttribute`
+    /// is set, else by the username `prefix`), or the entry of the directory imported. `None`: no such user, or one of
+    /// another provider.
+    pub async fn kerberos_user(
+        &self,
+        prefix: &str,
+        principal: &str,
+    ) -> Result<Option<Found>, UserError> {
+        let attr = self.get("krbPrincipalAttribute");
+        let local = match attr {
+            Some(_) => {
+                let rows = store::backend()
+                    .select(
+                        "user_attribute",
+                        &[
+                            ("name", json!("KERBEROS_PRINCIPAL")),
+                            ("value", json!(principal)),
+                        ],
+                    )
+                    .await?;
+                match rows.first() {
+                    Some(r) => crate::users::by_id_in(&self.realm.id, r.str("user_id")).await?,
+                    None => None,
+                }
+            }
+            None => {
+                let rows = store::backend()
+                    .select(
+                        "user_entity",
+                        &[
+                            ("realm_id", json!(self.realm.id)),
+                            ("username", json!(prefix.to_lowercase())),
+                        ],
+                    )
+                    .await?;
+                match rows.first() {
+                    Some(r) => crate::users::by_id_in(&self.realm.id, r.str("id")).await?,
+                    None => None,
+                }
+            }
+        };
+        if let Some(user) = local {
+            if user.federation_link.as_deref() != Some(self.component.id.as_str()) {
+                warn(&format!(
+                    "User with username [{}] already exists, but is not linked to provider [{}]. Kerberos principal is [{principal}]",
+                    user.username,
+                    self.name()
+                ));
+                return Ok(None);
+            }
+            return Ok(Some(Found::Local(user.id)));
+        }
+        let entry = match attr {
+            Some(attr) => {
+                let found = self
+                    .first_result(&format!("({attr}={})", directory::escape(principal)))
+                    .await;
+                match found {
+                    Ok(Some(e)) => e,
+                    Ok(None) => {
+                        warn(&format!(
+                            "Not found LDAP user with kerberos principal [{principal}]. Kerberos principal attribute is [{attr}]."
+                        ));
+                        return Ok(None);
+                    }
+                    Err(Lookup::Unavailable(m, _) | Lookup::Error(m)) => {
+                        return Err(UserError::Failed(m));
+                    }
+                }
+            }
+            None => match self.by_username(prefix).await {
+                Ok(Some(e)) => e,
+                Ok(None) => return Ok(None),
+                Err(Lookup::Unavailable(m, _) | Lookup::Error(m)) => {
+                    return Err(UserError::Failed(m));
+                }
+            },
+        };
+        self.found(&entry, true).await
+    }
+
     /// `UserStorageProviderModel.isImportEnabled`.
     pub fn import_enabled(&self) -> bool {
         self.get("importEnabled")
@@ -742,6 +841,32 @@ impl<'a> Provider<'a> {
                 Mapping::Hardcoded { .. } | Mapping::Other => {}
             }
         }
+        // `importUserAttributes`: the Kerberos principal of the entry, its realm upper-cased (`KerberosPrincipal`).
+        if self
+            .get("allowKerberosAuthentication")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            && let Some(attr) = self.get("krbPrincipalAttribute")
+        {
+            match entry.first(attr) {
+                None => warn(&format!(
+                    "Kerberos principal attribute not found on LDAP user [{}]. Configured kerberos principal \
+                     attribute name is [{attr}]",
+                    entry.dn
+                )),
+                Some(principal) => {
+                    let mut parts = principal.split('@');
+                    if let (Some(prefix), Some(realm), None) =
+                        (parts.next(), parts.next(), parts.next())
+                    {
+                        user.attributes.retain(|(n, _)| n != "KERBEROS_PRINCIPAL");
+                        user.attributes.push((
+                            "KERBEROS_PRINCIPAL".to_owned(),
+                            format!("{prefix}@{}", realm.to_uppercase()),
+                        ));
+                    }
+                }
+            }
+        }
         user.attributes.push((LDAP_ID.to_owned(), uuid));
         user.attributes
             .push((LDAP_ENTRY_DN.to_owned(), entry.dn.clone()));
@@ -882,6 +1007,14 @@ enum Lookup {
     Unavailable(String, Failure),
     /// `ModelException` and friends: the request fails.
     Error(String),
+}
+
+/// What `LDAPProviderKerberosConfig` gives the SPNEGO acceptor.
+pub struct KerberosSettings {
+    pub id: String,
+    pub key_tab: Option<String>,
+    pub server_principal: Option<String>,
+    pub priority: i64,
 }
 
 /// The realm's enabled `ldap` components, by priority (`UserStorageManager.getEnabledStorageProviders`).
