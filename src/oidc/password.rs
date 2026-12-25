@@ -2133,8 +2133,8 @@ fn access_token_of(
         access.sid.as_deref().filter(|s| !s.is_empty()),
         access.jti.as_deref(),
     );
-    if tokens::apply_mappers(ctx, &mut access, Target::Access).is_err() {
-        return Err("mapper failure".into());
+    if let Err(failure) = tokens::apply_mappers(ctx, &mut access, Target::Access) {
+        return Err(failure.text().into());
     }
     // `accessToken.setOtherClaims(AUTHORIZATION_DETAILS, ..)`, after the mappers.
     if let Some(details) = ctx
@@ -2216,8 +2216,8 @@ pub(super) fn id_token(
         acr: step_up_off_acr(ctx).and(access.acr.clone()),
         ..Claims::default()
     };
-    if tokens::apply_mappers(ctx, &mut id, Target::Id).is_err() {
-        return Err("mapper failure".into());
+    if let Err(failure) = tokens::apply_mappers(ctx, &mut id, Target::Id) {
+        return Err(failure.text().into());
     }
     let alg = signature_algorithm(ctx.realm, ctx.client, "id.token.signed.response.alg");
     id.at_hash = Some(oidc_hash(ctx.realm, &alg, access_token));
@@ -2273,8 +2273,8 @@ pub(super) fn token_response(
         response: true,
         ..Claims::default()
     };
-    if tokens::apply_mappers(ctx, &mut response, Target::TokenResponse).is_err() {
-        return Err("mapper failure".into());
+    if let Err(failure) = tokens::apply_mappers(ctx, &mut response, Target::TokenResponse) {
+        return Err(failure.text().into());
     }
     w.any(&response.other);
     // `tokenResponse.setOtherClaims(AUTHORIZATION_DETAILS, ..)`, after the response mappers.

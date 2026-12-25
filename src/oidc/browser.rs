@@ -4156,8 +4156,10 @@ fn implicit_id_token(
         .client
         .attribute("id.token.as.detached.signature")
         .is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    if !detached && super::tokens::apply_mappers(ctx, &mut id, super::tokens::Target::Id).is_err() {
-        return Err("mapper failure".into());
+    if !detached
+        && let Err(failure) = super::tokens::apply_mappers(ctx, &mut id, super::tokens::Target::Id)
+    {
+        return Err(failure.text().into());
     }
     let alg = password::signature_algorithm(ctx.realm, ctx.client, "id.token.signed.response.alg");
     if let Some(token) = access_token {

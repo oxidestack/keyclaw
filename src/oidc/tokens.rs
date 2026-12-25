@@ -1051,8 +1051,16 @@ enum Raw {
     List(Vec<Option<String>>),
 }
 
+/// A mapper that fails the token request; the exception text `KeycloakErrorHandler` logs, when the mapper has one.
 #[derive(Debug)]
-pub struct MapperFailure;
+pub struct MapperFailure(pub Option<String>);
+
+impl MapperFailure {
+    /// The failure as the `String` error the token handlers pass on.
+    pub fn text(self) -> String {
+        self.0.unwrap_or_else(|| "mapper failure".to_owned())
+    }
+}
 
 /// `OIDCAttributeMapperHelper.mapAttributeValue` + `convertToType`; `Ok(None)` when no claim results.
 fn map_attribute_value(mapper: &ProtocolMapper, raw: Raw) -> Result<Option<JValue>, MapperFailure> {
@@ -1079,12 +1087,14 @@ fn map_attribute_value(mapper: &ProtocolMapper, raw: Raw) -> Result<Option<JValu
     Ok(Some(match mapper.config("jsonType.label") {
         Some("boolean") => JValue::Json(Value::Bool(value == "true")),
         Some("long") => JValue::Json(Value::from(
-            value.parse::<i64>().map_err(|_| MapperFailure)?,
+            value.parse::<i64>().map_err(|_| MapperFailure(None))?,
         )),
         Some("int") => JValue::Json(Value::from(
-            value.parse::<i32>().map_err(|_| MapperFailure)?,
+            value.parse::<i32>().map_err(|_| MapperFailure(None))?,
         )),
-        Some("JSON") => JValue::Json(serde_json::from_str(&value).map_err(|_| MapperFailure)?),
+        Some("JSON") => {
+            JValue::Json(serde_json::from_str(&value).map_err(|_| MapperFailure(None))?)
+        }
         _ => JValue::str(value),
     }))
 }
@@ -1376,8 +1386,8 @@ pub fn apply_mappers(
             // `AbstractPairwiseSubMapper`: the subject, in userinfo an other-claim `sub` (which wins over the subject
             // in `generateUserInfoClaims`).
             super::pairwise::MAPPER => {
-                let sub =
-                    super::pairwise::subject(mapper, ctx.client, &user.id).ok_or(MapperFailure)?;
+                let sub = super::pairwise::subject(mapper, ctx.client, &user.id)
+                    .ok_or(MapperFailure(None))?;
                 if target == Target::UserInfo {
                     claims.other.insert("sub".into(), JValue::str(sub));
                 } else {
@@ -1566,7 +1576,7 @@ pub fn apply_mappers(
             // `DeployedScriptOIDCProtocolMapper` (`ScriptBasedOIDCProtocolMapper.setClaim`): the deployed script's
             // value, a failing script (logged) leaves the claim out.
             id if crate::providers::scripts::mapper(id).is_some() => {
-                if let Some(raw) = script_claim(id, mapper, ctx) {
+                if let Some(raw) = script_claim(id, mapper, ctx)? {
                     map_claim(claims, mapper, raw)?;
                 }
             }
@@ -1589,20 +1599,29 @@ pub fn apply_mappers(
 
 /// `ScriptBasedOIDCProtocolMapper.evaluateScript`: the deployed script `id` evaluated for the user, as the raw
 /// value `OIDCAttributeMapperHelper.mapClaim` takes; `None` for `null` and for a script that fails
-/// (`LOGGER.error("Error during execution of ProtocolMapper script", ex)`).
-fn script_claim(id: &str, mapper: &ProtocolMapper, ctx: &Context<'_>) -> Option<Raw> {
-    use crate::scripts::Value as Js;
-    let script = crate::providers::scripts::mapper(id)?;
+/// (`LOGGER.error("Error during execution of ProtocolMapper script", ex)`). A script that does not compile is a
+/// `ScriptCompilationException` outside that `try` (`ScriptBasedOIDCProtocolMapper.java:154`): the request fails.
+fn script_claim(
+    id: &str,
+    mapper: &ProtocolMapper,
+    ctx: &Context<'_>,
+) -> Result<Option<Raw>, MapperFailure> {
+    use crate::scripts::{Failure, Value as Js};
+    let Some(script) = crate::providers::scripts::mapper(id) else {
+        return Ok(None);
+    };
     let bindings = crate::scripts::oidc_bindings(ctx.user, ctx.realm);
-    let value = match crate::scripts::eval(&script.code, &bindings) {
+    let name = format!("token-mapper-script_{}", mapper.name);
+    let value = match crate::scripts::eval_named(&name, &script.code, &bindings) {
         Ok(value) => value,
-        Err(e) => {
+        Err(Failure::Compile(exception)) => return Err(MapperFailure(Some(exception))),
+        Err(Failure::Execution(exception)) => {
             crate::logging::request_record(
                 crate::logging::Level::Error,
                 "org.keycloak.protocol.oidc.mappers.ScriptBasedOIDCProtocolMapper",
-                &format!("Error during execution of ProtocolMapper script: {e}"),
+                &format!("Error during execution of ProtocolMapper script: {exception}"),
             );
-            return None;
+            return Ok(None);
         }
     };
     // Nashorn's `String.valueOf` of a number: an integral value prints without a fraction.
@@ -1617,15 +1636,15 @@ fn script_claim(id: &str, mapper: &ProtocolMapper, ctx: &Context<'_>) -> Option<
             Js::List(_) => None,
         }
     }
-    Some(match &value {
-        Js::Null => return None,
+    Ok(Some(match &value {
+        Js::Null => return Ok(None),
         Js::List(items) => Raw::List(items.iter().map(text).collect()),
         // A mirror is no `Collection`: `JSON` maps it to the object itself, the other types to its string.
         Js::Object { json, .. } if mapper.config("jsonType.label") == Some("JSON") => {
             Raw::Str(Some(json.clone()))
         }
         other => Raw::Str(text(other)),
-    })
+    }))
 }
 
 /// `KeycloakModelUtils.parseRole`: `client.role` split at the last dot, a realm role otherwise.
@@ -1673,7 +1692,8 @@ fn amr(ctx: &Context<'_>) -> Result<Vec<String>, MapperFailure> {
         .get("authenticators-completed")
         .map_or("{}", String::as_str);
     // `parseCompletedExecutions` throws on a note that is not a map of integers.
-    let parsed: BTreeMap<String, i64> = serde_json::from_str(note).map_err(|_| MapperFailure)?;
+    let parsed: BTreeMap<String, i64> =
+        serde_json::from_str(note).map_err(|_| MapperFailure(None))?;
     let mut executions: Vec<(&String, &i64)> = parsed.iter().collect();
     // Jackson reads the note into a `LinkedHashMap`: the note's own order.
     executions.sort_by_key(|(id, _)| note.find(&format!("{}:", crate::json::json_string(id))));
