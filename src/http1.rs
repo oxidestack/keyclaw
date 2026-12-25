@@ -206,6 +206,31 @@ tokio::task_local! {
 /// The message of the uncaught exception Quarkus throws for the base URI of a request without an authority.
 pub const NO_AUTHORITY: &str = "java.lang.NullPointerException: Cannot invoke \"io.vertx.core.net.HostAndPort.toString()\" because the return value of \"io.vertx.core.http.HttpServerRequest.authority()\" is null";
 
+/// The ports this process listens on (HTTP, HTTPS, management), noted by the server when it binds them.
+static OWN_PORTS: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+
+/// Records a port this process listens on.
+pub fn note_own_port(port: u16) {
+    let mut ports = OWN_PORTS.lock().unwrap_or_else(|e| e.into_inner());
+    if !ports.contains(&port) {
+        ports.push(port);
+    }
+}
+
+/// Whether `host:port` is this process's own listener: a loopback name or address on a port it listens on.
+pub fn is_own_address(host: &str, port: u16) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|a| a.is_loopback());
+    loopback
+        && OWN_PORTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&port)
+}
+
 /// The answer for [`note_missing_host`], registered at startup by the layer that owns the admin API's error answers
 /// (`admin::uncaught`), so this transport module does not depend on it.
 pub static MISSING_HOST_ANSWER: std::sync::OnceLock<fn() -> Response> = std::sync::OnceLock::new();

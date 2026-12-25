@@ -5,8 +5,8 @@
 //! `saml_artifact_resolution_service_url`, reads the `ArtifactResponse` and handles the message in it as if the SP had
 //! sent it over the endpoint's binding: a `Response` as `handleSamlResponse`, a request as `handleSamlRequest`.
 //!
-//! The POST of an `http` URL is a plain HTTP/1.1 request here (`post_soap`); an `https` one goes through the shared
-//! client (`crate::outgoing`), so proxies, `max-retries` and redirects are not applied to `http` ones.
+//! The POST (`post_soap`) goes through the shared outgoing client (`crate::outgoing`) whatever the scheme, so its trust
+//! store, proxies, `max-retries` and redirects apply.
 
 use super::xml::{self, ASSERTION_NS, PROTOCOL_NS, el};
 use crate::http1::{Request, Response};
@@ -170,8 +170,11 @@ pub async fn resolve(
         Ok(a) => a,
         Err(e) => return Ok(invalid(event, &e)),
     };
+    // The page of the thread that ran the POST lacks the security headers only when the service is this server
+    // itself (recorded: an `https` service on another host answering 404 keeps them).
+    let own = own_service(url);
     let answered = |r: Resolved| match r {
-        Resolved::Page(p, _) => Resolved::Page(p, true),
+        Resolved::Page(p, _) => Resolved::Page(p, own),
         other => other,
     };
     if status != 200 {
@@ -192,6 +195,25 @@ pub async fn resolve(
         ))),
         Err(e) => Ok(answered(invalid(event, &e))),
     }
+}
+
+/// Whether the resolution service's URL names this server's own listener.
+fn own_service(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()) => {
+            (h, p.parse().ok())
+        }
+        _ => (
+            authority,
+            url.starts_with("https://").then_some(443).or(Some(80)),
+        ),
+    };
+    port.is_some_and(|p| crate::http1::is_own_address(host, p))
 }
 
 /// `createArtifactResolve` and the realm's signature (`signDocument` when `requiresRealmSignature`), as text.
@@ -330,108 +352,19 @@ fn standalone(node: &roxmltree::Node, text: &str) -> String {
     format!("{}{declarations}{}", &text[..name_end], &text[name_end..])
 }
 
-/// `HttpClient.execute(Soap.createMessage().addToBody(doc).buildHttpPost(uri))`: the status and body. `Err` is the
-/// exception's message (`IOException`).
+/// `HttpClient.execute(Soap.createMessage().addToBody(doc).buildHttpPost(uri))` on the shared client
+/// (`crate::outgoing`: trust store, proxies, `max-retries`, redirects): the status and body. `Err` is the exception's
+/// message (`IOException.getMessage()`).
 pub(super) async fn post_soap(url: &str, body: &str) -> Result<(u16, Vec<u8>), String> {
-    use http_body_util::{BodyExt, Full};
-    use hyper_util::rt::TokioIo;
-    // `https` goes through the shared client (`crate::outgoing`: trust store, proxies, retries).
-    if url.starts_with("https://") {
-        return crate::outgoing::blocking(|| {
-            crate::outgoing::post_bytes(
-                url,
-                "text/xml; charset=ISO-8859-1",
-                body.as_bytes().to_vec(),
-            )
-        })
-        .map(|r| (r.status, r.body));
-    }
-    let rest = url
-        .strip_prefix("http://")
-        .ok_or_else(|| format!("Target host is not specified: {url}"))?;
-    let (authority, path) = match rest.find(['/', '?']) {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, "/"),
-    };
-    let path = if path.starts_with('?') {
-        format!("/{path}")
-    } else {
-        path.to_owned()
-    };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => {
-            (h, p.parse::<u16>().map_err(|e| e.to_string())?)
-        }
-        _ => (authority, 80),
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|_| format!("{host}: Name or service not known"))?
-        .collect();
-    if addrs.is_empty() {
-        return Err(format!("{host}: Name or service not known"));
-    }
-    let literal = host.parse::<std::net::IpAddr>().is_ok();
-    // Apache's `DefaultHttpClientConnectionOperator` tries each address of the host in turn (`localhost` is `::1`
-    // and `127.0.0.1`, in the resolver's order) and fails with the last refusal, naming all of them.
-    let shown = addrs
-        .iter()
-        .map(|a| {
-            let ip = match a.ip() {
-                std::net::IpAddr::V6(v6) => v6
-                    .segments()
-                    .iter()
-                    .map(|g| format!("{g:x}"))
-                    .collect::<Vec<_>>()
-                    .join(":"),
-                v4 => v4.to_string(),
-            };
-            if literal {
-                format!("/{ip}")
-            } else {
-                format!("{host}/{ip}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let shown = format!("[{shown}]");
-    let mut connected = Err(std::io::Error::other("no address"));
-    for addr in &addrs {
-        connected = tokio::net::TcpStream::connect(addr).await;
-        if connected.is_ok() {
-            break;
-        }
-    }
-    let stream = connected.map_err(|e| {
-        let why = match e.kind() {
-            std::io::ErrorKind::ConnectionRefused => "Connection refused".to_owned(),
-            std::io::ErrorKind::TimedOut => "Connection timed out".to_owned(),
-            _ => e.to_string(),
-        };
-        format!("Connect to {host}:{port} {shown} failed: {why}")
-    })?;
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-        .await
-        .map_err(|e| e.to_string())?;
-    tokio::spawn(connection);
-    let req = hyper::Request::builder()
-        .method("POST")
-        .uri(path)
-        .header("Host", authority)
-        .header("Content-Type", "text/xml; charset=ISO-8859-1")
-        .header("User-Agent", crate::outgoing::USER_AGENT)
-        .body(Full::new(bytes::Bytes::from(body.to_owned())))
-        .map_err(|e| e.to_string())?;
-    let answer = sender.send_request(req).await.map_err(|e| e.to_string())?;
-    let status = answer.status().as_u16();
-    let body = answer
-        .into_body()
-        .collect()
-        .await
-        .map_err(|e| e.to_string())?
-        .to_bytes();
-    Ok((status, body.to_vec()))
+    crate::outgoing::blocking(|| {
+        crate::outgoing::post_bytes_raw(
+            url,
+            "text/xml; charset=ISO-8859-1",
+            body.as_bytes().to_vec(),
+        )
+    })
+    .map(|r| (r.status, r.body))
+    .map_err(|e| e.message().to_owned())
 }
 
 #[cfg(test)]
@@ -471,7 +404,7 @@ mod tests {
 
     /// `localhost` names `::1` and `127.0.0.1`; a service bound to the IPv4 one is reached whichever the resolver
     /// lists first (the old suite's artifact receiver binds `InetAddress.getByName("localhost")`).
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn every_address_of_a_name_is_tried() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
