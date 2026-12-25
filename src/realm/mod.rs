@@ -1554,23 +1554,30 @@ pub fn admin_after_import() -> bool {
     ADMIN_AFTER_IMPORT.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
-/// A new install's boot transaction on PostgreSQL holds the `KEYCLOAK_BOOT` lock until [`end_new_install`] ends it, as
+/// The `KEYCLOAK_BOOT` lock of a database-read store, whichever vendor holds it (PostgreSQL's advisory lock, a row
+/// lock on a connection of its own elsewhere).
+enum BootLock {
+    Postgres(crate::storage::postgres::DbLock),
+    MySql(crate::storage::mysql::init::Lock),
+    MsSql(crate::storage::mssql::init::Lock),
+    Oracle(crate::storage::oracle::init::Lock),
+}
+
+impl BootLock {
+    async fn release(self) -> Result<(), crate::storage::postgres::Failure> {
+        match self {
+            BootLock::Postgres(lock) => lock.release().await,
+            BootLock::MySql(lock) => lock.release().await,
+            BootLock::MsSql(lock) => lock.release().await,
+            BootLock::Oracle(lock) => lock.release_async().await,
+        }
+    }
+}
+
+/// A new install's boot transaction on a database holds the `KEYCLOAK_BOOT` lock until [`end_new_install`] ends it, as
 /// upstream's bootstrap runs inside `dbLock.waitForLock(KEYCLOAK_BOOT)` (KeycloakApplication.java:83-91): another node
 /// waits instead of finding no admin realm and creating its own.
-static BOOT_LOCK: std::sync::Mutex<Option<crate::storage::postgres::DbLock>> =
-    std::sync::Mutex::new(None);
-
-/// The same on MariaDB/MySQL: the `KEYCLOAK_BOOT` row lock on a connection of its own.
-static BOOT_LOCK_MYSQL: std::sync::Mutex<Option<crate::storage::mysql::init::Lock>> =
-    std::sync::Mutex::new(None);
-
-/// The same on SQL Server.
-static BOOT_LOCK_MSSQL: std::sync::Mutex<Option<crate::storage::mssql::init::Lock>> =
-    std::sync::Mutex::new(None);
-
-/// The same on Oracle.
-static BOOT_LOCK_ORACLE: std::sync::Mutex<Option<crate::storage::oracle::init::Lock>> =
-    std::sync::Mutex::new(None);
+static BOOT_LOCK: std::sync::Mutex<Option<BootLock>> = std::sync::Mutex::new(None);
 
 /// `KeycloakApplication.bootstrap` on a new install runs `createMasterRealm`, the startup import and
 /// `createTemporaryAdmin` in one transaction (KeycloakApplication.java:139-152), so an exception in any of them (an
@@ -1598,18 +1605,6 @@ pub async fn end_new_install(ok: bool) -> Result<(), String> {
     }
     let backend = crate::store::backend();
     let lock = BOOT_LOCK.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let lock_mysql = BOOT_LOCK_MYSQL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
-    let lock_mssql = BOOT_LOCK_MSSQL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
-    let lock_oracle = BOOT_LOCK_ORACLE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
     let ended = if ok {
         backend.commit_boot().await
     } else {
@@ -1620,15 +1615,6 @@ pub async fn end_new_install(ok: bool) -> Result<(), String> {
     };
     if let Some(lock) = lock {
         lock.release().await.map_err(|f| f.0.join("\n"))?;
-    }
-    if let Some(lock) = lock_mysql {
-        lock.release().await.map_err(|f| f.0.join("\n"))?;
-    }
-    if let Some(lock) = lock_mssql {
-        lock.release().await.map_err(|f| f.0.join("\n"))?;
-    }
-    if let Some(lock) = lock_oracle {
-        lock.release_async().await.map_err(|f| f.0.join("\n"))?;
     }
     ended
 }
@@ -1827,92 +1813,60 @@ pub async fn bootstrap_h2(
     Ok(())
 }
 
-/// `KeycloakApplication.startup` on MariaDB/MySQL: the database becomes the store; the master realm
-/// and the temporary admin are created in one transaction when no realm named `master` exists; then the realm models are
-/// built from the model tables, as on PostgreSQL.
-pub(crate) async fn bootstrap_mysql(
+/// `KeycloakApplication.startup` on MariaDB/MySQL, SQL Server and Oracle: the database becomes the store; under the
+/// `KEYCLOAK_BOOT` lock the master realm and the temporary admin are created in one transaction when no realm named
+/// `master` exists; then the realm models are built from the model tables, as on PostgreSQL.
+pub(crate) async fn bootstrap_database(
     config: &Config,
-    store: crate::storage::mysql::store::Store,
+    db: crate::store::Database,
 ) -> Result<(), crate::storage::postgres::Failure> {
     use crate::storage::postgres::Failure;
+    use crate::store::Database;
     init_services(config);
     // `KeycloakApplication.startup` runs the bootstrap under `dbLock.waitForLock(KEYCLOAK_BOOT)`: a node that starts
     // while another one creates the master realm waits, then finds it. A `?` below drops the lock, which closes its
     // connection and so releases the row.
-    let lock = store.boot_lock().await?;
+    let lock = match &db {
+        Database::MySql(s) => BootLock::MySql(s.boot_lock().await?),
+        Database::MsSql(s) => BootLock::MsSql(s.boot_lock().await?),
+        Database::Oracle(s) => BootLock::Oracle(s.boot_lock().await?),
+        Database::Postgres(_) => unreachable!("PostgreSQL takes its lock before the store exists"),
+    };
     crate::exportimport::construct_startup_import();
     if crate::exportimport::startup_import_failed() {
         lock.release().await?;
         return Ok(());
     }
     let sql = |e: String| Failure(vec!["Failed to update database.".into(), e]);
-    let exists = store.realm_exists(seed::ADMIN_REALM).await.map_err(sql)?;
-    if exists {
-        features::log_global_client_types_loaded();
+    let exists = match &db {
+        Database::MySql(s) => s.realm_exists(seed::ADMIN_REALM).await,
+        Database::MsSql(s) => s.realm_exists(seed::ADMIN_REALM).await,
+        Database::Oracle(s) => s.realm_exists(seed::ADMIN_REALM).await,
+        Database::Postgres(_) => {
+            unreachable!("PostgreSQL looks the realm up on its own connection")
+        }
     }
-    let import_master = !exists && crate::exportimport::startup_import_includes_master();
-    if crate::exportimport::startup_import_failed() {
-        lock.release().await?;
-        return Ok(());
-    }
-    if import_master {
-        admin_after_the_import();
-    }
-    crate::store::install(crate::store::Backend::Database(
-        crate::store::Database::MySql(store),
-    ));
-    let backend = crate::store::backend();
-    // As on PostgreSQL: with a startup import, `end_new_install` ends the boot transaction once the import ran.
-    let boot = !exists && crate::exportimport::startup_import_pending();
-    if boot {
-        backend.begin_boot().await.map_err(sql)?;
-    }
-    if !exists && !import_master {
-        services_info("KC-SERVICES0050: Initializing master realm");
-        features::log_global_client_types_loaded();
-        master_realm_mdc();
-        let bootstrap = bootstrap_with_master(config);
-        let tables = seed::master_realm_with(&bootstrap, &rsa_sizes(config))
-            .map_err(|m| Failure(vec![m]))?;
-        seed::log_realm_defaults_created(&tables);
-        backend.insert_tables(&tables, &[]).await.map_err(sql)?;
-        bootstrap.log_created();
-    }
-    if boot {
-        *BOOT_LOCK_MYSQL.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
-    } else {
-        lock.release().await?;
-    }
-    let crate::store::Backend::Database(crate::store::Database::MySql(store)) = backend else {
-        unreachable!("the MariaDB/MySQL store was installed above");
-    };
-    let tables = store.load(&MODEL_TABLES).await.map_err(sql)?;
-    install(&tables, RealmOrder::Physical);
-    crate::store::model_installed();
-    Ok(())
+    .map_err(sql)?;
+    bootstrap_installed(config, db, lock, exists).await
 }
 
-/// `KeycloakApplication.startup` on SQL Server, as [`bootstrap_mysql`]: the database becomes the store; the
-/// master realm and the temporary admin are created in one transaction when no realm named `master` exists; then the
-/// realm models are built from the model tables. Under the `KEYCLOAK_BOOT` lock.
-pub(crate) async fn bootstrap_mssql(
+/// What every database-read store shares once its boot lock is held and the master realm looked up: the startup
+/// import's checks, the store's install, the master realm's insert and the read model's load.
+async fn bootstrap_installed(
     config: &Config,
-    store: crate::storage::mssql::store::Store,
+    db: crate::store::Database,
+    lock: BootLock,
+    exists: bool,
 ) -> Result<(), crate::storage::postgres::Failure> {
     use crate::storage::postgres::Failure;
-    init_services(config);
-    // As on MariaDB/MySQL: a node that starts while another one creates the master realm waits, then finds it.
-    let lock = store.boot_lock().await?;
-    crate::exportimport::construct_startup_import();
-    if crate::exportimport::startup_import_failed() {
-        lock.release().await?;
-        return Ok(());
-    }
+    use crate::store::Database;
     let sql = |e: String| Failure(vec!["Failed to update database.".into(), e]);
-    let exists = store.realm_exists(seed::ADMIN_REALM).await.map_err(sql)?;
+    // `ApplianceBootstrap.isNewInstall` on an existing database, `createMasterRealm` on a fresh one: the first
+    // client model built, so the `client-types` feature's line.
     if exists {
         features::log_global_client_types_loaded();
     }
+    // A new install whose startup import brings the admin realm skips `createMasterRealm` (`isImportMasterIncluded`).
     let import_master = !exists && crate::exportimport::startup_import_includes_master();
     if crate::exportimport::startup_import_failed() {
         lock.release().await?;
@@ -1921,10 +1875,12 @@ pub(crate) async fn bootstrap_mssql(
     if import_master {
         admin_after_the_import();
     }
-    crate::store::install(crate::store::Backend::Database(
-        crate::store::Database::MsSql(store),
-    ));
+    crate::store::install(crate::store::Backend::Database(db));
     let backend = crate::store::backend();
+    // A new install with a startup import: `createMasterRealm`, the import and `createTemporaryAdmin` share one
+    // transaction, which `end_new_install` ends once the import ran, still under the `KEYCLOAK_BOOT` lock. Without an
+    // import the master realm's insert (the temporary admin among its rows) is the whole boot transaction. A process
+    // that ends before either commit leaves the database as it was.
     let boot = !exists && crate::exportimport::startup_import_pending();
     if boot {
         backend.begin_boot().await.map_err(sql)?;
@@ -1936,81 +1892,39 @@ pub(crate) async fn bootstrap_mssql(
         let bootstrap = bootstrap_with_master(config);
         let tables = seed::master_realm_with(&bootstrap, &rsa_sizes(config))
             .map_err(|m| Failure(vec![m]))?;
-        seed::log_realm_defaults_created(&tables);
-        backend.insert_tables(&tables, &[]).await.map_err(sql)?;
+        if backend.postgres().is_some() {
+            backend.insert_tables_postgres(&tables).await?;
+            seed::log_realm_defaults_created(&tables);
+        } else {
+            seed::log_realm_defaults_created(&tables);
+            backend.insert_tables(&tables, &[]).await.map_err(sql)?;
+        }
         bootstrap.log_created();
     }
     if boot {
-        *BOOT_LOCK_MSSQL.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
+        *BOOT_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
     } else {
         lock.release().await?;
     }
-    let crate::store::Backend::Database(crate::store::Database::MsSql(store)) = backend else {
-        unreachable!("the SQL Server store was installed above");
+    let tables = match backend {
+        crate::store::Backend::Database(Database::MySql(s)) => {
+            s.load(&MODEL_TABLES).await.map_err(sql)?
+        }
+        crate::store::Backend::Database(Database::MsSql(s)) => {
+            s.load(&MODEL_TABLES).await.map_err(sql)?
+        }
+        crate::store::Backend::Database(Database::Oracle(s)) => {
+            s.load(&MODEL_TABLES).await.map_err(sql)?
+        }
+        crate::store::Backend::Database(Database::Postgres(pg)) => {
+            let client = pg.client.lock().await;
+            let client = client.client().map_err(|e| Failure(vec![e]))?;
+            load(client, &pg.qualifier, &pg.schema)
+                .await
+                .map_err(|e| Failure::sql(&e))?
+        }
+        crate::store::Backend::Memory(_) => unreachable!("a database was installed above"),
     };
-    let tables = store.load(&MODEL_TABLES).await.map_err(sql)?;
-    install(&tables, RealmOrder::Physical);
-    crate::store::model_installed();
-    Ok(())
-}
-
-/// `KeycloakApplication.startup` on Oracle, as [`bootstrap_mysql`]: the database becomes the store; the
-/// master realm and the temporary admin are created in one transaction when no realm named `master` exists; then the
-/// realm models are built from the model tables. Under the `KEYCLOAK_BOOT` lock.
-pub(crate) async fn bootstrap_oracle(
-    config: &Config,
-    store: crate::storage::oracle::store::Store,
-) -> Result<(), crate::storage::postgres::Failure> {
-    use crate::storage::postgres::Failure;
-    init_services(config);
-    // As on the other vendors: a node that starts while another one creates the master realm waits, then finds it.
-    let lock = store.boot_lock().await?;
-    crate::exportimport::construct_startup_import();
-    if crate::exportimport::startup_import_failed() {
-        lock.release_async().await?;
-        return Ok(());
-    }
-    let sql = |e: String| Failure(vec!["Failed to update database.".into(), e]);
-    let exists = store.realm_exists(seed::ADMIN_REALM).await.map_err(sql)?;
-    if exists {
-        features::log_global_client_types_loaded();
-    }
-    let import_master = !exists && crate::exportimport::startup_import_includes_master();
-    if crate::exportimport::startup_import_failed() {
-        lock.release_async().await?;
-        return Ok(());
-    }
-    if import_master {
-        admin_after_the_import();
-    }
-    crate::store::install(crate::store::Backend::Database(
-        crate::store::Database::Oracle(store),
-    ));
-    let backend = crate::store::backend();
-    let boot = !exists && crate::exportimport::startup_import_pending();
-    if boot {
-        backend.begin_boot().await.map_err(sql)?;
-    }
-    if !exists && !import_master {
-        services_info("KC-SERVICES0050: Initializing master realm");
-        features::log_global_client_types_loaded();
-        master_realm_mdc();
-        let bootstrap = bootstrap_with_master(config);
-        let tables = seed::master_realm_with(&bootstrap, &rsa_sizes(config))
-            .map_err(|m| Failure(vec![m]))?;
-        seed::log_realm_defaults_created(&tables);
-        backend.insert_tables(&tables, &[]).await.map_err(sql)?;
-        bootstrap.log_created();
-    }
-    if boot {
-        *BOOT_LOCK_ORACLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
-    } else {
-        lock.release_async().await?;
-    }
-    let crate::store::Backend::Database(crate::store::Database::Oracle(store)) = backend else {
-        unreachable!("the SQL Server store was installed above");
-    };
-    let tables = store.load(&MODEL_TABLES).await.map_err(sql)?;
     install(&tables, RealmOrder::Physical);
     crate::store::model_installed();
     Ok(())
@@ -2058,7 +1972,8 @@ async fn load(client: &Client, q: &str, schema: &str) -> Result<Tables, tokio_po
 
 /// `KeycloakApplication.startup` on PostgreSQL: under the `KEYCLOAK_BOOT` lock, create the master realm and the
 /// temporary admin in one transaction when no realm named `master` exists (with a startup import pending, the boot
-/// transaction [`end_new_install`] ends, holding the lock until then); then load the read model.
+/// transaction [`end_new_install`] ends, holding the lock until then); then load the read model. The lock and the
+/// lookup come first, on connections of their own, because the store does not exist yet.
 pub async fn bootstrap_postgres(
     config: &Config,
     ds: &crate::storage::postgres::url::Datasource,
@@ -2073,7 +1988,7 @@ pub async fn bootstrap_postgres(
     ))
     .await
     .map_err(|e| crate::storage::postgres::acquisition_failure(&e))?;
-    let lock = DbLock::acquire(ds, KEYCLOAK_BOOT_LOCK).await?;
+    let lock = BootLock::Postgres(DbLock::acquire(ds, KEYCLOAK_BOOT_LOCK).await?);
     // The session's connection, from the pool as every other: the master realm's lookup, then the store's.
     let client = crate::storage::postgres::connect(ds).await?;
     // `KeycloakApplication.bootstrap`: the startup import's `ExportImportManager` is constructed before the master
@@ -2091,68 +2006,14 @@ pub async fn bootstrap_postgres(
         .await
         .map_err(sql)?
         .is_empty();
-    // `ApplianceBootstrap.isNewInstall` on an existing database, `createMasterRealm` on a fresh one: the first
-    // client model built, so the `client-types` feature's line.
-    if exists {
-        features::log_global_client_types_loaded();
-    }
-    // A new install whose startup import brings the admin realm skips `createMasterRealm` (`isImportMasterIncluded`).
-    let import_master = !exists && crate::exportimport::startup_import_includes_master();
-    if crate::exportimport::startup_import_failed() {
-        lock.release().await?;
-        return Ok(());
-    }
-    if import_master {
-        admin_after_the_import();
-    }
     // The store serves the bootstrap's writes from here on, on the session's connection given back to the pool (a boot
-    // transaction, below, holds one until it ends).
+    // transaction holds one until it ends).
     drop(client);
-    crate::store::install(crate::store::Backend::Database(
-        crate::store::Database::Postgres(crate::store::Postgres::new(
-            q.clone(),
-            ds.schema.clone().unwrap_or_default(),
-        )),
+    let db = crate::store::Database::Postgres(crate::store::Postgres::new(
+        q.clone(),
+        ds.schema.clone().unwrap_or_default(),
     ));
-    let store = crate::store::backend();
-    let failure = |e: String| Failure(vec!["Failed to update database.".into(), e]);
-    // A new install with a startup import: `createMasterRealm`, the import and `createTemporaryAdmin` share one
-    // transaction, which `end_new_install` ends once the import ran, still under the `KEYCLOAK_BOOT` lock. Without an
-    // import the master realm's insert (the temporary admin among its rows) is the whole boot transaction. A process
-    // that ends before either commit leaves the database as it was.
-    let boot = !exists && crate::exportimport::startup_import_pending();
-    if boot {
-        store.begin_boot().await.map_err(failure)?;
-    }
-    if !exists && !import_master {
-        services_info("KC-SERVICES0050: Initializing master realm");
-        features::log_global_client_types_loaded();
-        master_realm_mdc();
-        let bootstrap = bootstrap_with_master(config);
-        let tables = seed::master_realm_with(&bootstrap, &rsa_sizes(config))
-            .map_err(|m| Failure(vec![m]))?;
-        store.insert_tables_postgres(&tables).await?;
-        seed::log_realm_defaults_created(&tables);
-        bootstrap.log_created();
-    }
-    if boot {
-        *BOOT_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
-    } else {
-        lock.release().await?;
-    }
-    let tables = {
-        let Some(pg) = store.postgres() else {
-            unreachable!("the PostgreSQL store was installed above");
-        };
-        let client = pg.client.lock().await;
-        let client = client.client().map_err(|e| Failure(vec![e]))?;
-        load(client, q, ds.schema.as_deref().unwrap_or_default())
-            .await
-            .map_err(sql)?
-    };
-    install(&tables, RealmOrder::Physical);
-    // `PostMigrationEvent` follows the startup job's commit (`storage::application_bootstrap`).
-    Ok(())
+    bootstrap_installed(config, db, lock, exists).await
 }
 
 #[cfg(test)]
