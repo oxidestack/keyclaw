@@ -466,7 +466,7 @@ fn normalised(rows: BTreeMap<String, Vec<Value>>, order: &[&str]) -> BTreeMap<St
 /// The realms the swap test creates, in order: plain, with a caller id and scalar settings, and a duplicate.
 const CREATES: [&str; 3] = [
     r#"{"realm":"swap-one"}"#,
-    r#"{"realm":"Swap Two","id":"swap-two-id","enabled":false,"displayName":"Two","accessTokenLifespan":120,"bruteForceProtected":true,"failureFactor":5,"sslRequired":"none","registrationEmailAsUsername":true,"duplicateEmailsAllowed":true,"attributes":{"custom":"x","nulled":null}}"#,
+    r#"{"realm":"Swap Two","id":"swap-two-id","enabled":false,"displayName":"Two","accessTokenLifespan":120,"bruteForceProtected":true,"failureFactor":5,"sslRequired":"none","registrationEmailAsUsername":true,"duplicateEmailsAllowed":true,"clientSessionIdleTimeout":600,"attributes":{"custom":"x","nulled":null}}"#,
     r#"{"realm":"swap-one"}"#,
 ];
 
