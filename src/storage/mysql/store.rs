@@ -65,6 +65,8 @@ struct Column {
 struct TableInfo {
     name: String,
     columns: Vec<Column>,
+    /// The primary key's columns in key order (empty: the table has none), the order InnoDB's scan answers in.
+    key: Vec<String>,
 }
 
 /// The statements of one request on one connection (a pooled one, or the boot connection).
@@ -176,9 +178,23 @@ impl Store {
                 .or_insert_with(|| TableInfo {
                     name: table.clone(),
                     columns: Vec::new(),
+                    key: Vec::new(),
                 })
                 .columns
                 .push(Column { name: column, kind });
+        }
+        let keys: Vec<(String, String)> = conn
+            .query(
+                "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE \
+                 WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'PRIMARY' \
+                 ORDER BY TABLE_NAME, ORDINAL_POSITION",
+            )
+            .await
+            .map_err(failed)?;
+        for (table, column) in keys {
+            if let Some(t) = tables.get_mut(&table.to_ascii_lowercase()) {
+                t.key.push(column);
+            }
         }
         Ok(Store {
             tables,
@@ -290,8 +306,8 @@ impl Store {
         result
     }
 
-    /// The tables `names`, whole, values typed for the read model, rows in scan order (a table the database lacks
-    /// comes back without columns or rows).
+    /// The tables `names`, whole, values typed for the read model, rows in scan order but the realms, which come in the
+    /// order of `select realm.id from RealmEntity realm` (a table the database lacks comes back without columns or rows).
     pub(crate) async fn load(&self, names: &[&str]) -> Result<Tables, String> {
         let mut lease = self.lease().await?;
         let result = async {
@@ -306,13 +322,98 @@ impl Store {
                     });
                     continue;
                 };
-                out.push(s.read(name, &info, String::new(), Vec::new()).await?);
+                let mut table = s.read(name, &info, String::new(), Vec::new()).await?;
+                if table.name == "realm" {
+                    // The realms in the order the oracle lists them in (`Session::realm_scan`).
+                    let scan = s.realm_scan().await?;
+                    order_by_scan(&mut table, &scan);
+                }
+                out.push(table);
             }
             Ok(Tables(out))
         }
         .await;
         lease.finish(&result);
         result
+    }
+
+    /// The rows the models of the realms `ids` (and master's with `master`) are built from, plus every realm's id in the
+    /// order of `select realm.id from RealmEntity realm` (see [`Session::realm_scan`]; the oracle answers realm lists in
+    /// it): the scoped counterpart of [`Self::load`], as PostgreSQL's `model::load_realms`. Each table is read through
+    /// the owner columns of its rows (`scope`), in the order `load` returns them in (the clustered key: a seek on a
+    /// secondary index answers in that index's order, so a table without a primary key is read whole).
+    pub(crate) async fn load_realms(
+        &self,
+        ids: &[&str],
+        master: bool,
+    ) -> Result<(Vec<String>, Tables), String> {
+        let mut lease = self.lease().await?;
+        let scoped = async {
+            let mut s = lease.session(&self.tables);
+            let order = s.realm_scan().await?;
+            let mut wanted: Vec<String> = ids.iter().map(|i| (*i).to_owned()).collect();
+            if master
+                && let Some(id) = s.master_realm_id().await?
+                && !wanted.contains(&id)
+            {
+                wanted.push(id);
+            }
+            // Nothing to restrict by, or more ids than a statement takes parameters for: the whole tables.
+            if wanted.is_empty() || wanted.len() > MAX_SCOPED_REALMS {
+                return Ok::<_, String>(Err(order));
+            }
+            let list = vec!["?"; wanted.len()].join(", ");
+            let mut out = Vec::with_capacity(crate::realm::MODEL_TABLES.len());
+            for name in crate::realm::MODEL_TABLES {
+                let Some(info) = s.tables.get(&name.to_ascii_lowercase()).cloned() else {
+                    out.push(Table {
+                        name: (*name).to_owned(),
+                        columns: Vec::new(),
+                        rows: Vec::new(),
+                    });
+                    continue;
+                };
+                let (prefix, predicate) = scope(name, &list);
+                let mut table = if info.key.is_empty() {
+                    s.read(name, &info, String::new(), Vec::new()).await?
+                } else {
+                    // The parameters, once for each `list` the predicate holds.
+                    let times = (prefix.matches('?').count() + predicate.matches('?').count())
+                        / wanted.len();
+                    let params: Vec<mysql_async::Value> = (0..times)
+                        .flat_map(|_| wanted.iter().map(|i| mysql_async::Value::from(i.as_str())))
+                        .collect();
+                    let order_by = info
+                        .key
+                        .iter()
+                        .map(|c| quoted(c))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    s.read_with(
+                        &prefix,
+                        name,
+                        &info,
+                        format!(" WHERE {predicate} ORDER BY {order_by}"),
+                        params,
+                    )
+                    .await?
+                };
+                if table.name == "realm" {
+                    order_by_scan(&mut table, &order);
+                }
+                out.push(table);
+            }
+            Ok(Ok((order, Tables(out))))
+        }
+        .await;
+        lease.finish(&scoped);
+        match scoped? {
+            Ok(loaded) => Ok(loaded),
+            Err(order) => {
+                let tables = self.load(&crate::realm::MODEL_TABLES).await?;
+                Ok((order, tables))
+            }
+        }
     }
 
     /// Commits `tables` (whole tables of rows) and then `writes` as one unit. Inside the boot transaction the unit is
@@ -482,9 +583,21 @@ impl Session<'_> {
         condition: String,
         params: Vec<mysql_async::Value>,
     ) -> Result<Table, String> {
+        self.read_with("", table, info, condition, params).await
+    }
+
+    /// [`Self::read`] under a `WITH` clause `prefix` (empty for none).
+    async fn read_with(
+        &mut self,
+        prefix: &str,
+        table: &str,
+        info: &TableInfo,
+        condition: String,
+        params: Vec<mysql_async::Value>,
+    ) -> Result<Table, String> {
         let select: Vec<String> = info.columns.iter().map(|c| quoted(&c.name)).collect();
         let sql = format!(
-            "SELECT {} FROM {}{condition}",
+            "{prefix}SELECT {} FROM {}{condition}",
             select.join(", "),
             quoted(&info.name)
         );
@@ -516,6 +629,22 @@ impl Session<'_> {
                 .collect(),
             rows,
         })
+    }
+
+    /// Every realm's id in the order of `select realm.id from RealmEntity realm`, which has no `ORDER BY`: the
+    /// database answers from the narrowest index that holds `ID`, `IDX_REALM_MASTER_ADM_CLI` on both vendors, so the
+    /// realms come in the order of their `MASTER_ADMIN_CLIENT`.
+    async fn realm_scan(&mut self) -> Result<Vec<String>, String> {
+        let sql = "SELECT ID FROM REALM".to_owned();
+        crate::logging::sql_statement(|| sql.clone());
+        self.conn.query(sql).await.map_err(sql_error)
+    }
+
+    /// The id of the realm named `master`, when it exists.
+    async fn master_realm_id(&mut self) -> Result<Option<String>, String> {
+        let sql = "SELECT ID FROM REALM WHERE NAME = 'master'".to_owned();
+        crate::logging::sql_statement(|| sql.clone());
+        self.conn.query_first(sql).await.map_err(sql_error)
     }
 
     async fn run(&mut self, sql: String, params: Vec<mysql_async::Value>) -> Result<(), String> {
@@ -775,4 +904,95 @@ mod tests {
         assert!(!identifier("utf8mb4; DROP TABLE REALM"));
         assert!(!identifier(""));
     }
+}
+
+/// Most realms a scoped read names (the statements' parameter limit is far above it).
+const MAX_SCOPED_REALMS: usize = 1000;
+
+/// The `WITH` clause (empty when none) and the `WHERE` predicate selecting the rows of model table `table` that the
+/// models of the realms in `r` (a list of `?`) are built from: every table is keyed by an owner, directly or through
+/// the ids of its parents (`realm::Realm::build` reads nothing else), as `storage::postgres::model::scope`.
+/// `KEYCLOAK_ROLE` has no index on `REALM_ID`, so the realms' roles are their clients' roles plus the realm roles
+/// (`CLIENT IS NULL`); the groups are the default groups and their ancestors.
+fn scope(table: &str, r: &str) -> (String, String) {
+    let realm = format!("REALM_ID IN ({r})");
+    let clients = format!("(SELECT ID FROM CLIENT WHERE {realm})");
+    let scopes = format!("(SELECT ID FROM CLIENT_SCOPE WHERE {realm})");
+    let components = format!("(SELECT ID FROM COMPONENT WHERE {realm})");
+    let mappers = format!(
+        "(SELECT ID FROM PROTOCOL_MAPPER WHERE CLIENT_ID IN {clients} OR CLIENT_SCOPE_ID IN {scopes})"
+    );
+    let roles = format!(
+        "(SELECT ID FROM KEYCLOAK_ROLE WHERE CLIENT IN {clients} OR (CLIENT IS NULL AND {realm}))"
+    );
+    let flows = format!("(SELECT ID FROM AUTHENTICATION_FLOW WHERE {realm})");
+    let providers = format!("(SELECT INTERNAL_ID FROM IDENTITY_PROVIDER WHERE {realm})");
+    let idp_mappers = format!("(SELECT ID FROM IDENTITY_PROVIDER_MAPPER WHERE {realm})");
+    let none = String::new();
+    match table {
+        "realm" => (none, format!("ID IN ({r})")),
+        "realm_attribute"
+        | "component"
+        | "client_scope"
+        | "client"
+        | "required_action_provider"
+        | "authentication_flow"
+        | "realm_events_listeners"
+        | "realm_enabled_event_types"
+        | "realm_required_credential"
+        | "realm_smtp_config"
+        | "realm_supported_locales"
+        | "realm_default_groups"
+        | "identity_provider"
+        | "identity_provider_mapper" => (none, realm),
+        "component_config" => (none, format!("COMPONENT_ID IN {components}")),
+        "client_scope_attributes" | "client_scope_role_mapping" => {
+            (none, format!("SCOPE_ID IN {scopes}"))
+        }
+        "client_attributes"
+        | "client_auth_flow_bindings"
+        | "web_origins"
+        | "redirect_uris"
+        | "client_scope_client"
+        | "scope_mapping" => (none, format!("CLIENT_ID IN {clients}")),
+        "protocol_mapper" => (
+            none,
+            format!("CLIENT_ID IN {clients} OR CLIENT_SCOPE_ID IN {scopes}"),
+        ),
+        "protocol_mapper_config" => (none, format!("PROTOCOL_MAPPER_ID IN {mappers}")),
+        "keycloak_role" => (
+            none,
+            format!("CLIENT IN {clients} OR (CLIENT IS NULL AND {realm})"),
+        ),
+        "composite_role" => (none, format!("COMPOSITE IN {roles}")),
+        "authentication_execution" => (none, format!("FLOW_ID IN {flows}")),
+        "keycloak_group" => (
+            format!(
+                "WITH RECURSIVE grs AS (SELECT ID, PARENT_GROUP FROM KEYCLOAK_GROUP WHERE ID IN \
+                 (SELECT GROUP_ID FROM REALM_DEFAULT_GROUPS WHERE {realm}) \
+                 UNION ALL SELECT g.ID, g.PARENT_GROUP FROM KEYCLOAK_GROUP g JOIN grs ON g.ID = grs.PARENT_GROUP) "
+            ),
+            "ID IN (SELECT ID FROM grs)".to_owned(),
+        ),
+        "identity_provider_config" => (none, format!("IDENTITY_PROVIDER_ID IN {providers}")),
+        "idp_mapper_config" => (none, format!("IDP_MAPPER_ID IN {idp_mappers}")),
+        other => panic!("model table {other} has no realm scope"),
+    }
+}
+
+/// Puts the rows of the `realm` table in the order of `scan` (their ids); a row the scan does not name (created in
+/// between) keeps its place after the others.
+fn order_by_scan(table: &mut Table, scan: &[String]) {
+    let id = table.column("id");
+    let position: HashMap<&str, usize> = scan
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.as_str(), i))
+        .collect();
+    table.rows.sort_by_key(|r| {
+        r[id]
+            .as_str()
+            .and_then(|i| position.get(i).copied())
+            .unwrap_or(usize::MAX)
+    });
 }
