@@ -1,0 +1,159 @@
+# The drop-in image on both platforms, natively, and its multi-arch build and publication.
+#
+#   gh workflow run image.yml -R oxidestack/keyclaw --ref <branch>      # tests and a multi-arch build, nothing pushed
+#
+# `image-test` runs tests/image.rs (labels and layout against the oracle image, a derived build, `kc.sh build` then
+# `start --optimized`) on a native amd64 runner and a native arm64 runner: no emulation. `image-process` runs the process
+# scenarios against the image on both; it is informational (`continue-on-error`) while process scenarios carry
+# differences that binary mode has too (docs/divergences.md). `multi-arch` builds the index for linux/amd64 and
+# linux/arm64 (the Dockerfile cross-compiles the binary, so no emulation) and checks that both variants carry the
+# provenance labels.
+#
+# A pull request touching the Dockerfile, docker/ or this file runs the same two checks. Publication happens only for a pushed `v*` tag: the `publish` job pushes the index to quay.io/oxidestack/keyclaw (the
+# primary; its failure fails the release) and mirrors the same build to ghcr.io/oxidestack/keyclaw (retried; its failure
+# is reported and does not block). Neither this workflow's push nor any other trigger runs `publish` without a tag.
+# Secrets: QUAY_USERNAME and QUAY_PASSWORD (the CI robot account of the quay.io organisation); ghcr.io uses the
+# job's GITHUB_TOKEN.
+
+name: Image
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [Dockerfile, docker/**, .github/workflows/image.yml]
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  image-test:
+    name: image-test-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      - run: bash ci/lld.sh
+      - run: make image IMAGE=keycloak-rs-ci:image-${{ github.run_id }} IMAGE_SOURCE=
+      - run: |
+          make image-test PLATFORM="linux/${{ matrix.arch }}" IMAGE="keycloak-rs-ci:image-${GITHUB_RUN_ID}"
+      # The process scenarios against the image: reported, not gating (see the header).
+      - continue-on-error: true
+        run: |
+          code=0
+          make image-process PLATFORM="linux/${{ matrix.arch }}" IMAGE="keycloak-rs-ci:image-${GITHUB_RUN_ID}" || code=$?
+          echo "### image-process ${{ matrix.arch }}: exit $code" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - if: ${{ always() }}
+        run: |
+          docker image rm -f "keycloak-rs-ci:image-${GITHUB_RUN_ID}" || true
+          docker image prune -f || true
+
+  multi-arch:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      # Both platforms in one build, cross-compiled; each variant is exported to an OCI layout and its labels read back.
+      - env:
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          docker buildx create --use --name keycloak-rs-multiarch --driver docker-container
+          for platform in linux/amd64 linux/arm64; do
+            arch=${platform#linux/}
+            docker buildx build --platform "$platform" \
+              --build-arg IMAGE_SOURCE="$REPO" --build-arg IMAGE_REVISION="$GITHUB_SHA" \
+              --build-arg IMAGE_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --output "type=docker,dest=$RUNNER_TEMP/image-$arch.tar" -t "keycloak-rs-ci:multi-$arch" .
+          done
+          # The two builds share the BuildKit cache, so the second is the cheap one; the check reads each tar's config.
+          for arch in amd64 arm64; do
+            docker load -i "$RUNNER_TEMP/image-$arch.tar"
+            got=$(docker image inspect --format '{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.source"}}' "keycloak-rs-ci:multi-$arch")
+            echo "$arch: $got"
+            [ "$got" = "$arch $GITHUB_SHA $REPO" ] || { echo "labels of the $arch variant are wrong" >&2; exit 1; }
+          done
+      - if: ${{ always() }}
+        run: |
+          docker buildx rm keycloak-rs-multiarch || true
+          docker image rm -f keycloak-rs-ci:multi-amd64 keycloak-rs-ci:multi-arm64 || true
+
+  publish:
+    # Only a pushed `v*` tag publishes. A dispatch or any other ref skips this job entirely.
+    if: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
+    needs: [image-test, multi-arch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+      packages: write  # the ghcr.io mirror
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.ref_name }}
+      QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+      QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: |
+          printf '%s' "$QUAY_PASSWORD" | docker login quay.io -u "$QUAY_USERNAME" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use --name keycloak-rs-publish --driver docker-container
+      # quay.io first: its failure fails the release.
+      - run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg IMAGE_SOURCE="$REPO" --build-arg IMAGE_REVISION="$GITHUB_SHA" \
+            --build-arg IMAGE_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --provenance=true --sbom=true --push -t "quay.io/oxidestack/keyclaw:${TAG#v}" .
+      # The mirror: the same index by digest, retried; a failure is reported and does not block.
+      - run: |
+          for try in 1 2 3; do
+            if docker buildx imagetools create -t "ghcr.io/oxidestack/keyclaw:${TAG#v}" "quay.io/oxidestack/keyclaw:${TAG#v}"; then
+              exit 0
+            fi
+            sleep $((try * 20))
+          done
+          echo "::warning::ghcr.io mirror push failed after three tries"
+      - if: ${{ always() }}
+        run: docker buildx rm keycloak-rs-publish || true
