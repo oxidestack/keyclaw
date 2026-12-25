@@ -3841,6 +3841,57 @@ fn tls_signed(dir: &Path, name: &str, cn: &str, ca: &str, extra: &[&str]) {
     openssl(dir, &args);
 }
 
+/// `<name>.crt` for `cn` like [`tls_signed`], valid from `start` to `end` (`YYYYMMDDHHMMSSZ`) and carrying the SAN
+/// of `ext.cnf`'s `ext` section. `x509 -not_before/-not_after` needs OpenSSL 3.4, so this goes through `openssl ca`,
+/// whose `-startdate`/`-enddate` are older (the runner has 3.0), with the minimal `ca.cnf` that [`tls_certificates`] writes.
+fn tls_signed_dated(dir: &Path, name: &str, cn: &str, ca: &str, start: &str, end: &str) {
+    let (key, csr, crt) = (
+        format!("{name}.key"),
+        format!("{name}.csr"),
+        format!("{name}.crt"),
+    );
+    openssl(
+        dir,
+        &[
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            &key,
+            "-out",
+            &csr,
+            "-subj",
+            &format!("/CN={cn}"),
+        ],
+    );
+    let (ca_crt, ca_key) = (format!("{ca}.crt"), format!("{ca}.key"));
+    openssl(
+        dir,
+        &[
+            "ca",
+            "-batch",
+            "-notext",
+            "-config",
+            "ca.cnf",
+            "-extensions",
+            "ext",
+            "-cert",
+            &ca_crt,
+            "-keyfile",
+            &ca_key,
+            "-startdate",
+            start,
+            "-enddate",
+            end,
+            "-in",
+            &csr,
+            "-out",
+            &crt,
+        ],
+    );
+}
+
 /// The test's certificates in `dir`: a CA, a server certificate it signs for the DNS names `names` (no address, so
 /// that a connection to an address names a host the certificate does not carry), an expired one, an unrelated CA, a
 /// client certificate for the database user from each CA, and the client key as pgjdbc reads it (DER PKCS#8
@@ -3855,6 +3906,18 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
         format!("subjectAltName={}\n", san.join(",")),
     )
     .unwrap();
+    std::fs::write(
+        dir.join("ca.cnf"),
+        format!(
+            "[ca]\ndefault_ca=dflt\n[dflt]\ndatabase=index.txt\nnew_certs_dir=.\nserial=serial.txt\n\
+             default_md=sha256\npolicy=any\nunique_subject=no\n[any]\ncommonName=supplied\n\
+             [ext]\nsubjectAltName={}\n",
+            san.join(",")
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("index.txt"), "").unwrap();
+    std::fs::write(dir.join("serial.txt"), "01\n").unwrap();
     tls_signed(
         dir,
         "server",
@@ -3862,33 +3925,21 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
         "ca",
         &["-days", "2", "-extfile", "ext.cnf"],
     );
-    tls_signed(
+    tls_signed_dated(
         dir,
         "server-expired",
         names[0],
         "ca",
-        &[
-            "-not_before",
-            "20200101000000Z",
-            "-not_after",
-            "20200102000000Z",
-            "-extfile",
-            "ext.cnf",
-        ],
+        "20200101000000Z",
+        "20200102000000Z",
     );
-    tls_signed(
+    tls_signed_dated(
         dir,
         "server-future",
         names[0],
         "ca",
-        &[
-            "-not_before",
-            "20990101000000Z",
-            "-not_after",
-            "20990102000000Z",
-            "-extfile",
-            "ext.cnf",
-        ],
+        "20990101000000Z",
+        "20990102000000Z",
     );
     tls_signed(dir, "client", DB_USER, "ca", &["-days", "2"]);
     tls_signed(dir, "other-client", DB_USER, "other", &["-days", "2"]);
