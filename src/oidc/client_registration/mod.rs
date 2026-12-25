@@ -317,7 +317,7 @@ impl<'a> Cx<'a> {
                 .and_then(|j| j["jti"].as_str())
                 .unwrap_or_default()
                 .to_owned();
-            match initial_access::find_model(&self.realm.id, &id).await {
+            match crate::stack::boxed(|| initial_access::find_model(&self.realm.id, &id)).await {
                 Ok(Some(m)) => self.initial_access = Some(m),
                 Ok(None) => return Err(self.unauthorized("Initial Access Token not found")),
                 Err(e) => return Err(Fail::Server(e)),
@@ -338,7 +338,8 @@ impl<'a> Cx<'a> {
             return false;
         };
         if self.identity.is_none() {
-            match crate::admin::auth::token_identity(self.realm, jwt).await {
+            match crate::stack::boxed(|| crate::admin::auth::token_identity(self.realm, jwt)).await
+            {
                 Ok(i) => self.identity = Some(i),
                 Err(_) => return false,
             }
@@ -351,7 +352,8 @@ impl<'a> Cx<'a> {
                 && jwt["realm_access"].is_null();
             if (lightweight || jwt.get("sub").is_none_or(Value::is_null) || without_claims)
                 && let Ok(Some((user, client))) =
-                    crate::admin::auth::session_and_user(self.realm, jwt).await
+                    crate::stack::boxed(|| crate::admin::auth::session_and_user(self.realm, jwt))
+                        .await
                 && let Some(j) = self.jwt.as_mut()
             {
                 // `findValidSessionForAccessToken` sets the user session, `DefaultClientSessionContext` the token's
@@ -418,7 +420,11 @@ impl<'a> Cx<'a> {
 
     async fn policies(&mut self) -> Result<Vec<Policy>, Fail> {
         if self.policies.is_none() {
-            self.policies = Some(policies::load(self.realm).await.map_err(Fail::Server)?);
+            self.policies = Some(
+                crate::stack::boxed(|| policies::load(self.realm))
+                    .await
+                    .map_err(Fail::Server)?,
+            );
         }
         Ok(self.policies.clone().unwrap_or_default())
     }
@@ -439,10 +445,12 @@ impl<'a> Cx<'a> {
             .as_str()
             .is_some_and(|a| self.realm.client_by_client_id(a).is_some());
         let user = match jwt["sub"].as_str() {
-            Some(sub) if !client => crate::users::by_id_in(&self.realm.id, sub)
-                .await
-                .map_err(Fail::Server)?
-                .is_some(),
+            Some(sub) if !client => {
+                crate::stack::boxed(|| crate::users::by_id_in(&self.realm.id, sub))
+                    .await
+                    .map_err(Fail::Server)?
+                    .is_some()
+            }
             _ => false,
         };
         Ok(if client || user {
@@ -458,7 +466,7 @@ impl<'a> Cx<'a> {
         let Some(sub) = self.jwt.as_ref().and_then(|j| j["sub"].as_str()) else {
             return Ok(None);
         };
-        let Some(user) = crate::users::by_id_in(&self.realm.id, sub)
+        let Some(user) = crate::stack::boxed(|| crate::users::by_id_in(&self.realm.id, sub))
             .await
             .map_err(Fail::Server)?
         else {
@@ -467,7 +475,7 @@ impl<'a> Cx<'a> {
         let mut role_ids = user.role_ids.clone();
         for g in &user.groups {
             role_ids.extend(
-                crate::users::group_role_ids_with_parents(g)
+                crate::stack::boxed(|| crate::users::group_role_ids_with_parents(g))
                     .await
                     .map_err(Fail::Server)?,
             );
@@ -482,8 +490,8 @@ impl<'a> Cx<'a> {
     /// details and error on the event; before the operation it is then `forbidden(error)`, after it (`REGISTERED`,
     /// `UPDATED`) a 400 with the error and its detail. Any other exception is a server error.
     async fn client_policies(&mut self, mut trigger: cp::Trigger<'_>) -> Result<cp::Outcome, Fail> {
-        trigger.updater = Some(self.updater().await?);
-        let user = self.updater_user().await?;
+        trigger.updater = Some(crate::stack::boxed(|| self.updater()).await?);
+        let user = crate::stack::boxed(|| self.updater_user()).await?;
         trigger.updater_user = user.as_ref();
         trigger.realm = Some(self.realm);
         let base = cp::BaseUrls {
@@ -496,7 +504,9 @@ impl<'a> Cx<'a> {
         };
         trigger.base_urls = Some(&base);
         for hosts in cp::source_host_lists(self.realm) {
-            let matched = policies::source_host_matched(self.request.peer, &hosts).await;
+            let matched =
+                crate::stack::boxed(|| policies::source_host_matched(self.request.peer, &hosts))
+                    .await;
             trigger.source_hosts.push((hosts, matched));
         }
         let after = matches!(trigger.event, cp::Event::Registered | cp::Event::Updated);
@@ -520,8 +530,12 @@ impl<'a> Cx<'a> {
 
     /// Runs the policies before an operation; a refusal is `forbidden` with the policy named on the event.
     async fn run_policies(&mut self, auth: RegistrationAuth, op: Before<'_>) -> Result<(), Fail> {
-        let policies = self.policies().await?;
-        match policies::before(&policies, auth, &op, self.realm, self.request).await {
+        let policies = crate::stack::boxed(|| self.policies()).await?;
+        match crate::stack::boxed(|| {
+            policies::before(&policies, auth, &op, self.realm, self.request)
+        })
+        .await
+        {
             Ok(origins) => {
                 self.policy_origins.extend(origins);
                 Ok(())
@@ -538,10 +552,10 @@ impl<'a> Cx<'a> {
     /// `requireCreate`: anonymous, or authenticated by a bearer token with `manage-clients`/`create-client` or an
     /// initial access token with a remaining count and not expired; then the policies before register.
     async fn require_create(&mut self, rep: &mut Value) -> Result<RegistrationAuth, Fail> {
-        self.init().await?;
+        crate::stack::boxed(|| self.init()).await?;
         let mut auth = RegistrationAuth::Anonymous;
         if self.is_bearer() {
-            if self.has_role(&["manage-clients", "create-client"]).await {
+            if crate::stack::boxed(|| self.has_role(&["manage-clients", "create-client"])).await {
                 auth = RegistrationAuth::Authenticated;
             } else {
                 return Err(self.forbidden("Forbidden"));
@@ -566,14 +580,14 @@ impl<'a> Cx<'a> {
         }
         let mut trigger = cp::Trigger::new(cp::Event::Register);
         trigger.proposed = Some(rep);
-        self.client_policies(trigger).await?;
-        self.run_policies(auth, Before::Register(rep)).await?;
+        crate::stack::boxed(|| self.client_policies(trigger)).await?;
+        crate::stack::boxed(|| self.run_policies(auth, Before::Register(rep))).await?;
         Ok(auth)
     }
 
     /// `requireView(client)`.
     async fn require_view(&mut self, client: Option<&Client>) -> Result<(), Fail> {
-        self.require_view_with(client, false).await
+        crate::stack::boxed(|| self.require_view_with(client, false)).await
     }
 
     /// `requireView(client, allowPublicClient)`: with `allowPublicClient`, a request without a token may also
@@ -583,11 +597,11 @@ impl<'a> Cx<'a> {
         client: Option<&Client>,
         allow_public_client: bool,
     ) -> Result<(), Fail> {
-        self.init().await?;
+        crate::stack::boxed(|| self.init()).await?;
         let mut auth = None;
         if self.is_bearer() {
             self.check_issued_for_protocol()?;
-            if self.has_role(&["manage-clients", "view-clients"]).await {
+            if crate::stack::boxed(|| self.has_role(&["manage-clients", "view-clients"])).await {
                 if client.is_none() {
                     return Err(self.not_found());
                 }
@@ -609,9 +623,9 @@ impl<'a> Cx<'a> {
         }
         match (auth, client) {
             (Some(auth), Some(c)) => {
-                self.client_policies(cp::Trigger::new(cp::Event::View))
+                crate::stack::boxed(|| self.client_policies(cp::Trigger::new(cp::Event::View)))
                     .await?;
-                self.run_policies(auth, Before::View(c)).await
+                crate::stack::boxed(|| self.run_policies(auth, Before::View(c))).await
             }
             _ => Err(self.unauthorized(
                 "Not authorized to view client. Not valid token or client credentials provided.",
@@ -664,10 +678,10 @@ impl<'a> Cx<'a> {
         &mut self,
         client: Option<&Client>,
     ) -> Result<RegistrationAuth, Fail> {
-        self.init().await?;
+        crate::stack::boxed(|| self.init()).await?;
         if self.is_bearer() {
             self.check_issued_for_protocol()?;
-            if self.has_role(&["manage-clients"]).await {
+            if crate::stack::boxed(|| self.has_role(&["manage-clients"])).await {
                 if client.is_none() {
                     return Err(self.not_found());
                 }
@@ -693,27 +707,27 @@ impl<'a> Cx<'a> {
         rep: &mut Value,
         client: Option<&Client>,
     ) -> Result<(RegistrationAuth, bool), Fail> {
-        let auth = self.require_update_auth(client).await?;
+        let auth = crate::stack::boxed(|| self.require_update_auth(client)).await?;
         let mut trigger = cp::Trigger::new(cp::Event::Update);
         trigger.target_consent_required = client.map(|c| c.consent_required);
         trigger.proposed = Some(rep);
-        let outcome = self.client_policies(trigger).await?;
+        let outcome = crate::stack::boxed(|| self.client_policies(trigger)).await?;
         let Some(client) = client else {
             return Err(Fail::Server("Cannot invoke \"org.keycloak.models.ClientModel.getClientId()\" because \"client\" is null".into()));
         };
-        self.run_policies(auth, Before::Update(rep, client)).await?;
+        crate::stack::boxed(|| self.run_policies(auth, Before::Update(rep, client))).await?;
         Ok((auth, outcome.rotation_disabled))
     }
 
     /// `requireDelete(client)`.
     async fn require_delete(&mut self, client: Option<&Client>) -> Result<(), Fail> {
-        let auth = self.require_update_auth(client).await?;
-        self.client_policies(cp::Trigger::new(cp::Event::Unregister))
+        let auth = crate::stack::boxed(|| self.require_update_auth(client)).await?;
+        crate::stack::boxed(|| self.client_policies(cp::Trigger::new(cp::Event::Unregister)))
             .await?;
         let Some(client) = client else {
             return Err(Fail::Server("Cannot invoke \"org.keycloak.models.ClientModel.getClientId()\" because \"client\" is null".into()));
         };
-        self.run_policies(auth, Before::Delete(client)).await
+        crate::stack::boxed(|| self.run_policies(auth, Before::Delete(client))).await
     }
 
     /// `getAllowedOrigins()`: the token's `allowed-origins`.
@@ -832,7 +846,7 @@ pub(crate) async fn has_authorization(client: &Client) -> Result<bool, Fail> {
     if !crate::authz::enabled() {
         return Ok(false);
     }
-    crate::authz::stored::has_resource_server(&client.id)
+    crate::stack::boxed(|| crate::authz::stored::has_resource_server(&client.id))
         .await
         .map_err(Fail::Server)
 }
@@ -931,23 +945,24 @@ pub(crate) async fn create(
         rep["defaultClientScopes"] = json!(["basic"]);
     }
     cx.event.event("CLIENT_REGISTER");
-    let auth = cx.require_create(rep).await?;
-    let (mut st, created) = match crate::admin::clients::stage_create(cx.realm, rep).await {
-        Ok(c) => c,
-        Err(crate::realm::import::Failure::Conflict(_)) => {
-            return Err(Fail::error(
-                400,
-                INVALID_CLIENT_METADATA,
-                "Client Identifier in use",
-            ));
-        }
-        Err(
-            crate::realm::import::Failure::Server(m)
-            | crate::realm::import::Failure::BadRequest(m)
-            | crate::realm::import::Failure::Validation(m)
-            | crate::realm::import::Failure::PasswordPolicy { user: m, .. },
-        ) => return Err(Fail::Server(m)),
-    };
+    let auth = crate::stack::boxed(|| cx.require_create(rep)).await?;
+    let (mut st, created) =
+        match crate::stack::boxed(|| crate::admin::clients::stage_create(cx.realm, rep)).await {
+            Ok(c) => c,
+            Err(crate::realm::import::Failure::Conflict(_)) => {
+                return Err(Fail::error(
+                    400,
+                    INVALID_CLIENT_METADATA,
+                    "Client Identifier in use",
+                ));
+            }
+            Err(
+                crate::realm::import::Failure::Server(m)
+                | crate::realm::import::Failure::BadRequest(m)
+                | crate::realm::import::Failure::Validation(m)
+                | crate::realm::import::Failure::PasswordPolicy { user: m, .. },
+            ) => return Err(Fail::Server(m)),
+        };
     // `addDefaultRole` for each name: the client role (added when missing) becomes a composite of the realm's
     // default role.
     if let Some(names) = default_role_names(rep) {
@@ -986,9 +1001,9 @@ pub(crate) async fn create(
     let facts = staged_facts(cx.realm, &st, &created.id, true);
     let mut trigger = cp::Trigger::new(cp::Event::Registered);
     trigger.client = Some(&facts);
-    let outcome = cx.client_policies(trigger).await?;
+    let outcome = crate::stack::boxed(|| cx.client_policies(trigger)).await?;
     apply_secret_rotation(&mut st, &created.id, outcome.secret_rotation);
-    let policies = cx.policies().await?;
+    let policies = crate::stack::boxed(|| cx.policies()).await?;
     policies::after_register(&policies, auth, &mut st, &created.id);
     let token_id = secure_id();
     if let Some(i) = st.position("client", |r| r.str("id") == created.id) {
@@ -1001,7 +1016,7 @@ pub(crate) async fn create(
     if let Some(after) = after {
         after(&mut st, &mut writes, &created.id)?;
     }
-    validate(cx, &st, &created.id, rep, None, oidc).await?;
+    crate::stack::boxed(|| validate(cx, &st, &created.id, rep, None, oidc)).await?;
     let (_, staged) = st.finish();
     writes.extend(staged);
     if let Some(m) = &cx.initial_access {
@@ -1027,7 +1042,8 @@ pub(crate) async fn update(
     use crate::realm::import::{field, text};
     cx.event.event("CLIENT_UPDATE").client(Some(client_id));
     let client = cx.realm.client_by_client_id(client_id).cloned();
-    let (_, rotation_disabled) = cx.require_update(rep, client.as_ref()).await?;
+    let (_, rotation_disabled) =
+        crate::stack::boxed(|| cx.require_update(rep, client.as_ref())).await?;
     let Some(client) = client else {
         return Err(Fail::Server("client is null".into()));
     };
@@ -1038,9 +1054,10 @@ pub(crate) async fn update(
             "Client Identifier modified",
         ));
     }
-    let (mut st, mut writes) = crate::admin::clients::stage_update(cx.realm, &client, rep)
-        .await
-        .map_err(Fail::Answer)?;
+    let (mut st, mut writes) =
+        crate::stack::boxed(|| crate::admin::clients::stage_update(cx.realm, &client, rep))
+            .await
+            .map_err(Fail::Answer)?;
     let protocol = client
         .protocol
         .clone()
@@ -1079,13 +1096,13 @@ pub(crate) async fn update(
     let facts = staged_facts(cx.realm, &st, &client.id, false);
     let mut trigger = cp::Trigger::new(cp::Event::Updated);
     trigger.client = Some(&facts);
-    let outcome = cx.client_policies(trigger).await?;
+    let outcome = crate::stack::boxed(|| cx.client_policies(trigger)).await?;
     let shown = Shown::before(&facts, outcome.secret_rotation.as_ref());
     apply_secret_rotation(&mut st, &client.id, outcome.secret_rotation);
     if let Some(after) = after {
         after(&mut st, &mut writes, &client.id)?;
     }
-    validate(cx, &st, &client.id, rep, Some(&client), oidc).await?;
+    crate::stack::boxed(|| validate(cx, &st, &client.id, rep, Some(&client), oidc)).await?;
     let (_, staged) = st.finish();
     writes.extend(staged);
     Ok((writes, token, shown))
@@ -1139,12 +1156,16 @@ async fn validate(
 pub(crate) async fn delete(cx: &mut Cx<'_>, client_id: &str) -> Result<Vec<Write>, Fail> {
     cx.event.event("CLIENT_DELETE").client(Some(client_id));
     let client = cx.realm.client_by_client_id(client_id).cloned();
-    cx.require_delete(client.as_ref()).await?;
+    crate::stack::boxed(|| cx.require_delete(client.as_ref())).await?;
     let Some(client) = client else {
         return Err(Fail::Server("client is null".into()));
     };
     let mut authz = crate::authz::stored::ObjectRemovals::new(cx.realm);
-    match crate::admin::clients::removal_writes(cx.realm, &client, &mut authz).await {
+    match crate::stack::boxed(|| {
+        crate::admin::clients::removal_writes(cx.realm, &client, &mut authz)
+    })
+    .await
+    {
         Ok(Some(mut w)) => {
             w.extend(authz.finish());
             Ok(w)
@@ -1308,18 +1329,19 @@ fn apply_secret_rotation(
 
 /// Commits staged writes and reloads the realm's read model.
 async fn commit(writes: Vec<Write>) -> Result<(), Fail> {
-    crate::store::backend()
-        .execute(&writes)
+    crate::stack::boxed(|| crate::store::backend().execute(&writes))
         .await
         .map_err(Fail::Server)?;
-    crate::realm::reload().await.map_err(Fail::Server)
+    crate::stack::boxed(|| crate::realm::reload())
+        .await
+        .map_err(Fail::Server)
 }
 
 /// [`commit`] for an update: `updateClientServiceAccount` removes a disabled service account through
 /// `UserManager.removeUser`, whose `UserRemovedEvent` drops the user's login failures once the writes are in.
 async fn commit_update(realm: &Realm, writes: Vec<Write>) -> Result<(), Fail> {
     let removed_users = crate::admin::attack_detection::removed_users(&writes);
-    commit(writes).await?;
+    crate::stack::boxed(|| commit(writes)).await?;
     for user in &removed_users {
         crate::admin::attack_detection::user_removed(realm, user);
     }
@@ -1386,7 +1408,10 @@ fn no_content(request: &Request, realm: &Realm, origin: Option<&str>) -> Respons
 
 /// Everything under `/realms/{realm}/clients-registrations` (`rest` starts after it).
 pub async fn handle(request: &Request, realm: &Realm, rest: &str) -> Response {
-    head(request, route(request, realm, rest).await)
+    head(
+        request,
+        crate::stack::boxed(|| route(request, realm, rest)).await,
+    )
 }
 
 /// RESTEasy answers `HEAD` with the `GET` method's headers but no entity and no `content-length`, for every answer
@@ -1443,18 +1468,18 @@ async fn route(request: &Request, realm: &Realm, rest: &str) -> Response {
     // creating one at a time, each reading the count the last one wrote, gives the same.
     static CREATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one_at_a_time = if method == "POST" {
-        Some(CREATE.lock().await)
+        Some(crate::stack::boxed(|| CREATE.lock()).await)
     } else {
         None
     };
     let mut cx = Cx::new(realm, request, endpoint);
     let answer = match endpoint {
-        "openid-connect" => oidc::route(&mut cx, &segments, method).await,
-        "default" => default::route(&mut cx, &segments, method).await,
-        "install" => install::route(&mut cx, &segments, method).await,
-        _ => saml::route(&mut cx, &segments, method).await,
+        "openid-connect" => crate::stack::boxed(|| oidc::route(&mut cx, &segments, method)).await,
+        "default" => crate::stack::boxed(|| default::route(&mut cx, &segments, method)).await,
+        "install" => crate::stack::boxed(|| install::route(&mut cx, &segments, method)).await,
+        _ => crate::stack::boxed(|| saml::route(&mut cx, &segments, method)).await,
     };
-    cx.event.flush().await;
+    crate::stack::boxed(|| cx.event.flush()).await;
     answer.unwrap_or_else(|f| f.response(realm))
 }
 

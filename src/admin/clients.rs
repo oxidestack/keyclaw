@@ -394,7 +394,7 @@ pub async fn commit(
     writes: Vec<Write>,
     event: Option<&AdminEventBuilder>,
 ) -> Result<(), Response> {
-    commit_raw(target, writes, event)
+    crate::stack::boxed(|| commit_raw(target, writes, event))
         .await
         .map_err(|e| match e {
             Ok(r) => r,
@@ -415,12 +415,14 @@ pub async fn commit_raw(
     if let Some(w) = event.and_then(|e| e.success(current_details(target))) {
         writes.push(w);
     }
-    store::backend().execute(&writes).await.map_err(Err)?;
+    crate::stack::boxed(|| store::backend().execute(&writes))
+        .await
+        .map_err(Err)?;
     if !crate::realm::model_reads(&writes) {
         return Ok(());
     }
     // A role-only change patches the realm's model; other changes rebuild it.
-    crate::realm::apply_writes(&target.id, &writes)
+    crate::stack::boxed(|| crate::realm::apply_writes(&target.id, &writes))
         .await
         .map_err(Err)
 }
@@ -437,7 +439,7 @@ pub async fn stored(
     let mut out = Vec::new();
     for (table, key) in specs {
         let key: Vec<(&str, Value)> = key.iter().map(|(c, v)| (*c, v.clone())).collect();
-        let rows = store::backend().select(table, &key).await?;
+        let rows = crate::stack::boxed(|| store::backend().select(table, &key)).await?;
         let mut t = rows.0;
         t.name = (*table).to_owned();
         out.push(Table {
@@ -468,7 +470,7 @@ async fn creation_rows(realm_id: &str) -> Result<Tables, String> {
 /// and the one with its `clientId` (`createClientModel` takes the `id` when the representation has no `clientId`).
 /// `createClientModel` reads no other client, and reading every one made a create's cost grow with the realm's clients
 async fn creation_rows_for(realm_id: &str, rep: &Value) -> Result<Tables, String> {
-    let mut tables = creation_rows_without_clients(realm_id).await?;
+    let mut tables = crate::stack::boxed(|| creation_rows_without_clients(realm_id)).await?;
     let id = text(field(rep, "id"));
     let client_id = text(field(rep, "clientId")).or_else(|| id.clone());
     let mut keys = Vec::new();
@@ -483,7 +485,9 @@ async fn creation_rows_for(realm_id: &str, rep: &Value) -> Result<Tables, String
     }
     let mut clients: Option<Table> = None;
     for key in keys {
-        let rows = store::backend().select("client", &key).await?.0;
+        let rows = crate::stack::boxed(|| store::backend().select("client", &key))
+            .await?
+            .0;
         match clients.as_mut() {
             None => clients = Some(rows),
             Some(t) => {
@@ -500,8 +504,7 @@ async fn creation_rows_for(realm_id: &str, rep: &Value) -> Result<Tables, String
         Some(t) => t,
         // Neither an `id` nor a `clientId`: the generated id collides with no client; the table's columns only.
         None => {
-            store::backend()
-                .select("client", &[("id", Value::Null)])
+            crate::stack::boxed(|| store::backend().select("client", &[("id", Value::Null)]))
                 .await?
                 .0
         }
@@ -526,7 +529,7 @@ async fn creation_rows_without_clients(realm_id: &str) -> Result<Tables, String>
 
 /// The rows one client's update or removal reads, on top of [`creation_rows`].
 pub(super) async fn client_rows(realm_id: &str, client: &str) -> Result<Tables, String> {
-    let mut tables = creation_rows(realm_id).await?;
+    let mut tables = crate::stack::boxed(|| creation_rows(realm_id)).await?;
     let by_client = || vec![("client_id", json!(client))];
     let more = stored(&[
         ("client_attributes", by_client()),
@@ -579,8 +582,8 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
         m => m,
     };
     match (segs.as_slice(), method) {
-        ([], "GET") => list(request, auth, target).await,
-        ([], "POST") => create(request, auth, target).await,
+        ([], "GET") => crate::stack::boxed(|| list(request, auth, target)).await,
+        ([], "POST") => crate::stack::boxed(|| create(request, auth, target)).await,
         ([], _) => not_allowed(target),
         ([id, tail @ ..], _) => {
             let p = auth.on(target);
@@ -588,7 +591,11 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
             let Some(client) = target.client_by_id(id) else {
                 // `ClientStorageManager.getClientById`: a storage id asks its provider.
                 if crate::providers::custom_storage::storage_id(id).is_some() {
-                    match crate::providers::custom_storage::hardcoded_by_id(&target.id, id).await {
+                    match crate::stack::boxed(|| {
+                        crate::providers::custom_storage::hardcoded_by_id(&target.id, id)
+                    })
+                    .await
+                    {
                         Ok(Some(c)) if tail.is_empty() && method == "GET" => {
                             let view = p.can_view_clients() || p.can_view_client(&c.id());
                             if let Err(r) = p.require(view) {
@@ -622,8 +629,10 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                                 crate::tracing_provider::attributes::CLIENT_ID,
                                 &model.client_id,
                             );
-                            return client_resource(request, auth, target, &model, tail, method)
-                                .await;
+                            return crate::stack::boxed(|| {
+                                client_resource(request, auth, target, &model, tail, method)
+                            })
+                            .await;
                         }
                         Ok(None) => {}
                         Err(e) => return server_error(&e),
@@ -644,7 +653,8 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                 crate::tracing_provider::attributes::CLIENT_ID,
                 &client.client_id,
             );
-            client_resource(request, auth, target, client, tail, method).await
+            crate::stack::boxed(|| client_resource(request, auth, target, client, tail, method))
+                .await
         }
     }
 }
@@ -946,9 +956,8 @@ async fn registered_nodes(client: Option<&str>) -> Result<Vec<(String, String, i
     let key: Vec<(&str, Value)> = client
         .map(|c| vec![("client_id", json!(c))])
         .unwrap_or_default();
-    let rows = store::backend()
-        .select("client_node_registrations", &key)
-        .await?;
+    let rows =
+        crate::stack::boxed(|| store::backend().select("client_node_registrations", &key)).await?;
     Ok(rows
         .iter()
         .map(|r| {
@@ -1250,8 +1259,10 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         clients.retain(|c| p.can_view_client(&c.id));
     }
     // `ORDER BY clientId` in the database collation (`JpaRealmProvider.java:936`, `:998`, `:1104`).
-    if let Err(e) =
-        crate::storage::collation::sort_by_key(&mut clients, |c| c.client_id.as_str()).await
+    if let Err(e) = crate::stack::boxed(|| {
+        crate::storage::collation::sort_by_key(&mut clients, |c| c.client_id.as_str())
+    })
+    .await
     {
         return server_error(&e);
     }
@@ -1260,7 +1271,7 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
     use crate::providers::custom_storage as cs;
     let storage: Vec<cs::HardcodedClient> = match (&q, client_id.as_deref().map(str::trim)) {
         (None, Some(id)) if !id.is_empty() && search => {
-            let all = match cs::hardcoded_clients(&target.id).await {
+            let all = match crate::stack::boxed(|| cs::hardcoded_clients(&target.id)).await {
                 Ok(all) => all,
                 Err(e) => return server_error(&e),
             };
@@ -1272,7 +1283,11 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
                     r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#,
                 );
             }
-            match cs::hardcoded_search(&target.id, client_id.as_deref().unwrap_or_default()).await {
+            match crate::stack::boxed(|| {
+                cs::hardcoded_search(&target.id, client_id.as_deref().unwrap_or_default())
+            })
+            .await
+            {
                 Ok(found) => found,
                 Err(e) => return server_error(&e),
             }
@@ -1284,8 +1299,10 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
                     .client_by_client_id(client_id.as_deref().unwrap_or_default())
                     .is_none() =>
         {
-            match cs::hardcoded_by_client_id(&target.id, client_id.as_deref().unwrap_or_default())
-                .await
+            match crate::stack::boxed(|| {
+                cs::hardcoded_by_client_id(&target.id, client_id.as_deref().unwrap_or_default())
+            })
+            .await
             {
                 Ok(Ok(found)) => found.into_iter().collect(),
                 Ok(Err(thrown)) => return server_error(thrown),
@@ -1316,7 +1333,7 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
     let nodes = if page.is_empty() {
         Vec::new()
     } else {
-        match registered_nodes(None).await {
+        match crate::stack::boxed(|| registered_nodes(None)).await {
             Ok(n) => n,
             Err(e) => return server_error(&e),
         }
@@ -1324,7 +1341,7 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
     let servers = if page.is_empty() {
         Vec::new()
     } else {
-        match crate::authz::stored::resource_servers().await {
+        match crate::stack::boxed(|| crate::authz::stored::resource_servers()).await {
             Ok(s) => s,
             Err(e) => return server_error(&e),
         }
@@ -1502,7 +1519,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         return r;
     }
     // `AdminClientRegisterContext(rep)`: the executors may rewrite the representation the client is created from.
-    let policies = match AdminPolicies::of(request, auth, target).await {
+    let policies = match crate::stack::boxed(|| AdminPolicies::of(request, auth, target)).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1552,35 +1569,40 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     // `getAuthorizationServicesEnabled()`: `authorizationSettings` alone counts.
     let authorization = crate::authz::enabled()
         && crate::authz::resource_server::authorization_services_enabled(&rep);
-    let (mut st, created) = match stage_create_with(target, &rep, authorization, typed).await {
-        Ok(c) => c,
-        Err(Failure::Conflict(_)) => {
-            if let Some(client_id) = text(field(&rep, "clientId")) {
-                crate::storage::h2::flush_violation(
-                    crate::storage::h2::statements::CLIENT_INSERT,
-                    vec![
-                        ("realm_id", json!(target.id)),
-                        ("client_id", json!(client_id)),
-                    ],
-                    Vec::new(),
-                )
-                .await;
+    let (mut st, created) =
+        match crate::stack::boxed(|| stage_create_with(target, &rep, authorization, typed)).await {
+            Ok(c) => c,
+            Err(Failure::Conflict(_)) => {
+                if let Some(client_id) = text(field(&rep, "clientId")) {
+                    crate::stack::boxed(|| {
+                        crate::storage::h2::flush_violation(
+                            crate::storage::h2::statements::CLIENT_INSERT,
+                            vec![
+                                ("realm_id", json!(target.id)),
+                                ("client_id", json!(client_id)),
+                            ],
+                            Vec::new(),
+                        )
+                    })
+                    .await;
+                }
+                let client_id = text(field(&rep, "clientId")).unwrap_or_else(|| "null".into());
+                return error_message_in(
+                    Some(target),
+                    409,
+                    &format!("Client {client_id} already exists"),
+                );
             }
-            let client_id = text(field(&rep, "clientId")).unwrap_or_else(|| "null".into());
-            return error_message_in(
-                Some(target),
-                409,
-                &format!("Client {client_id} already exists"),
-            );
-        }
-        Err(
-            Failure::Server(m)
-            | Failure::BadRequest(m)
-            | Failure::Validation(m)
-            | Failure::PasswordPolicy { user: m, .. },
-        ) => return server_error(&m),
-    };
-    if let Some(r) = validate_client(target, &st, &created.id, &rep, None).await {
+            Err(
+                Failure::Server(m)
+                | Failure::BadRequest(m)
+                | Failure::Validation(m)
+                | Failure::PasswordPolicy { user: m, .. },
+            ) => return server_error(&m),
+        };
+    if let Some(r) =
+        crate::stack::boxed(|| validate_client(target, &st, &created.id, &rep, None)).await
+    {
         return r;
     }
     // `AuthorizationService.enable(true)`, then `importSettings` of the representation's `authorizationSettings`.
@@ -1644,7 +1666,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             .chain(&authz_events)
             .filter_map(|e| e.success(details)),
     );
-    match commit_raw(target, writes, None).await {
+    match crate::stack::boxed(|| commit_raw(target, writes, None)).await {
         Ok(()) => {}
         Err(Ok(r)) => return r,
         // The id is the primary key of every realm's clients: a unique violation the clientId check could not
@@ -1668,7 +1690,7 @@ pub(crate) async fn stage_create(
     target: &Realm,
     rep: &Value,
 ) -> Result<(Staging, model_clients::Created), Failure> {
-    stage_create_with(target, rep, false, None).await
+    crate::stack::boxed(|| stage_create_with(target, rep, false, None)).await
 }
 
 /// [`stage_create`]; with `authorization`, the realm's roles, groups and users are staged too (what a resource
@@ -1681,13 +1703,13 @@ async fn stage_create_with(
 ) -> Result<(Staging, model_clients::Created), Failure> {
     // An authorization import resolves other clients by `clientId` (`authz::resource_server`): it reads them all.
     let mut tables = if authorization {
-        creation_rows(&target.id).await
+        crate::stack::boxed(|| creation_rows(&target.id)).await
     } else {
-        creation_rows_for(&target.id, rep).await
+        crate::stack::boxed(|| creation_rows_for(&target.id, rep)).await
     }
     .map_err(Failure::Server)?;
     if authorization {
-        let extra = crate::authz::stored::lookup_rows(&target.id)
+        let extra = crate::stack::boxed(|| crate::authz::stored::lookup_rows(&target.id))
             .await
             .map_err(Failure::Server)?;
         crate::authz::stored::merge(&mut tables, extra);
@@ -2135,7 +2157,8 @@ async fn validate_client(
     use crate::validation::{self, ClientView, Pairwise};
     let view = ClientView::from_staging(st, client);
     let pairwise = Pairwise::Model(validation::pairwise_sectors(st, client, rep, existing));
-    let errors = match validation::validate(target, &view, &pairwise).await {
+    let errors = match crate::stack::boxed(|| validation::validate(target, &view, &pairwise)).await
+    {
         Ok(errors) => errors,
         Err(message) => return Some(server_error(&message)),
     };
@@ -2161,7 +2184,7 @@ async fn validate_client(
 /// `GET clients/{id}`.
 async fn get(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
     // `viewClientModel`: `AdminClientViewContext` comes before `requireView`.
-    match AdminPolicies::of(request, auth, target).await {
+    match crate::stack::boxed(|| AdminPolicies::of(request, auth, target)).await {
         Ok(Some(p)) => {
             let facts = cp::ClientFacts::of(target, client);
             let mut t = cp::Trigger::new(cp::Event::View);
@@ -2177,14 +2200,15 @@ async fn get(request: &Request, auth: &AdminAuth, target: &Realm, client: &Clien
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
     }
-    let nodes = match registered_nodes(Some(&client.id)).await {
+    let nodes = match crate::stack::boxed(|| registered_nodes(Some(&client.id))).await {
         Ok(n) => nodes_of(&n, &client.id),
         Err(e) => return server_error(&e),
     };
-    let authorization = match crate::authz::stored::has_resource_server(&client.id).await {
-        Ok(a) => a,
-        Err(e) => return server_error(&e),
-    };
+    let authorization =
+        match crate::stack::boxed(|| crate::authz::stored::has_resource_server(&client.id)).await {
+            Ok(a) => a,
+            Err(e) => return server_error(&e),
+        };
     entity(
         Some(target),
         representation_nodes(
@@ -2244,7 +2268,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     }
     let mut rep = body.value();
     // `AdminClientUpdateContext(rep, client)`: the executors may rewrite the representation the update applies.
-    let policies = match AdminPolicies::of(request, auth, target).await {
+    let policies = match crate::stack::boxed(|| AdminPolicies::of(request, auth, target)).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -2276,11 +2300,17 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     // Only a client that has or asks for a resource server needs its rows staged.
     let authorization = crate::authz::enabled()
         && (crate::authz::resource_server::authorization_services_enabled(&rep)
-            || match crate::authz::stored::has_resource_server(&client.id).await {
+            || match crate::stack::boxed(|| crate::authz::stored::has_resource_server(&client.id))
+                .await
+            {
                 Ok(has) => has,
                 Err(e) => return server_error(&e),
             });
-    let (mut st, mut writes) = match stage_update_with(target, client, &rep, authorization).await {
+    let (mut st, mut writes) = match crate::stack::boxed(|| {
+        stage_update_with(target, client, &rep, authorization)
+    })
+    .await
+    {
         Ok(s) => s,
         Err(r) => return r,
     };
@@ -2307,7 +2337,9 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
             Err(r) => return r,
         }
     }
-    if let Some(r) = validate_client(target, &st, &client.id, &rep, Some(client)).await {
+    if let Some(r) =
+        crate::stack::boxed(|| validate_client(target, &st, &client.id, &rep, Some(client))).await
+    {
         return r;
     }
     // `AdminClientUpdatedContext(rep, client)`; the session's client is still the admin token's. Without a
@@ -2331,7 +2363,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     writes.extend(staged);
     if field(&rep, "registeredNodes").is_some_and(|n| n.as_object().is_some_and(|m| !m.is_empty()))
     {
-        let existing = match registered_nodes(Some(&client.id)).await {
+        let existing = match crate::stack::boxed(|| registered_nodes(Some(&client.id))).await {
             Ok(n) => n,
             Err(e) => return server_error(&e),
         };
@@ -2378,7 +2410,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
             .filter_map(|e| e.success(details)),
     );
     let removed_users = super::attack_detection::removed_users(&writes);
-    if let Err(r) = commit(target, writes, None).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, None)).await {
         return r;
     }
     for user in &removed_users {
@@ -2402,7 +2434,7 @@ pub(crate) async fn stage_update(
     client: &Client,
     rep: &Value,
 ) -> Result<(Staging, Vec<Write>), Response> {
-    stage_update_with(target, client, rep, false).await
+    crate::stack::boxed(|| stage_update_with(target, client, rep, false)).await
 }
 
 /// [`stage_update`]; with `authorization`, the client's resource server rows and the realm's roles, groups and users
@@ -2414,15 +2446,16 @@ async fn stage_update_with(
     authorization: bool,
 ) -> Result<(Staging, Vec<Write>), Response> {
     let rep = rep.clone();
-    let mut tables = match client_rows(&target.id, &client.id).await {
+    let mut tables = match crate::stack::boxed(|| client_rows(&target.id, &client.id)).await {
         Ok(t) => t,
         Err(e) => return Err(server_error(&e)),
     };
     if authorization {
         let extra = async {
-            let mut extra = crate::authz::stored::lookup_rows(&target.id).await?;
+            let mut extra =
+                crate::stack::boxed(|| crate::authz::stored::lookup_rows(&target.id)).await?;
             extra.0.extend(
-                crate::authz::stored::resource_server_rows(&client.id)
+                crate::stack::boxed(|| crate::authz::stored::resource_server_rows(&client.id))
                     .await?
                     .0,
             );
@@ -2497,7 +2530,7 @@ async fn stage_update_with(
     {
         set_client(&mut st, id, "service_accounts_enabled", json!(false));
         if let Some(user) = &sa_user {
-            match super::users::removal_writes(user).await {
+            match crate::stack::boxed(|| super::users::removal_writes(user)).await {
                 Ok(w) => writes.extend(w),
                 Err(e) => return Err(server_error(&e)),
             }
@@ -2529,11 +2562,13 @@ async fn stage_update_with(
         if target.client_by_client_id(new).is_some() {
             // The unique key (`REALM_ID`, `CLIENT_ID`) fails at the commit's flush, outside `update`'s
             // `ModelDuplicateException` catch: `KeycloakErrorHandler`'s generic duplicate answer (oracle-checked).
-            crate::storage::h2::flush_violation(
-                crate::storage::h2::statements::CLIENT_UPDATE,
-                vec![("id", json!(id))],
-                vec![("client_id", json!(new))],
-            )
+            crate::stack::boxed(|| {
+                crate::storage::h2::flush_violation(
+                    crate::storage::h2::statements::CLIENT_UPDATE,
+                    vec![("id", json!(id))],
+                    vec![("client_id", json!(new))],
+                )
+            })
             .await;
             return Err(error(
                 Some(target),
@@ -2726,7 +2761,7 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
         return r;
     }
     // `AdminClientUnregisterContext(client)`, before `removeClient` refuses an internal client.
-    match AdminPolicies::of(request, auth, target).await {
+    match crate::stack::boxed(|| AdminPolicies::of(request, auth, target)).await {
         Ok(Some(p)) => {
             let facts = cp::ClientFacts::of(target, client);
             let mut t = cp::Trigger::new(cp::Event::Unregister);
@@ -2747,7 +2782,8 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
         );
     }
     let mut authz = crate::authz::stored::ObjectRemovals::new(target);
-    let mut writes = match removal_writes(target, client, &mut authz).await {
+    let mut writes = match crate::stack::boxed(|| removal_writes(target, client, &mut authz)).await
+    {
         Ok(Some(w)) => w,
         Ok(None) => return error(Some(target), 500, SERVER_ERROR),
         Err(r) => return r,
@@ -2767,7 +2803,7 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
         &relative_path(request, target),
     )
     .representation(representation);
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content_with(request, Some(target), true)
@@ -2797,7 +2833,7 @@ impl AdminPolicies {
         if !cp::has_enabled_policies(target) {
             return Ok(None);
         }
-        let user = match crate::users::by_id(&auth.user.id).await {
+        let user = match crate::stack::boxed(|| crate::users::by_id(&auth.user.id)).await {
             Ok(u) => u,
             Err(e) => return Err(server_error(&e)),
         };
@@ -2805,7 +2841,8 @@ impl AdminPolicies {
             Some(user) => {
                 let mut role_ids = user.role_ids.clone();
                 for g in &user.groups {
-                    match crate::users::group_role_ids_with_parents(g).await {
+                    match crate::stack::boxed(|| crate::users::group_role_ids_with_parents(g)).await
+                    {
                         Ok(ids) => role_ids.extend(ids),
                         Err(e) => return Err(server_error(&e)),
                     }
@@ -2819,10 +2856,12 @@ impl AdminPolicies {
         };
         let mut source_hosts = Vec::new();
         for hosts in cp::source_host_lists(target) {
-            let matched = crate::oidc::client_registration::policies::source_host_matched(
-                request.peer,
-                &hosts,
-            )
+            let matched = crate::stack::boxed(|| {
+                crate::oidc::client_registration::policies::source_host_matched(
+                    request.peer,
+                    &hosts,
+                )
+            })
             .await;
             source_hosts.push((hosts, matched));
         }
@@ -3058,7 +3097,7 @@ pub(crate) async fn removal_writes(
         .values()
         .filter(|r| r.client.as_deref() == Some(client.id.as_str()))
     {
-        writes.extend(role_removal_writes(&role.id).await);
+        writes.extend(crate::stack::boxed(|| role_removal_writes(&role.id)).await);
     }
     // Sessions of the client (`onClientRemoved`).
     writes.push(Write::Delete {
@@ -3085,7 +3124,7 @@ pub(crate) async fn removal_writes(
     }
     // `ResourceServerStore.delete` (the authorization provider's client-removed listener), and the client's resource
     // among the fine-grained admin permissions (`AdminPermissionsSchema.removeResourceObject`).
-    match crate::authz::stored::removal_writes(&client.id).await {
+    match crate::stack::boxed(|| crate::authz::stored::removal_writes(&client.id)).await {
         Ok(w) => writes.extend(w),
         Err(e) => return Err(server_error(&e)),
     }
@@ -3097,7 +3136,7 @@ pub(crate) async fn removal_writes(
         .map(|r| crate::authz::stored::Removed::Role(&r.id))
         .collect();
     removed.push(crate::authz::stored::Removed::Client(&client.id));
-    if let Err(e) = authz.remove(&removed).await {
+    if let Err(e) = crate::stack::boxed(|| authz.remove(&removed)).await {
         return Err(server_error(&e));
     }
     writes.push(Write::Delete {
@@ -3105,11 +3144,13 @@ pub(crate) async fn removal_writes(
         key: vec![("id", json!(client.id))],
     });
     // The service account user.
-    match crate::users::service_account(&target.id, &client.id).await {
-        Ok(Some(user)) => match super::users::removal_writes(&user.id).await {
-            Ok(w) => writes.extend(w),
-            Err(e) => return Err(server_error(&e)),
-        },
+    match crate::stack::boxed(|| crate::users::service_account(&target.id, &client.id)).await {
+        Ok(Some(user)) => {
+            match crate::stack::boxed(|| super::users::removal_writes(&user.id)).await {
+                Ok(w) => writes.extend(w),
+                Err(e) => return Err(server_error(&e)),
+            }
+        }
         Ok(None) => {}
         Err(e) => return Err(server_error(&e)),
     }
@@ -3144,11 +3185,11 @@ async fn regenerate_secret(
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
     }
-    let tables = match client_rows(&target.id, &client.id).await {
+    let tables = match crate::stack::boxed(|| client_rows(&target.id, &client.id)).await {
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
-    let policies = match AdminPolicies::of(request, auth, target).await {
+    let policies = match crate::stack::boxed(|| AdminPolicies::of(request, auth, target)).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -3183,7 +3224,7 @@ async fn regenerate_secret(
         &relative_path(request, target),
     )
     .representation(credential_rep(Some("**********")));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::entity_with(Some(target), rep, false)
@@ -3240,7 +3281,7 @@ async fn invalidate_rotated_secret(
     }
     let mut writes = Vec::new();
     if has_rotated_secret(client) {
-        let tables = match client_rows(&target.id, &client.id).await {
+        let tables = match crate::stack::boxed(|| client_rows(&target.id, &client.id)).await {
             Ok(t) => t,
             Err(e) => return server_error(&e),
         };
@@ -3259,7 +3300,7 @@ async fn invalidate_rotated_secret(
         &relative_path(request, target),
     )
     .representation(credential_rep(Some("**********")));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content_with(request, Some(target), false)
@@ -3283,7 +3324,7 @@ async fn regenerate_registration_access_token(
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
-    let tables = match client_rows(&target.id, &client.id).await {
+    let tables = match crate::stack::boxed(|| client_rows(&target.id, &client.id)).await {
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
@@ -3300,14 +3341,15 @@ async fn regenerate_registration_access_token(
     masked
         .columns
         .insert("frontchannel_logout".into(), json!(client.public_client));
-    let nodes = match registered_nodes(Some(&client.id)).await {
+    let nodes = match crate::stack::boxed(|| registered_nodes(Some(&client.id))).await {
         Ok(n) => nodes_of(&n, &client.id),
         Err(e) => return server_error(&e),
     };
-    let authorization = match crate::authz::stored::has_resource_server(&client.id).await {
-        Ok(a) => a,
-        Err(e) => return server_error(&e),
-    };
+    let authorization =
+        match crate::stack::boxed(|| crate::authz::stored::has_resource_server(&client.id)).await {
+            Ok(a) => a,
+            Err(e) => return server_error(&e),
+        };
     let rep = representation_nodes(
         target,
         &masked,
@@ -3326,7 +3368,7 @@ async fn regenerate_registration_access_token(
         &relative_path(request, target),
     )
     .representation(rep.clone());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     // Not `@NoCache`.
@@ -3390,7 +3432,7 @@ async fn register_node(
             format!(r#"{{"error":{}}}"#, json_string(&m)),
         );
     }
-    let existing = match registered_nodes(Some(&client.id)).await {
+    let existing = match crate::stack::boxed(|| registered_nodes(Some(&client.id))).await {
         Ok(n) => n,
         Err(e) => return server_error(&e),
     };
@@ -3409,7 +3451,7 @@ async fn register_node(
         Operation::Create,
         &path,
     );
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     // Not `@NoCache`.
@@ -3480,7 +3522,7 @@ async fn unregister_node(
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
     }
-    match registered_nodes(Some(&client.id)).await {
+    match crate::stack::boxed(|| registered_nodes(Some(&client.id))).await {
         Ok(n) if n.iter().any(|(_, name, _)| name == node) => {}
         Ok(_) => return not_found(target, "Client does not have node "),
         Err(e) => return server_error(&e),
@@ -3497,7 +3539,7 @@ async fn unregister_node(
         Operation::Delete,
         &relative_path(request, target),
     );
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content_with(request, Some(target), true)
@@ -3506,7 +3548,7 @@ async fn unregister_node(
 /// The client's registered nodes, for [`super::management::send`].
 async fn client_nodes(client: &Client) -> Result<Vec<(String, i64)>, String> {
     Ok(nodes_of(
-        &registered_nodes(Some(&client.id)).await?,
+        &crate::stack::boxed(|| registered_nodes(Some(&client.id))).await?,
         &client.id,
     ))
 }
@@ -3523,15 +3565,17 @@ async fn test_nodes_available(
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
     }
-    let sent = match client_nodes(client).await {
+    let sent = match crate::stack::boxed(|| client_nodes(client)).await {
         Ok(nodes) => {
-            super::management::send(
-                request,
-                target,
-                client,
-                &nodes,
-                &super::management::Action::TestAvailability,
-            )
+            crate::stack::boxed(|| {
+                super::management::send(
+                    request,
+                    target,
+                    client,
+                    &nodes,
+                    &super::management::Action::TestAvailability,
+                )
+            })
             .await
         }
         Err(e) => Err(e),
@@ -3550,7 +3594,7 @@ async fn test_nodes_available(
         &relative_path(request, target),
     )
     .representation(result.clone());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     entity(Some(target), result)
@@ -3569,8 +3613,13 @@ async fn push_revocation(
         return r;
     }
     let action = super::management::Action::PushNotBefore(client.not_before);
-    let sent = match client_nodes(client).await {
-        Ok(nodes) => super::management::send(request, target, client, &nodes, &action).await,
+    let sent = match crate::stack::boxed(|| client_nodes(client)).await {
+        Ok(nodes) => {
+            crate::stack::boxed(|| {
+                super::management::send(request, target, client, &nodes, &action)
+            })
+            .await
+        }
         Err(e) => Err(e),
     };
     let (result, writes) = match sent {
@@ -3585,7 +3634,7 @@ async fn push_revocation(
         Operation::Action,
         &relative_path(request, target),
     );
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::entity_with(Some(target), result.to_json(), false)
@@ -3607,7 +3656,7 @@ pub async fn push_realm_revocation(
     if let Err(r) = p.require(p.can_manage_realm()) {
         return r;
     }
-    let all = match registered_nodes(None).await {
+    let all = match crate::stack::boxed(|| registered_nodes(None)).await {
         Ok(n) => n,
         Err(e) => return server_error(&e),
     };
@@ -3618,7 +3667,11 @@ pub async fn push_realm_revocation(
     let mut writes = Vec::new();
     for client in clients {
         let nodes = nodes_of(&all, &client.id);
-        match super::management::send(request, target, client, &nodes, &action).await {
+        match crate::stack::boxed(|| {
+            super::management::send(request, target, client, &nodes, &action)
+        })
+        .await
+        {
             Ok((r, w)) => {
                 result.add_all(r);
                 writes.extend(w);
@@ -3636,7 +3689,7 @@ pub async fn push_realm_revocation(
         &relative_path(request, target),
     )
     .representation(result.clone());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::entity_with(Some(target), result, false)
@@ -3705,7 +3758,7 @@ async fn generate_certificate(
     let Some((certificate, private_key)) = key_pair_certificate(&client.client_id, 4096, 3) else {
         return error(Some(target), 500, SERVER_ERROR);
     };
-    let tables = match client_rows(&target.id, &client.id).await {
+    let tables = match crate::stack::boxed(|| client_rows(&target.id, &client.id)).await {
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
@@ -3735,7 +3788,7 @@ async fn generate_certificate(
         &relative_path(request, target),
     )
     .representation(rep.clone());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     entity(Some(target), rep)
@@ -3752,10 +3805,11 @@ async fn service_account_user(
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
     }
-    let mut user = match crate::users::service_account(&target.id, &client.id).await {
-        Ok(u) => u,
-        Err(e) => return server_error(&e),
-    };
+    let mut user =
+        match crate::stack::boxed(|| crate::users::service_account(&target.id, &client.id)).await {
+            Ok(u) => u,
+            Err(e) => return server_error(&e),
+        };
     if user.is_none() {
         if !client.service_accounts_enabled {
             return error(
@@ -3770,7 +3824,7 @@ async fn service_account_user(
                 ),
             );
         }
-        let tables = match client_rows(&target.id, &client.id).await {
+        let tables = match crate::stack::boxed(|| client_rows(&target.id, &client.id)).await {
             Ok(t) => t,
             Err(e) => return server_error(&e),
         };
@@ -3791,10 +3845,12 @@ async fn service_account_user(
             !super::client_types::has_type(client),
         );
         let (_, writes) = st.finish();
-        if let Err(r) = commit(target, writes, None).await {
+        if let Err(r) = crate::stack::boxed(|| commit(target, writes, None)).await {
             return r;
         }
-        user = match crate::users::service_account(&target.id, &client.id).await {
+        user = match crate::stack::boxed(|| crate::users::service_account(&target.id, &client.id))
+            .await
+        {
             Ok(u) => u,
             Err(e) => return server_error(&e),
         };
@@ -3895,7 +3951,7 @@ async fn scope_assignment(
         op,
         &relative_path(request, target),
     );
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content_with(request, Some(target), true)
@@ -3972,14 +4028,16 @@ async fn evaluate(
             container,
             kind @ ("granted" | "not-granted"),
         ] => {
-            return super::scope_mappings::evaluate(
-                target,
-                auth,
-                client,
-                scope.as_deref(),
-                container,
-                *kind == "granted",
-            )
+            return crate::stack::boxed(|| {
+                super::scope_mappings::evaluate(
+                    target,
+                    auth,
+                    client,
+                    scope.as_deref(),
+                    container,
+                    *kind == "granted",
+                )
+            })
             .await;
         }
         ["generate-example-access-token"] => crate::oidc::evaluate::Example::AccessToken,
@@ -3990,7 +4048,7 @@ async fn evaluate(
     let Some(user_id) = query_param(request, "userId") else {
         return not_found(target, "No userId provided");
     };
-    let user = match crate::users::by_id_in(&target.id, &user_id).await {
+    let user = match crate::stack::boxed(|| crate::users::by_id_in(&target.id, &user_id)).await {
         Ok(Some(u)) => u,
         Ok(_) => return not_found(target, "No user found"),
         Err(e) => return server_error(&e),
@@ -4017,15 +4075,17 @@ async fn evaluate(
         .filter(|a| target.client_by_client_id(a).is_some())
         .map(str::to_owned)
         .collect();
-    match crate::oidc::evaluate::example(
-        request,
-        target,
-        client,
-        &user,
-        scope.as_deref(),
-        example,
-        parser,
-    )
+    match crate::stack::boxed(|| {
+        crate::oidc::evaluate::example(
+            request,
+            target,
+            client,
+            &user,
+            scope.as_deref(),
+            example,
+            parser,
+        )
+    })
     .await
     {
         Ok((body, audiences)) => {
@@ -4058,7 +4118,11 @@ async fn session_count(
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
     }
-    match crate::oidc::session::client_session_count_of_client(&client.id, offline).await {
+    match crate::stack::boxed(|| {
+        crate::oidc::session::client_session_count_of_client(&client.id, offline)
+    })
+    .await
+    {
         Ok(n) => entity(Some(target), format!(r#"{{"count":{n}}}"#)),
         Err(e) => server_error(&e),
     }
@@ -4082,11 +4146,14 @@ async fn sessions(
     let (Ok(first), Ok(max)) = (int_param(request, "first"), int_param(request, "max")) else {
         return error(Some(target), 404, NOT_FOUND);
     };
-    let listed =
-        match crate::oidc::session::client_user_sessions(&target.id, &client.id, offline).await {
-            Ok(l) => l,
-            Err(e) => return server_error(&e),
-        };
+    let listed = match crate::stack::boxed(|| {
+        crate::oidc::session::client_user_sessions(&target.id, &client.id, offline)
+    })
+    .await
+    {
+        Ok(l) => l,
+        Err(e) => return server_error(&e),
+    };
     let now_ms = crate::clock::current_time_millis();
     let first = usize::try_from(first.unwrap_or(-1).max(0)).unwrap_or(0);
     let max = max.unwrap_or(100);
@@ -4098,7 +4165,7 @@ async fn sessions(
         .skip(first)
         .take(max.unwrap_or(usize::MAX))
     {
-        let user = match crate::users::by_id(&s.session.user_id).await {
+        let user = match crate::stack::boxed(|| crate::users::by_id(&s.session.user_id)).await {
             Ok(Some(u)) => u,
             Ok(None) => continue,
             Err(e) => return server_error(&e),

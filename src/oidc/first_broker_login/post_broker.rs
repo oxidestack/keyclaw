@@ -92,26 +92,29 @@ pub(super) async fn handle(request: &Request, name: &str) -> Option<Response> {
     let q = crate::oidc::login_actions::query(request);
     let mut event = EventBuilder::new(&realm, request);
     event.event(EVENT);
-    let answer = match session_checks::auth_session(request, &realm, &q, &mut event).await {
-        Ok(Lookup::Answer(r)) => {
-            event.error("Failed to verify login action");
-            r
-        }
-        Ok(Lookup::Found(root, tab)) => {
-            match Box::pin(process(request, &realm, &q, root, tab, &mut event)).await {
-                Ok(r) => r,
-                Err(e) => {
-                    crate::oidc::log_uncaught(&e);
-                    crate::theme::resources::server_error(&realm, "unknown_error")
+    let answer =
+        match crate::stack::boxed(|| session_checks::auth_session(request, &realm, &q, &mut event))
+            .await
+        {
+            Ok(Lookup::Answer(r)) => {
+                event.error("Failed to verify login action");
+                r
+            }
+            Ok(Lookup::Found(root, tab)) => {
+                match Box::pin(process(request, &realm, &q, root, tab, &mut event)).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        crate::oidc::log_uncaught(&e);
+                        crate::theme::resources::server_error(&realm, "unknown_error")
+                    }
                 }
             }
-        }
-        Err(e) => {
-            crate::oidc::log_uncaught(&e);
-            crate::theme::resources::server_error(&realm, "unknown_error")
-        }
-    };
-    event.flush().await;
+            Err(e) => {
+                crate::oidc::log_uncaught(&e);
+                crate::theme::resources::server_error(&realm, "unknown_error")
+            }
+        };
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -434,16 +437,20 @@ async fn session_limits_step(
     event: &mut EventBuilder,
 ) -> Result<Option<String>, String> {
     let mut cookies = crate::oidc::cookies::Cookies::new(request, realm);
-    let sso = crate::oidc::identity::authenticate(request, realm, &mut cookies).await?;
-    let (outcome, denials) = session_limits::authenticate_counted(
-        request,
-        realm,
-        &client.id,
-        user_id,
-        config,
-        sso.as_ref().map(|sso| sso.session.id.as_str()),
-        event,
-    )
+    let sso =
+        crate::stack::boxed(|| crate::oidc::identity::authenticate(request, realm, &mut cookies))
+            .await?;
+    let (outcome, denials) = crate::stack::boxed(|| {
+        session_limits::authenticate_counted(
+            request,
+            realm,
+            &client.id,
+            user_id,
+            config,
+            sso.as_ref().map(|sso| sso.session.id.as_str()),
+            event,
+        )
+    })
     .await?;
     Ok(match outcome {
         session_limits::Outcome::Passed => None,
@@ -484,7 +491,7 @@ pub async fn after_post_broker_login(request: &Request, realm: &Realm) -> Respon
             crate::theme::resources::server_error(realm, "unknown_error")
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     answer
 }
 
@@ -494,15 +501,18 @@ async fn after(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     let q = crate::oidc::login_actions::query(request);
-    let (root, tab) =
-        match crate::oidc::broker::parse_session_code(request, realm, &q, event).await? {
-            crate::oidc::broker::Parsed::Found(root, tab) => (root, tab),
-            // The resource method has no `@NoCache`: the checks' error pages go out without the header.
-            crate::oidc::broker::Parsed::Answer(mut r) => {
-                r.headers.retain(|(k, _)| *k != "Cache-Control");
-                return Ok(r);
-            }
-        };
+    let (root, tab) = match crate::stack::boxed(|| {
+        crate::oidc::broker::parse_session_code(request, realm, &q, event)
+    })
+    .await?
+    {
+        crate::oidc::broker::Parsed::Found(root, tab) => (root, tab),
+        // The resource method has no `@NoCache`: the checks' error pages go out without the header.
+        crate::oidc::broker::Parsed::Answer(mut r) => {
+            r.headers.retain(|(k, _)| *k != "Cache-Control");
+            return Ok(r);
+        }
+    };
     let client = realm
         .any_client_by_id(&tab.client_uuid)
         .cloned()
@@ -552,7 +562,7 @@ async fn after(
         .await;
     }
     let user = match &state.user_id {
-        Some(id) => crate::users::by_id(id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id(id)).await?,
         None => None,
     };
     let Some(user) = user else {
@@ -561,9 +571,11 @@ async fn after(
     event
         .user(Some(&user.id))
         .detail("username", Some(&user.username));
-    super::finish(
-        request, realm, &client, root, tab, state, &context, user, event,
-    )
+    crate::stack::boxed(|| {
+        super::finish(
+            request, realm, &client, root, tab, state, &context, user, event,
+        )
+    })
     .await
     .map(super::no_cache)
 }

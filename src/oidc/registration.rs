@@ -243,13 +243,13 @@ fn find_form(
     Box<dyn std::future::Future<Output = Result<Option<(usize, Vec<Exec>)>, String>> + Send>,
 > {
     Box::pin(async move {
-        let execs = executions(&flow_id).await?;
+        let execs = crate::stack::boxed(|| executions(&flow_id)).await?;
         for i in processed(&execs) {
             if execs[i].authenticator.as_deref() == Some("registration-page-form") {
                 return Ok(Some((i, execs)));
             }
             if let Some(sub) = execs[i].sub_flow.clone()
-                && let Some(hit) = find_form(sub).await?
+                && let Some(hit) = crate::stack::boxed(|| find_form(sub)).await?
             {
                 return Ok(Some(hit));
             }
@@ -263,14 +263,14 @@ async fn registration_flow(realm: &Realm) -> Result<Flow, String> {
         .column_str("registration_flow")
         .ok_or("the realm has no registration flow")?
         .to_owned();
-    let (index, top) = find_form(flow_id)
+    let (index, top) = crate::stack::boxed(|| find_form(flow_id))
         .await?
         .ok_or("the realm's registration flow has no enabled registration-page-form")?;
     let form = &top[index];
     let mut actions = Vec::new();
     let mut configs = HashMap::new();
     if let Some(sub) = &form.sub_flow {
-        for e in executions(sub).await? {
+        for e in crate::stack::boxed(|| executions(sub)).await? {
             if e.requirement == DISABLED {
                 continue;
             }
@@ -658,7 +658,8 @@ async fn invitation_for_page(
     let Some(parsed) = parsed else {
         return Ok(Ok(None));
     };
-    let (invitation, _) = action_token::invitation_of(realm, &parsed).await?;
+    let (invitation, _) =
+        crate::stack::boxed(|| action_token::invitation_of(realm, &parsed)).await?;
     Ok(match invitation {
         Some(i) if i.org_enabled => Ok(Some(i)),
         _ => Err(()),
@@ -686,7 +687,7 @@ async fn show_form(
     }
     save_notes(&root.id, &tab.tab_id, n);
     sync_flow_path(&root.id, &tab.tab_id);
-    let invitation = match invitation_for_page(request, realm).await? {
+    let invitation = match crate::stack::boxed(|| invitation_for_page(request, realm)).await? {
         Ok(i) => i,
         Err(()) => {
             save_tab(root, tab);
@@ -719,9 +720,11 @@ async fn page_expired(
     headers: Headers,
 ) -> Response {
     sync_flow_path(&root.id, &tab.tab_id);
-    let r = super::login_actions::session_checks::page_expired(
-        request, realm, client, &root.id, &tab, headers, false,
-    )
+    let r = crate::stack::boxed(|| {
+        super::login_actions::session_checks::page_expired(
+            request, realm, client, &root.id, &tab, headers, false,
+        )
+    })
     .await;
     save_tab_untouched(root, tab);
     r
@@ -749,7 +752,7 @@ async fn other_user_authenticating(
 ) -> Result<Option<String>, String> {
     let state = super::login_actions::required_actions::state(root_id, tab_id);
     Ok(match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id)
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id))
             .await?
             .map(|u| u.username),
         None => None,
@@ -789,7 +792,7 @@ async fn pass_through_execution(realm: &Realm) -> Result<Option<String>, String>
     let Some(flow_id) = realm.column_str("registration_flow") else {
         return Ok(None);
     };
-    let execs = executions(flow_id).await?;
+    let execs = crate::stack::boxed(|| executions(flow_id)).await?;
     Ok(processed(&execs)
         .into_iter()
         .map(|i| &execs[i])
@@ -819,8 +822,8 @@ async fn pass_through(
         attributes: Vec::new(),
         terms_accepted: false,
     };
-    let writes = user_writes(realm, &user, &user_id, None).await?;
-    store::backend().execute(&writes).await?;
+    let writes = crate::stack::boxed(|| user_writes(realm, &user, &user_id, None)).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     tab.set_note("login_hint", PASS_THROUGH_USERNAME);
     // The endpoint's event (its `auth_method`, `redirect_uri`, `response_type` and `response_mode` details) as REGISTER.
     register
@@ -832,9 +835,9 @@ async fn pass_through(
         .detail(EMAIL, Some(PASS_THROUGH_EMAIL))
         .user(Some(&user_id));
     register.success();
-    register.flush().await;
+    crate::stack::boxed(|| register.flush()).await;
     register.rollback();
-    let user = crate::users::by_id(&user_id)
+    let user = crate::stack::boxed(|| crate::users::by_id(&user_id))
         .await?
         .ok_or("the registered user is gone")?;
     let mut login = EventBuilder::new(realm, request);
@@ -846,24 +849,26 @@ async fn pass_through(
     let cookies = Cookies::new(request, realm);
     tab.execution = None;
     // The redirect carries the generic security headers, not the login forms' (recorded for both entry points).
-    let response = super::login_actions::authenticated_with(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        user,
-        vec![execution],
-        cookies,
-        headers,
-        &mut login,
-        super::login_actions::Ending {
-            generic_headers: true,
-            broker_event: false,
-        },
-    )
+    let response = crate::stack::boxed(|| {
+        super::login_actions::authenticated_with(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            user,
+            vec![execution],
+            cookies,
+            headers,
+            &mut login,
+            super::login_actions::Ending {
+                generic_headers: true,
+                broker_event: false,
+            },
+        )
+    })
     .await;
-    login.flush().await;
+    crate::stack::boxed(|| login.flush()).await;
     response
 }
 
@@ -890,23 +895,28 @@ pub async fn start(
         &mut cookies,
     );
     headers.cookies(cookies);
-    if let Some(execution) = pass_through_execution(realm).await? {
-        return pass_through(request, realm, client, root, tab, headers, execution, event).await;
+    if let Some(execution) = crate::stack::boxed(|| pass_through_execution(realm)).await? {
+        return crate::stack::boxed(|| {
+            pass_through(request, realm, client, root, tab, headers, execution, event)
+        })
+        .await;
     }
-    let flow = registration_flow(realm).await?;
+    let flow = crate::stack::boxed(|| registration_flow(realm)).await?;
     // A form action's `buildPage` that throws (reCAPTCHA without configuration) fails the request after the
     // authentication session's cookies were set: the error handler's 500 carries them.
     let kept: Vec<(&'static str, String)> = headers.0.clone();
-    let response = match show_form(
-        request,
-        realm,
-        client,
-        &mut root,
-        tab,
-        &flow,
-        FormState::default(),
-        headers,
-    )
+    let response = match crate::stack::boxed(|| {
+        show_form(
+            request,
+            realm,
+            client,
+            &mut root,
+            tab,
+            &flow,
+            FormState::default(),
+            headers,
+        )
+    })
     .await
     {
         Ok(r) => r,
@@ -945,16 +955,20 @@ pub async fn handle(request: &Request) -> Option<Response> {
     }
     let mut event = EventBuilder::new(&realm, request);
     let mut login_event = None;
-    let answer = match process(request, &realm, &mut event, &mut login_event).await {
+    let answer = match crate::stack::boxed(|| {
+        process(request, &realm, &mut event, &mut login_event)
+    })
+    .await
+    {
         Ok(r) => r,
         Err(e) => {
             super::log_uncaught(&e);
             crate::theme::resources::server_error(&realm, "unknown_error")
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     if let Some(mut e) = login_event {
-        e.flush().await;
+        crate::stack::boxed(|| e.flush()).await;
     }
     Some(answer)
 }
@@ -973,7 +987,9 @@ async fn process(
         event.client(Some(c));
     }
     // `SessionCodeChecks.initialVerifyAuthSession`.
-    let root = super::login_actions::session_checks::request_root(request, realm).await?;
+    let root =
+        crate::stack::boxed(|| super::login_actions::session_checks::request_root(request, realm))
+            .await?;
     let tab_id = q.first("tab_id").unwrap_or_default();
     let client_id = q.first("client_id").unwrap_or_default();
     let found = root.as_ref().and_then(|r| {
@@ -1028,7 +1044,10 @@ async fn process(
                 && execution != n.challenged.as_deref()
             {
                 save_notes(&root.id, &tab.tab_id, n);
-                return Ok(page_expired(request, realm, client, &mut root, tab, headers).await);
+                return Ok(crate::stack::boxed(|| {
+                    page_expired(request, realm, client, &mut root, tab, headers)
+                })
+                .await);
             }
             false
         }
@@ -1060,7 +1079,10 @@ async fn process(
                 event.rollback();
                 return Ok(headers.redirect(realm, &location, request));
             }
-            return Ok(page_expired(request, realm, client, &mut root, tab, headers).await);
+            return Ok(crate::stack::boxed(|| {
+                page_expired(request, realm, client, &mut root, tab, headers)
+            })
+            .await);
         }
     };
     // `verifyActiveAndValidAction(AUTHENTICATE, LOGIN)`: the action's lifespan (`isActionActive`) first.
@@ -1097,7 +1119,11 @@ async fn process(
             tab: &tab,
             organization: n.organization.as_deref(),
         };
-        match action_token::pre_handle(request, realm, event, token, Some(session)).await? {
+        match crate::stack::boxed(|| {
+            action_token::pre_handle(request, realm, event, token, Some(session))
+        })
+        .await?
+        {
             Ok(i) => {
                 n.organization = Some(i.org_id.clone());
                 save_notes(&root.id, &tab.tab_id, n.clone());
@@ -1136,11 +1162,14 @@ async fn process(
         .client(Some(&client.client_id))
         .detail("redirect_uri", Some(&tab.redirect_uri))
         .detail(details::AUTH_METHOD, Some("openid-connect"));
-    if let Some(execution) = pass_through_execution(realm).await? {
+    if let Some(execution) = crate::stack::boxed(|| pass_through_execution(realm)).await? {
         event.detail("auth_type", Some("code"));
-        return pass_through(request, realm, client, root, tab, headers, execution, event).await;
+        return crate::stack::boxed(|| {
+            pass_through(request, realm, client, root, tab, headers, execution, event)
+        })
+        .await;
     }
-    let flow = registration_flow(realm).await?;
+    let flow = crate::stack::boxed(|| registration_flow(realm)).await?;
     // An execution after the form holds the tab: its page again, or its action.
     if let Some(current) = tab
         .execution
@@ -1150,7 +1179,10 @@ async fn process(
         if !action_request {
             if execution.is_some_and(|e| e != current) {
                 event.rollback();
-                return Ok(page_expired(request, realm, client, &mut root, tab, headers).await);
+                return Ok(crate::stack::boxed(|| {
+                    page_expired(request, realm, client, &mut root, tab, headers)
+                })
+                .await);
             }
             // A refresh: the authenticator challenges again, with a new code.
             let previous = flow.after.iter().position(|a| *a == current);
@@ -1158,23 +1190,28 @@ async fn process(
                 .and_then(|i| i.checked_sub(1))
                 .map(|i| flow.after[i].as_str());
             event.rollback();
-            return next_step(
-                request,
-                realm,
-                client,
-                root,
-                tab,
-                &flow,
-                before,
-                headers,
-                None,
-                login_event,
-            )
+            return crate::stack::boxed(|| {
+                next_step(
+                    request,
+                    realm,
+                    client,
+                    root,
+                    tab,
+                    &flow,
+                    before,
+                    headers,
+                    None,
+                    login_event,
+                )
+            })
             .await;
         }
         if execution != Some(current.as_str()) {
             event.rollback();
-            return Ok(page_expired(request, realm, client, &mut root, tab, headers).await);
+            return Ok(crate::stack::boxed(|| {
+                page_expired(request, realm, client, &mut root, tab, headers)
+            })
+            .await);
         }
         // `PushButtonAuthenticator.action`: `context.success()`; the token's details ride on the flow's events.
         let parsed = action_token::parse_invitation(q.first("token"))
@@ -1184,41 +1221,47 @@ async fn process(
             .as_ref()
             .map(|p| (p.id().map(str::to_owned), p.action().map(str::to_owned)));
         event.rollback();
-        return next_step(
-            request,
-            realm,
-            client,
-            root,
-            tab,
-            &flow,
-            Some(&current),
-            headers,
-            token_details,
-            login_event,
-        )
+        return crate::stack::boxed(|| {
+            next_step(
+                request,
+                realm,
+                client,
+                root,
+                tab,
+                &flow,
+                Some(&current),
+                headers,
+                token_details,
+                login_event,
+            )
+        })
         .await;
     }
     if !action_request {
         // `RegistrationUserCreation.buildPage`: `checkNotOtherUserAuthenticating`.
-        if let Some(user) = other_user_authenticating(realm, &root.id, &tab.tab_id).await? {
+        if let Some(user) =
+            crate::stack::boxed(|| other_user_authenticating(realm, &root.id, &tab.tab_id)).await?
+        {
             event.detail(EXISTING_USER, Some(&user)).detail(
                 AUTHENTICATION_ERROR_DETAIL,
                 Some("different_user_authenticating"),
             );
             event.error("generic_authentication_error");
             // `handleBrowserException`: `ErrorPage.error(session, authSession, BAD_REQUEST, EXPIRED_ACTION)`.
-            let response = browser::tab_error_page(
-                request,
-                realm,
-                client,
-                &root.id,
-                &tab,
-                headers,
-                false,
-                400,
-                "expiredActionMessage",
-                &[],
-            )
+            let response = crate::stack::boxed(|| {
+                browser::tab_error_page(
+                    request,
+                    realm,
+                    client,
+                    &root.id,
+                    &tab,
+                    headers,
+                    false,
+                    400,
+                    "expiredActionMessage",
+                    &[],
+                )
+            })
             .await;
             save_tab_untouched(&mut root, tab);
             return Ok(response);
@@ -1227,9 +1270,11 @@ async fn process(
             replace_history,
             ..FormState::default()
         };
-        let response = show_form(
-            request, realm, client, &mut root, tab, &flow, state, headers,
-        )
+        let response = crate::stack::boxed(|| {
+            show_form(
+                request, realm, client, &mut root, tab, &flow, state, headers,
+            )
+        })
         .await?;
         event.rollback();
         return Ok(response);
@@ -1237,21 +1282,26 @@ async fn process(
     if execution.is_none() || execution != tab.execution.as_deref() {
         // `authenticationAction` of another execution: `showPageExpired`.
         event.rollback();
-        return Ok(page_expired(request, realm, client, &mut root, tab, headers).await);
+        return Ok(crate::stack::boxed(|| {
+            page_expired(request, realm, client, &mut root, tab, headers)
+        })
+        .await);
     }
     let posted = FormData::of(&super::form(request));
-    action(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        &flow,
-        posted,
-        headers,
-        event,
-        login_event,
-    )
+    crate::stack::boxed(|| {
+        action(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            &flow,
+            posted,
+            headers,
+            event,
+            login_event,
+        )
+    })
     .await
 }
 
@@ -1302,7 +1352,7 @@ async fn action(
     flow.missing_factory()?;
     let q = query(request);
     let invitation = if flow.has("registration-user-creation") {
-        invitation_check(realm, q.first("token")).await?
+        crate::stack::boxed(|| invitation_check(realm, q.first("token"))).await?
     } else {
         Ok(None)
     };
@@ -1359,7 +1409,10 @@ async fn action(
             errors: messages,
             replace_history: true,
         };
-        return show_form(request, realm, client, &mut root, tab, flow, state, headers).await;
+        return crate::stack::boxed(|| {
+            show_form(request, realm, client, &mut root, tab, flow, state, headers)
+        })
+        .await;
     }
 
     // `success`: the user (`RegistrationUserCreation`), then its password (`RegistrationPassword`).
@@ -1381,7 +1434,7 @@ async fn action(
     // the registration providers by priority (`custom` and `ldap` alike).
     use crate::providers::custom_storage::{DUMMY, is_map};
     let (registering, ldap_registrar) =
-        match crate::ldap::registrar(realm, &v.user.username).await? {
+        match crate::stack::boxed(|| crate::ldap::registrar(realm, &v.user.username)).await? {
             Some(crate::ldap::Registrar::Custom(c)) => (Some(c), None),
             Some(crate::ldap::Registrar::Ldap(p)) => (None, Some(p)),
             None => (None, None),
@@ -1423,19 +1476,23 @@ async fn action(
         None => None,
     };
     let mut writes = match federated {
-        Some(_) => federated_user_writes(realm, &new_user, &user_id).await?,
+        Some(_) => {
+            crate::stack::boxed(|| federated_user_writes(realm, &new_user, &user_id)).await?
+        }
         None if ldap_in_memory => Vec::new(),
         None => {
-            user_writes(
-                realm,
-                &new_user,
-                &user_id,
-                registering
-                    .as_ref()
-                    .filter(|c| c.provider_id == DUMMY || c.import_enabled())
-                    .map(|c| c.id.as_str())
-                    .or(ldap_link.as_deref()),
-            )
+            crate::stack::boxed(|| {
+                user_writes(
+                    realm,
+                    &new_user,
+                    &user_id,
+                    registering
+                        .as_ref()
+                        .filter(|c| c.provider_id == DUMMY || c.import_enabled())
+                        .map(|c| c.id.as_str())
+                        .or(ldap_link.as_deref()),
+                )
+            })
             .await?
         }
     };
@@ -1462,7 +1519,7 @@ async fn action(
     {
         writes.push(new_password_row(realm, &user_id, password));
     }
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     // `RegistrationPassword.success` for an `ldap` user: `updateCredential` sends the password to the directory
     // (`LDAPStorageProvider.updateCredential`); `false` there (the entry is gone) leaves it to the local password
     // provider, and any exception adds the `UPDATE_PASSWORD` required action instead.
@@ -1487,18 +1544,20 @@ async fn action(
     event.success();
     // `AuthenticationProcessor.authenticate`: the executions after the form run with the new user.
     tab.set_note(REGISTERED_USER, &user_id);
-    next_step(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        flow,
-        None,
-        headers,
-        None,
-        login_event,
-    )
+    crate::stack::boxed(|| {
+        next_step(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            flow,
+            None,
+            headers,
+            None,
+            login_event,
+        )
+    })
     .await
 }
 
@@ -1524,7 +1583,7 @@ async fn next_step(
         .note(REGISTERED_USER)
         .ok_or("the registration flow has no user")?
         .to_owned();
-    let user = crate::users::by_id(&user_id)
+    let user = crate::stack::boxed(|| crate::users::by_id(&user_id))
         .await?
         .ok_or("the registered user is gone")?;
     let position = done.and_then(|d| flow.after.iter().position(|a| a == d));
@@ -1580,9 +1639,11 @@ async fn next_step(
     tab.execution = None;
     let mut executions = vec![flow.form.clone()];
     executions.extend(flow.after.iter().cloned());
-    let response = super::login_actions::authenticated(
-        request, realm, client, root, tab, user, executions, cookies, headers, &mut login,
-    )
+    let response = crate::stack::boxed(|| {
+        super::login_actions::authenticated(
+            request, realm, client, root, tab, user, executions, cookies, headers, &mut login,
+        )
+    })
     .await;
     *login_event = Some(login);
     response
@@ -1629,16 +1690,18 @@ async fn ldap_register(
         email_verified: false,
         attributes: &attributes,
     };
-    p.register(&view).await.map_err(|e| {
-        if e.cause.is_empty() {
-            format!("org.keycloak.models.ModelException: {}", e.message)
-        } else {
-            format!(
-                "org.keycloak.models.ModelException: {}: {}",
-                e.message, e.cause
-            )
-        }
-    })
+    crate::stack::boxed(|| p.register(&view))
+        .await
+        .map_err(|e| {
+            if e.cause.is_empty() {
+                format!("org.keycloak.models.ModelException: {}", e.message)
+            } else {
+                format!(
+                    "org.keycloak.models.ModelException: {}: {}",
+                    e.message, e.cause
+                )
+            }
+        })
 }
 
 /// `RegistrationPassword.success` for a user linked to a `WRITABLE` `ldap` component: the directory takes the
@@ -1650,21 +1713,22 @@ async fn ldap_password(
     password: &str,
     in_memory: bool,
 ) -> Result<(), String> {
-    let user = crate::users::by_id(user_id)
+    let user = crate::stack::boxed(|| crate::users::by_id(user_id))
         .await?
         .ok_or("the registered user is gone")?;
-    let write = match crate::ldap::update_password(realm, &user, password).await {
-        Ok(true) => return Ok(()),
-        _ if in_memory => return Ok(()),
-        Ok(false) => new_password_row(realm, user_id, password),
-        Err(_) => Write::Insert {
-            table: "user_required_action",
-            values: vec![
-                ("user_id", json!(user_id)),
-                ("required_action", json!("UPDATE_PASSWORD")),
-            ],
-        },
-    };
+    let write =
+        match crate::stack::boxed(|| crate::ldap::update_password(realm, &user, password)).await {
+            Ok(true) => return Ok(()),
+            _ if in_memory => return Ok(()),
+            Ok(false) => new_password_row(realm, user_id, password),
+            Err(_) => Write::Insert {
+                table: "user_required_action",
+                values: vec![
+                    ("user_id", json!(user_id)),
+                    ("required_action", json!("UPDATE_PASSWORD")),
+                ],
+            },
+        };
     store::backend().execute(&[write]).await
 }
 
@@ -1683,7 +1747,8 @@ async fn invitation_check(
         Ok(None) => return Ok(Ok(None)),
         Ok(Some(p)) => p,
     };
-    let (found, valid) = action_token::invitation_of(realm, &parsed).await?;
+    let (found, valid) =
+        crate::stack::boxed(|| action_token::invitation_of(realm, &parsed)).await?;
     let Some(inv) = found else {
         return Ok(Err(FormMessage::new(
             "The provided token contains an invalid organization id",
@@ -2239,17 +2304,17 @@ async fn resolve_directory_users(realm: &Realm, form: &FormData) -> Result<Direc
             .map(|rows| !rows.is_empty())
     };
     if let Some(u) = profile.get(up::USERNAME).first().filter(|u| !u.is_empty())
-        && !local("username", u.to_lowercase()).await?
+        && !crate::stack::boxed(|| local("username", u.to_lowercase())).await?
     {
-        found.by_username = crate::ldap::user_by_username(&realm.id, u)
+        found.by_username = crate::stack::boxed(|| crate::ldap::user_by_username(&realm.id, u))
             .await?
             .filter(|id| id.starts_with("f:"))
             .map(|id| (u.clone(), id));
     }
     if let Some(e) = profile.get(up::EMAIL).first().filter(|e| !e.is_empty())
-        && !local("email", e.to_lowercase()).await?
+        && !crate::stack::boxed(|| local("email", e.to_lowercase())).await?
     {
-        found.by_email = crate::ldap::user_by_email(&realm.id, e)
+        found.by_email = crate::stack::boxed(|| crate::ldap::user_by_email(&realm.id, e))
             .await?
             .filter(|id| id.starts_with("f:"))
             .map(|id| (e.clone(), id));
@@ -2371,7 +2436,10 @@ async fn federated_user_writes(
     id: &str,
 ) -> Result<Vec<Write>, String> {
     use crate::providers::custom_storage as cs;
-    let mut writes: Vec<Write> = cs::index_write(&realm.id, id).await?.into_iter().collect();
+    let mut writes: Vec<Write> = crate::stack::boxed(|| cs::index_write(&realm.id, id))
+        .await?
+        .into_iter()
+        .collect();
     for (name, value) in [
         (cs::EMAIL, &user.email),
         (cs::FIRST_NAME, &user.first_name),

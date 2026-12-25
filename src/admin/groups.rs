@@ -246,7 +246,7 @@ async fn load_children(
     if let Some(n) = name {
         key.push(("name", json!(n)));
     }
-    let rows = store::backend().select("keycloak_group", &key).await?;
+    let rows = crate::stack::boxed(|| store::backend().select("keycloak_group", &key)).await?;
     Ok(rows
         .iter()
         .filter_map(row_to_group)
@@ -272,10 +272,12 @@ async fn sibling_exists(
     name: &str,
     except: Option<&str>,
 ) -> Result<bool, String> {
-    Ok(load_children(target, parent, Some(name))
-        .await?
-        .iter()
-        .any(|g| Some(g.id.as_str()) != except))
+    Ok(
+        crate::stack::boxed(|| load_children(target, parent, Some(name)))
+            .await?
+            .iter()
+            .any(|g| Some(g.id.as_str()) != except),
+    )
 }
 
 /// The group and every group below it, the group first, each level read by key.
@@ -286,7 +288,7 @@ async fn load_subtree(target: &Realm, group: &GroupData) -> Result<Vec<GroupData
     let mut i = 0;
     while i < all.len() {
         let id = all[i].id.clone();
-        for c in load_children(target, Some(&id), None).await? {
+        for c in crate::stack::boxed(|| load_children(target, Some(&id), None)).await? {
             if seen.insert(c.id.clone()) {
                 all.push(c);
             }
@@ -381,7 +383,7 @@ pub async fn path_of(target: &Realm, g: &GroupData) -> Result<String, String> {
     let mut names = vec![g.name.clone()];
     let mut next = g.parent.clone();
     while let Some(pid) = next.take() {
-        let Some(p) = load_group(target, &pid).await? else {
+        let Some(p) = crate::stack::boxed(|| load_group(target, &pid)).await? else {
             break;
         };
         names.push(p.name);
@@ -401,8 +403,8 @@ async fn path_change_writes(
     before: &GroupData,
     after: &GroupData,
 ) -> Result<Vec<Write>, String> {
-    let previous = path_of(target, before).await?;
-    let new = path_of(target, after).await?;
+    let previous = crate::stack::boxed(|| path_of(target, before)).await?;
+    let new = crate::stack::boxed(|| path_of(target, after)).await?;
     Ok(crate::mappersync::group_path_changed(
         crate::mappersync::Vendor::current(),
         &target.name,
@@ -849,9 +851,13 @@ async fn group_query(
             store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_),
         ) => {
             let matcher = m.matcher();
-            let mut groups = selected_groups(target, scope, m.equal()).await?;
+            let mut groups =
+                crate::stack::boxed(|| selected_groups(target, scope, m.equal())).await?;
             groups.retain(|g| matcher.matches(&g.name));
-            crate::storage::collation::sort_by_key(&mut groups, |g| &g.name).await?;
+            crate::stack::boxed(|| {
+                crate::storage::collation::sort_by_key(&mut groups, |g| &g.name)
+            })
+            .await?;
             Ok(groups
                 .into_iter()
                 .filter(|g| filter.is_none_or(|f| f.allows(&g.id)))
@@ -919,7 +925,11 @@ async fn group_query_count(
             Ok(rows.first().map_or(0, |r| r.get::<_, i64>(0) as usize))
         }
         store::Backend::Database(_) => {
-            Ok(group_query(target, scope, m, filter, 0, None).await?.len())
+            Ok(
+                crate::stack::boxed(|| group_query(target, scope, m, filter, 0, None))
+                    .await?
+                    .len(),
+            )
         }
     }
 }
@@ -939,12 +949,14 @@ async fn child_count(p: &Permissions<'_>, target: &Realm, id: &str) -> Result<us
             return Ok(n);
         }
     }
-    group_query_count(
-        target,
-        GroupScope::Under(Some(id)),
-        &NameMatch::Any,
-        filter.as_ref(),
-    )
+    crate::stack::boxed(|| {
+        group_query_count(
+            target,
+            GroupScope::Under(Some(id)),
+            &NameMatch::Any,
+            filter.as_ref(),
+        )
+    })
     .await
 }
 
@@ -957,7 +969,7 @@ async fn child_counts(
     let mut counts = std::collections::HashMap::new();
     for id in ids {
         if !counts.contains_key(&id) {
-            let n = child_count(p, target, &id).await?;
+            let n = crate::stack::boxed(|| child_count(p, target, &id)).await?;
             counts.insert(id, n);
         }
     }
@@ -985,14 +997,16 @@ async fn attribute_query(
     }
     wanted.retain(|(k, _)| !k.is_empty() && (searchable.is_empty() || searchable.contains(k)));
     if wanted.is_empty() {
-        return group_query(
-            target,
-            GroupScope::Realm,
-            &NameMatch::Any,
-            filter,
-            skip,
-            take,
-        )
+        return crate::stack::boxed(|| {
+            group_query(
+                target,
+                GroupScope::Realm,
+                &NameMatch::Any,
+                filter,
+                skip,
+                take,
+            )
+        })
         .await;
     }
     if take == Some(0) {
@@ -1140,7 +1154,10 @@ async fn attribute_query(
         }
         store::Backend::Database(
             store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_),
-        ) => selected_attribute_query(target, &wanted, filter, skip, take).await,
+        ) => {
+            crate::stack::boxed(|| selected_attribute_query(target, &wanted, filter, skip, take))
+                .await
+        }
     }
 }
 
@@ -1201,7 +1218,9 @@ async fn group_count(target: &Realm, top: bool) -> Result<usize, String> {
             } else {
                 GroupScope::Realm
             };
-            Ok(selected_groups(target, scope, None).await?.len())
+            Ok(crate::stack::boxed(|| selected_groups(target, scope, None))
+                .await?
+                .len())
         }
     }
 }
@@ -1220,7 +1239,7 @@ async fn selected_groups(
     if let Some(n) = name {
         key.push(("name", json!(n)));
     }
-    let rows = store::backend().select("keycloak_group", &key).await?;
+    let rows = crate::stack::boxed(|| store::backend().select("keycloak_group", &key)).await?;
     Ok(rows.iter().filter_map(row_to_group).collect())
 }
 
@@ -1267,7 +1286,8 @@ async fn selected_attribute_query(
             .await?;
         found.extend(rows.iter().filter_map(row_to_group).map(|g| (g, n)));
     }
-    crate::storage::collation::sort_by_key(&mut found, |(g, _)| &g.name).await?;
+    crate::stack::boxed(|| crate::storage::collation::sort_by_key(&mut found, |(g, _)| &g.name))
+        .await?;
     Ok(found
         .into_iter()
         .flat_map(|(g, n)| std::iter::repeat_n(g, n))
@@ -1305,7 +1325,7 @@ async fn rep_with(
     }
     parts.push(format!("\"subGroups\":[{}]", sub_groups.join(",")));
     if full {
-        let attrs = attributes(&g.id).await?;
+        let attrs = crate::stack::boxed(|| attributes(&g.id)).await?;
         let items: Vec<String> = attrs
             .iter()
             .map(|(k, vs)| {
@@ -1314,7 +1334,7 @@ async fn rep_with(
             })
             .collect();
         parts.push(format!("\"attributes\":{{{}}}", items.join(",")));
-        let (realm_roles, client_roles) = role_names(target, &g.id).await?;
+        let (realm_roles, client_roles) = crate::stack::boxed(|| role_names(target, &g.id)).await?;
         let realm_roles: Vec<String> = realm_roles.iter().map(|n| json_string(n)).collect();
         parts.push(format!("\"realmRoles\":[{}]", realm_roles.join(",")));
         let clients: Vec<String> = client_roles
@@ -1334,7 +1354,7 @@ async fn rep_with(
 
 /// The representation `GET roles/{name}/groups` writes (`ModelToRepresentation.toRepresentation(g, full)`).
 pub async fn representation(target: &Realm, g: &GroupData, full: bool) -> Result<String, String> {
-    rep_with(target, None, g, full, None, &[]).await
+    crate::stack::boxed(|| rep_with(target, None, g, full, None, &[])).await
 }
 
 /// `GroupAdapter.getAttributes`: name to values, in stored order.
@@ -1420,19 +1440,20 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     };
     let p = auth.on(target);
     match (segs.as_slice(), method) {
-        ([], "GET") => list(request, &p, target).await,
-        ([], "POST") => create(request, auth, target, None).await,
+        ([], "GET") => crate::stack::boxed(|| list(request, &p, target)).await,
+        ([], "POST") => crate::stack::boxed(|| create(request, auth, target, None)).await,
         ([], _) => error(Some(target), 405, METHOD_NOT_ALLOWED),
-        (["count"], "GET") => count(request, &p, target).await,
+        (["count"], "GET") => crate::stack::boxed(|| count(request, &p, target)).await,
         ([id, tail @ ..], _) => {
-            let group = match load_group(target, id).await {
+            let group = match crate::stack::boxed(|| load_group(target, id)).await {
                 Ok(Some(g)) => g,
                 Ok(None) => {
-                    let thrown = match load_organization_group(target, id).await {
-                        Ok(Some(_)) => organization_group_refused(target),
-                        Ok(None) => not_found(target, "Could not find group by id"),
-                        Err(e) => server_error(&e),
-                    };
+                    let thrown =
+                        match crate::stack::boxed(|| load_organization_group(target, id)).await {
+                            Ok(Some(_)) => organization_group_refused(target),
+                            Ok(None) => not_found(target, "Could not find group by id"),
+                            Err(e) => server_error(&e),
+                        };
                     return thrown.thrown_by("GroupsResource", "{group-id}");
                 }
                 Err(e) => return server_error(&e),
@@ -1447,26 +1468,41 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                     if let Err(r) = p.require(p.can_view_group(&group.id)) {
                         return r;
                     }
-                    let n = match child_count(&p, target, &group.id).await {
+                    let n = match crate::stack::boxed(|| child_count(&p, target, &group.id)).await {
                         Ok(n) => n,
                         Err(e) => return server_error(&e),
                     };
-                    match rep_with(target, Some(&p), &group, true, Some(n), &[]).await {
+                    match crate::stack::boxed(|| {
+                        rep_with(target, Some(&p), &group, true, Some(n), &[])
+                    })
+                    .await
+                    {
                         Ok(j) => entity(Some(target), j),
                         Err(e) => server_error(&e),
                     }
                 }
-                ([], "PUT") => update(request, auth, target, &group).await,
-                ([], "DELETE") => delete(request, auth, target, &group).await,
+                ([], "PUT") => crate::stack::boxed(|| update(request, auth, target, &group)).await,
+                ([], "DELETE") => {
+                    crate::stack::boxed(|| delete(request, auth, target, &group)).await
+                }
                 ([], _) => mismatch(target, method),
-                (["children"], "GET") => children(request, &p, target, &group).await,
-                (["children"], "POST") => create(request, auth, target, Some(&group)).await,
+                (["children"], "GET") => {
+                    crate::stack::boxed(|| children(request, &p, target, &group)).await
+                }
+                (["children"], "POST") => {
+                    crate::stack::boxed(|| create(request, auth, target, Some(&group))).await
+                }
                 (["children"], _) => mismatch(target, method),
-                (["members"], "GET") => members(request, &p, target, &group).await,
+                (["members"], "GET") => {
+                    crate::stack::boxed(|| members(request, &p, target, &group)).await
+                }
                 (["members"], _) => mismatch(target, method),
                 (["role-mappings", rest @ ..], _) => {
                     let owner = super::role_mappings::Owner::Group(group.clone());
-                    super::role_mappings::handle(request, auth, target, owner, rest, method).await
+                    crate::stack::boxed(|| {
+                        super::role_mappings::handle(request, auth, target, owner, rest, method)
+                    })
+                    .await
                 }
                 (["management", "permissions"], "GET" | "PUT") => {
                     use super::roles::{
@@ -1487,11 +1523,13 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                     if let Err(r) = p.require(allowed) {
                         return r;
                     }
-                    management_answer(
-                        target,
-                        crate::authz::admin_permissions_v1::Object::Group(&group.id),
-                        req,
-                    )
+                    crate::stack::boxed(|| {
+                        management_answer(
+                            target,
+                            crate::authz::admin_permissions_v1::Object::Group(&group.id),
+                            req,
+                        )
+                    })
                     .await
                 }
                 (["management", "permissions"], _) => mismatch(target, method),
@@ -1508,7 +1546,7 @@ pub async fn by_path(request: &Request, auth: &AdminAuth, target: &Realm, rest: 
         return mismatch(target, request.method.as_str());
     }
     let path = crate::realm::http::percent_decode(rest);
-    let group = match find_by_path(target, &path).await {
+    let group = match crate::stack::boxed(|| find_by_path(target, &path)).await {
         Ok(Some(g)) => g,
         Ok(None) => return not_found(target, "Group path does not exist"),
         Err(e) => return server_error(&e),
@@ -1517,11 +1555,11 @@ pub async fn by_path(request: &Request, auth: &AdminAuth, target: &Realm, rest: 
     if let Err(r) = p.require(p.can_view_group(&group.id)) {
         return r;
     }
-    let n = match child_count(&p, target, &group.id).await {
+    let n = match crate::stack::boxed(|| child_count(&p, target, &group.id)).await {
         Ok(n) => n,
         Err(e) => return server_error(&e),
     };
-    match rep_with(target, None, &group, true, Some(n), &[]).await {
+    match crate::stack::boxed(|| rep_with(target, None, &group, true, Some(n), &[])).await {
         Ok(j) => entity(Some(target), j),
         Err(e) => server_error(&e),
     }
@@ -1539,10 +1577,11 @@ async fn find_by_path(target: &Realm, path: &str) -> Result<Option<GroupData>, S
         let mut name = String::new();
         for i in index..split.len() {
             name.push_str(&split[i]);
-            if let Some(g) = load_children(target, parent.as_deref(), Some(&name))
-                .await?
-                .into_iter()
-                .next()
+            if let Some(g) =
+                crate::stack::boxed(|| load_children(target, parent.as_deref(), Some(&name)))
+                    .await?
+                    .into_iter()
+                    .next()
             {
                 if i < split.len() - 1 {
                     parent = Some(g.id);
@@ -1585,11 +1624,13 @@ pub async fn default_groups(
             };
             let mut items = Vec::new();
             for r in rows.iter() {
-                match load_group(target, r.str("group_id")).await {
-                    Ok(Some(g)) => match representation(target, &g, false).await {
-                        Ok(j) => items.push(j),
-                        Err(e) => return server_error(&e),
-                    },
+                match crate::stack::boxed(|| load_group(target, r.str("group_id"))).await {
+                    Ok(Some(g)) => {
+                        match crate::stack::boxed(|| representation(target, &g, false)).await {
+                            Ok(j) => items.push(j),
+                            Err(e) => return server_error(&e),
+                        }
+                    }
                     Ok(None) => {}
                     Err(e) => return server_error(&e),
                 }
@@ -1601,28 +1642,33 @@ pub async fn default_groups(
             if let Err(r) = p.require(p.can_manage_realm()) {
                 return r;
             }
-            let group = match load_group(target, gid).await {
+            let group = match crate::stack::boxed(|| load_group(target, gid)).await {
                 Ok(Some(g)) => g,
-                Ok(None) => match load_organization_group(target, gid).await {
-                    // `RealmAdapter.addDefaultGroup` fires `GroupUpdatedEvent` (refused); an organization's group is
-                    // never a default group, so `removeDefaultGroup` finds nothing to remove and fires nothing.
-                    Ok(Some(_)) if method == "PUT" => {
-                        return organization_group_event_refused(target);
+                Ok(None) => {
+                    match crate::stack::boxed(|| load_organization_group(target, gid)).await {
+                        // `RealmAdapter.addDefaultGroup` fires `GroupUpdatedEvent` (refused); an organization's group is
+                        // never a default group, so `removeDefaultGroup` finds nothing to remove and fires nothing.
+                        Ok(Some(_)) if method == "PUT" => {
+                            return organization_group_event_refused(target);
+                        }
+                        Ok(Some(g)) => g,
+                        Ok(None) => return not_found(target, "Group not found"),
+                        Err(e) => return server_error(&e),
                     }
-                    Ok(Some(g)) => g,
-                    Ok(None) => return not_found(target, "Group not found"),
-                    Err(e) => return server_error(&e),
-                },
+                }
                 Err(e) => return server_error(&e),
             };
             let key = vec![
                 ("realm_id", json!(target.id)),
                 ("group_id", json!(group.id)),
             ];
-            let present = match store::backend().select("realm_default_groups", &key).await {
-                Ok(r) => !r.is_empty(),
-                Err(e) => return server_error(&e),
-            };
+            let present =
+                match crate::stack::boxed(|| store::backend().select("realm_default_groups", &key))
+                    .await
+                {
+                    Ok(r) => !r.is_empty(),
+                    Err(e) => return server_error(&e),
+                };
             let (writes, op) = if method == "PUT" {
                 let w = if present {
                     Vec::new()
@@ -1652,7 +1698,7 @@ pub async fn default_groups(
                 op,
                 &relative_path(request, target),
             );
-            if let Err(r) = commit(target, writes, Some(&ev)).await {
+            if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
                 return r;
             }
             super::no_content_with(request, Some(target), true)
@@ -1693,7 +1739,8 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
     let sub_count = default_true(request, "subGroupsCount");
     let filter = p.id_filter(crate::authz::evaluation::GROUPS);
     if search.is_none() && q.is_none() && filter.is_none() {
-        return top_level_list(p, target, first, max, brief, sub_count).await;
+        return crate::stack::boxed(|| top_level_list(p, target, first, max, brief, sub_count))
+            .await;
     }
     // The queries order by name in the database collation and page there (`JpaRealmProvider.java:776`, `:1404`,
     // `:1446`); the name search and the top-level list then sort the page with `GroupModel.COMPARE_BY_NAME`
@@ -1704,7 +1751,7 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
         page
     };
     let selected = if let Some(q) = q {
-        attribute_query(target, &q, filter.as_ref(), skip, take).await
+        crate::stack::boxed(|| attribute_query(target, &q, filter.as_ref(), skip, take)).await
     } else if let Some(s) = search {
         let s = s.trim();
         let m = if exact {
@@ -1712,18 +1759,22 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
         } else {
             NameMatch::containing(s)
         };
-        group_query(target, GroupScope::Realm, &m, filter.as_ref(), skip, take)
-            .await
-            .map(java_sorted)
+        crate::stack::boxed(|| {
+            group_query(target, GroupScope::Realm, &m, filter.as_ref(), skip, take)
+        })
+        .await
+        .map(java_sorted)
     } else {
-        group_query(
-            target,
-            GroupScope::Under(None),
-            &NameMatch::Any,
-            filter.as_ref(),
-            skip,
-            take,
-        )
+        crate::stack::boxed(|| {
+            group_query(
+                target,
+                GroupScope::Under(None),
+                &NameMatch::Any,
+                filter.as_ref(),
+                skip,
+                take,
+            )
+        })
         .await
         .map(java_sorted)
     };
@@ -1738,7 +1789,7 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
             let mut chain = vec![g.clone()];
             let mut next = g.parent.clone();
             while let Some(pid) = next.take() {
-                let parent = match load_realm_group(target, &pid).await {
+                let parent = match crate::stack::boxed(|| load_realm_group(target, &pid)).await {
                     Ok(Some(parent)) => parent,
                     Ok(None) => break,
                     Err(e) => return server_error(&e),
@@ -1766,7 +1817,7 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
         } else {
             ids.extend(selected.iter().map(|g| g.id.clone()));
         }
-        match child_counts(p, target, ids).await {
+        match crate::stack::boxed(|| child_counts(p, target, ids)).await {
             Ok(c) => c,
             Err(e) => return server_error(&e),
         }
@@ -1779,14 +1830,16 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
         // Roots by name.
         roots.sort_by(|a, b| java_cmp(&a.group.name, &b.group.name));
         for n in &roots {
-            match render_node(target, p, n, !brief, &count).await {
+            match crate::stack::boxed(|| render_node(target, p, n, !brief, &count)).await {
                 Ok(j) => items.push(j),
                 Err(e) => return server_error(&e),
             }
         }
     } else {
         for g in &selected {
-            match rep_with(target, Some(p), g, !brief, count(&g.id), &[]).await {
+            match crate::stack::boxed(|| rep_with(target, Some(p), g, !brief, count(&g.id), &[]))
+                .await
+            {
                 Ok(j) => items.push(j),
                 Err(e) => return server_error(&e),
             }
@@ -1807,14 +1860,16 @@ async fn top_level_list(
     sub_count: bool,
 ) -> Response {
     let (skip, take) = page_bounds(first, max);
-    let mut page = match group_query(
-        target,
-        GroupScope::Under(None),
-        &NameMatch::Any,
-        None,
-        skip,
-        take,
-    )
+    let mut page = match crate::stack::boxed(|| {
+        group_query(
+            target,
+            GroupScope::Under(None),
+            &NameMatch::Any,
+            None,
+            skip,
+            take,
+        )
+    })
     .await
     {
         Ok(g) => g,
@@ -1822,7 +1877,11 @@ async fn top_level_list(
     };
     page.sort_by(|a, b| java_cmp(&a.name, &b.name));
     let counts = if sub_count {
-        match child_counts(p, target, page.iter().map(|g| g.id.clone()).collect()).await {
+        match crate::stack::boxed(|| {
+            child_counts(p, target, page.iter().map(|g| g.id.clone()).collect())
+        })
+        .await
+        {
             Ok(c) => Some(c),
             Err(e) => return server_error(&e),
         }
@@ -1832,7 +1891,7 @@ async fn top_level_list(
     let mut items = Vec::with_capacity(page.len());
     for g in &page {
         let n = counts.as_ref().map(|c| c.get(&g.id).copied().unwrap_or(0));
-        match rep_with(target, Some(p), g, !brief, n, &[]).await {
+        match crate::stack::boxed(|| rep_with(target, Some(p), g, !brief, n, &[])).await {
             Ok(j) => items.push(j),
             Err(e) => return server_error(&e),
         }
@@ -1873,9 +1932,10 @@ fn render_node<'a>(
     Box::pin(async move {
         let mut subs = Vec::new();
         for c in &n.children {
-            subs.push(render_node(target, p, c, full, count).await?);
+            subs.push(crate::stack::boxed(|| render_node(target, p, c, full, count)).await?);
         }
-        rep_with(target, Some(p), &n.group, full, count(&n.group.id), &subs).await
+        crate::stack::boxed(|| rep_with(target, Some(p), &n.group, full, count(&n.group.id), &subs))
+            .await
     })
 }
 
@@ -1887,7 +1947,7 @@ async fn count(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respon
     let search = super::realms::query_param(request, "search");
     if search.is_none() && p.id_filter(crate::authz::evaluation::GROUPS).is_none() {
         let top = bool_param(request, "top").unwrap_or(false);
-        return match group_count(target, top).await {
+        return match crate::stack::boxed(|| group_count(target, top)).await {
             Ok(n) => entity(Some(target), format!(r#"{{"count":{n}}}"#)),
             Err(e) => server_error(&e),
         };
@@ -1911,7 +1971,10 @@ async fn count(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respon
             } else {
                 GroupScope::Realm
             };
-            group_query_count(target, scope, &NameMatch::Any, filter.as_ref()).await
+            crate::stack::boxed(|| {
+                group_query_count(target, scope, &NameMatch::Any, filter.as_ref())
+            })
+            .await
         }
     };
     match counted {
@@ -1956,21 +2019,27 @@ async fn children(
     };
     let skip = first.max(0) as usize;
     let take = (max >= 0).then_some(max as usize);
-    let subs = match group_query(
-        target,
-        GroupScope::Under(Some(&group.id)),
-        &m,
-        filter.as_ref(),
-        skip,
-        take,
-    )
+    let subs = match crate::stack::boxed(|| {
+        group_query(
+            target,
+            GroupScope::Under(Some(&group.id)),
+            &m,
+            filter.as_ref(),
+            skip,
+            take,
+        )
+    })
     .await
     {
         Ok(s) => s,
         Err(e) => return server_error(&e),
     };
     let counts = if sub_count {
-        match child_counts(p, target, subs.iter().map(|g| g.id.clone()).collect()).await {
+        match crate::stack::boxed(|| {
+            child_counts(p, target, subs.iter().map(|g| g.id.clone()).collect())
+        })
+        .await
+        {
             Ok(c) => Some(c),
             Err(e) => return server_error(&e),
         }
@@ -1980,7 +2049,7 @@ async fn children(
     let mut items = Vec::new();
     for g in &subs {
         let n = counts.as_ref().map(|c| c.get(&g.id).copied().unwrap_or(0));
-        match rep_with(target, Some(p), g, !brief, n, &[]).await {
+        match crate::stack::boxed(|| rep_with(target, Some(p), g, !brief, n, &[])).await {
             Ok(j) => items.push(j),
             Err(e) => return server_error(&e),
         }
@@ -2012,25 +2081,35 @@ async fn members(
     let mut users = Vec::new();
     for m in rows.iter() {
         // The local storage's members, unvalidated: `importValidation` runs over the page (`members_json`).
-        match crate::users::stored_in(&target.id, m.str("user_id")).await {
+        match crate::stack::boxed(|| crate::users::stored_in(&target.id, m.str("user_id"))).await {
             Ok(Some(u)) => users.push(u),
             Ok(_) => {}
             Err(e) => return server_error(&e),
         }
     }
     // `ORDER BY username` (`JpaUserProvider.java:713`), in the store's collation.
-    if let Err(e) =
-        crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str()).await
+    if let Err(e) = crate::stack::boxed(|| {
+        crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str())
+    })
+    .await
     {
         return server_error(&e);
     }
     // `UserStorageManager.getGroupMembersStream`: the local members, then the `user-password-map-arq` providers'
-    match crate::providers::custom_storage::group_members(&target.id, &group.id).await {
+    match crate::stack::boxed(|| {
+        crate::providers::custom_storage::group_members(&target.id, &group.id)
+    })
+    .await
+    {
         Ok(more) => users.extend(more),
         Err(e) => return server_error(&e),
     }
     // ... and each `ldap` component's group mappers'.
-    match crate::ldap::mapper_members(target, &group.name, Some(&group.id), false).await {
+    match crate::stack::boxed(|| {
+        crate::ldap::mapper_members(target, &group.name, Some(&group.id), false)
+    })
+    .await
+    {
         Ok(more) => users.extend(more),
         Err(e) => return server_error(&e),
     }
@@ -2054,7 +2133,7 @@ async fn members(
         if !id.starts_with("f:") || users.iter().any(|u| u.id == id) {
             continue;
         }
-        match crate::users::by_id(id).await {
+        match crate::stack::boxed(|| crate::users::by_id(id)).await {
             Ok(Some(u)) => users.push(u),
             Ok(None) => {}
             Err(e) => return server_error(&e),
@@ -2072,10 +2151,11 @@ async fn members(
         Some(first.unwrap_or(0)),
         Some(max.unwrap_or(super::roles::DEFAULT_MAX_RESULTS)),
     );
-    let items = match super::users::members_json(target, p, &users, brief).await {
-        Ok(items) => items,
-        Err(e) => return super::users::server_error(&e),
-    };
+    let items =
+        match crate::stack::boxed(|| super::users::members_json(target, p, &users, brief)).await {
+            Ok(items) => items,
+            Err(e) => return super::users::server_error(&e),
+        };
     entity(Some(target), format!("[{}]", items.join(",")))
 }
 
@@ -2148,7 +2228,7 @@ async fn update_writes(
         set.push(("name", json!(n)));
     }
     if let Some(attrs) = string_lists(members, "attributes") {
-        let current = attributes(&group.id).await?;
+        let current = crate::stack::boxed(|| attributes(&group.id)).await?;
         for (k, vs) in &attrs {
             let now: Vec<String> = current
                 .iter()
@@ -2249,12 +2329,13 @@ async fn create(
     let path = relative_path(request, target);
     if let Some(id) = text_of(members, "id") {
         // Move an existing group.
-        let child = match load_realm_group(target, &id).await {
+        let child = match crate::stack::boxed(|| load_realm_group(target, &id)).await {
             Ok(c) => c,
             Err(e) => return server_error(&e),
         };
         let Some(child) = &child else {
-            let org_group = match load_organization_group(target, &id).await {
+            let org_group = match crate::stack::boxed(|| load_organization_group(target, &id)).await
+            {
                 Ok(Some(g)) => g,
                 Ok(None) => return not_found(target, "Could not find child by id"),
                 Err(e) => return server_error(&e),
@@ -2266,17 +2347,20 @@ async fn create(
             if org_group.parent == parent_id {
                 let ev = event(request, auth, target, "GROUP", Operation::Update, &path)
                     .representation(group_event_json(&body, None));
-                if let Err(r) = commit(target, Vec::new(), Some(&ev)).await {
+                if let Err(r) = crate::stack::boxed(|| commit(target, Vec::new(), Some(&ev))).await
+                {
                     return r;
                 }
                 return super::no_content(request, Some(target));
             }
-            match sibling_exists(
-                target,
-                parent_id.as_deref(),
-                &org_group.name,
-                Some(&org_group.id),
-            )
+            match crate::stack::boxed(|| {
+                sibling_exists(
+                    target,
+                    parent_id.as_deref(),
+                    &org_group.name,
+                    Some(&org_group.id),
+                )
+            })
             .await
             {
                 Ok(true) => return duplicate(),
@@ -2288,7 +2372,11 @@ async fn create(
         let mut writes = Vec::new();
         let moves = child.parent != parent_id && parent_id.as_deref() != Some(child.id.as_str());
         if moves {
-            match sibling_exists(target, parent_id.as_deref(), &child.name, Some(&child.id)).await {
+            match crate::stack::boxed(|| {
+                sibling_exists(target, parent_id.as_deref(), &child.name, Some(&child.id))
+            })
+            .await
+            {
                 Ok(true) => return duplicate(),
                 Ok(false) => {}
                 Err(e) => return server_error(&e),
@@ -2306,14 +2394,14 @@ async fn create(
                 parent: parent_id.clone(),
                 ..child.clone()
             };
-            match path_change_writes(target, child, &moved).await {
+            match crate::stack::boxed(|| path_change_writes(target, child, &moved)).await {
                 Ok(w) => writes.extend(w),
                 Err(e) => return server_error(&e),
             }
         }
         let ev = event(request, auth, target, "GROUP", Operation::Update, &path)
             .representation(group_event_json(&body, None));
-        if let Err(r) = commit(target, writes, Some(&ev)).await {
+        if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
             return r;
         }
         return match parent {
@@ -2323,31 +2411,38 @@ async fn create(
                 if moves {
                     moved.parent = parent_id.clone();
                 }
-                match rep_with(target, Some(&p), &moved, true, None, &[]).await {
+                match crate::stack::boxed(|| rep_with(target, Some(&p), &moved, true, None, &[]))
+                    .await
+                {
                     Ok(j) => json_answer(target, 204, j, None),
                     Err(e) => server_error(&e),
                 }
             }
         };
     }
-    let taken = match sibling_exists(target, parent_id.as_deref(), &name, None).await {
-        Ok(t) => t,
-        Err(e) => return server_error(&e),
-    };
+    let taken =
+        match crate::stack::boxed(|| sibling_exists(target, parent_id.as_deref(), &name, None))
+            .await
+        {
+            Ok(t) => t,
+            Err(e) => return server_error(&e),
+        };
     if taken {
         // `SIBLING_NAMES` fails at the flush of the new group's insert.
-        crate::storage::h2::flush_violation(
-            crate::storage::h2::statements::GROUP_INSERT,
-            vec![
-                ("realm_id", json!(target.id)),
-                (
-                    "parent_group",
-                    json!(parent_id.as_deref().unwrap_or(TOP_PARENT)),
-                ),
-                ("name", json!(name)),
-            ],
-            Vec::new(),
-        )
+        crate::stack::boxed(|| {
+            crate::storage::h2::flush_violation(
+                crate::storage::h2::statements::GROUP_INSERT,
+                vec![
+                    ("realm_id", json!(target.id)),
+                    (
+                        "parent_group",
+                        json!(parent_id.as_deref().unwrap_or(TOP_PARENT)),
+                    ),
+                    ("name", json!(name)),
+                ],
+                Vec::new(),
+            )
+        })
         .await;
         return duplicate();
     }
@@ -2383,7 +2478,7 @@ async fn create(
     };
     let ev = event(request, auth, target, "GROUP", Operation::Create, &ev_path)
         .representation(group_event_json(&body, Some(&id)));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     // `GroupsResource.addTopLevelGroup`: `getAbsolutePathBuilder().path(id)`; `GroupResource.addChild`: the target
@@ -2410,7 +2505,9 @@ async fn create(
                 parent: parent_id.clone(),
                 description,
             };
-            match rep_with(target, Some(&p), &created, true, None, &[]).await {
+            match crate::stack::boxed(|| rep_with(target, Some(&p), &created, true, None, &[]))
+                .await
+            {
                 Ok(j) => json_answer(target, 201, j, Some(location)),
                 Err(e) => server_error(&e),
             }
@@ -2463,11 +2560,14 @@ async fn update(
     }
     if name != group.name {
         // The group's namesakes among its siblings, read by key.
-        let taken =
-            match sibling_exists(target, group.parent.as_deref(), &name, Some(&group.id)).await {
-                Ok(t) => t,
-                Err(e) => return server_error(&e),
-            };
+        let taken = match crate::stack::boxed(|| {
+            sibling_exists(target, group.parent.as_deref(), &name, Some(&group.id))
+        })
+        .await
+        {
+            Ok(t) => t,
+            Err(e) => return server_error(&e),
+        };
         if taken {
             return error_message_in(
                 Some(target),
@@ -2476,7 +2576,7 @@ async fn update(
             );
         }
     }
-    let mut writes = match update_writes(group, members).await {
+    let mut writes = match crate::stack::boxed(|| update_writes(group, members)).await {
         Ok(w) => w,
         Err(e) => return server_error(&e),
     };
@@ -2486,7 +2586,7 @@ async fn update(
             name: name.clone(),
             ..group.clone()
         };
-        match path_change_writes(target, group, &renamed).await {
+        match crate::stack::boxed(|| path_change_writes(target, group, &renamed)).await {
             Ok(w) => writes.extend(w),
             Err(e) => return server_error(&e),
         }
@@ -2500,7 +2600,7 @@ async fn update(
         &relative_path(request, target),
     )
     .representation(group_event_json(&body, None));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -2536,7 +2636,7 @@ async fn delete(
         return r;
     }
     // The group and the groups below it, each level read by key.
-    let all = match load_subtree(target, group).await {
+    let all = match crate::stack::boxed(|| load_subtree(target, group)).await {
         Ok(a) => a,
         Err(e) => return server_error(&e),
     };
@@ -2548,7 +2648,9 @@ async fn delete(
         .iter()
         .map(|g| crate::authz::stored::Removed::Group(&g.id))
         .collect();
-    match crate::authz::stored::object_removal_writes(target, &removed).await {
+    match crate::stack::boxed(|| crate::authz::stored::object_removal_writes(target, &removed))
+        .await
+    {
         Ok(w) => writes.extend(w),
         Err(e) => return server_error(&e),
     }
@@ -2567,7 +2669,7 @@ async fn delete(
         &relative_path(request, target),
     )
     .representation(rep);
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))

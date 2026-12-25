@@ -70,7 +70,7 @@ pub(super) async fn find_user(
     }
     // `UserStorageManager.getUserByUsername` on a local miss asks the enabled user storage providers; a Kerberos
     // provider asks the KDC (`isUserAvailable`), and keyclaw answers as Keycloak does without a reachable one.
-    if !crate::admin::components::enabled_kerberos(realm)
+    if !crate::stack::boxed(|| crate::admin::components::enabled_kerberos(realm))
         .await?
         .is_empty()
     {
@@ -89,7 +89,8 @@ pub(super) async fn kerberos_password_check(realm: &Realm, user: &User) -> Resul
     if user.password().is_some() {
         return Ok(());
     }
-    let providers = crate::admin::components::enabled_kerberos(realm).await?;
+    let providers =
+        crate::stack::boxed(|| crate::admin::components::enabled_kerberos(realm)).await?;
     if providers
         .iter()
         .any(|p| p.id == link && p.allow_password_authentication)
@@ -252,11 +253,15 @@ pub(super) async fn validate_password(
     if user.service_account_client_link.is_some() {
         return Ok((false, None));
     }
-    if crate::providers::custom_storage::map_validates(user, password).await? {
+    if crate::stack::boxed(|| crate::providers::custom_storage::map_validates(user, password))
+        .await?
+    {
         return Ok((true, None));
     }
     // An `ldap` component binds as the user's entry (`LDAPStorageProvider.validPassword`).
-    if crate::ldap::valid_password(realm, user, password).await? == Some(true) {
+    if crate::stack::boxed(|| crate::ldap::valid_password(realm, user, password)).await?
+        == Some(true)
+    {
         return Ok((true, None));
     }
     let (valid, rehash) = check_password(realm, user, password);
@@ -320,7 +325,7 @@ async fn direct_grant_flow_for<'r>(
         .is_empty();
     if exists {
         return Ok(std::borrow::Cow::Owned(
-            super::browser::flow_of(flow_id).await?,
+            crate::stack::boxed(|| super::browser::flow_of(flow_id)).await?,
         ));
     }
     crate::logging::log(&crate::logging::Record {
@@ -362,7 +367,7 @@ async fn run_flow(
         tab: Some(page_tab),
         ..Walk::default()
     };
-    let executions = direct_grant_flow_for(realm, client).await?;
+    let executions = crate::stack::boxed(|| direct_grant_flow_for(realm, client)).await?;
     let mut cx = Cx {
         root: &executions,
         request,
@@ -377,7 +382,7 @@ async fn run_flow(
         completed: Vec::new(),
         statuses: HashMap::new(),
     };
-    let level = process_flow(&mut cx, &executions).await?;
+    let level = crate::stack::boxed(|| process_flow(&mut cx, &executions)).await?;
     match level.ran {
         Ran::Response(flow) => return Ok(flow),
         Ran::Thrown(error) => return Err(flow_exception(error)),
@@ -657,18 +662,20 @@ async fn process_single(cx: &mut Cx<'_>, e: &Execution) -> Result<Ran, String> {
         }
         _ => {}
     }
-    let step = authenticate(
-        cx.request,
-        cx.realm,
-        cx.client,
-        e,
-        cx.params,
-        &mut cx.user,
-        cx.writes,
-        cx.event,
-        cx.failed,
-        &mut cx.walk,
-    )
+    let step = crate::stack::boxed(|| {
+        authenticate(
+            cx.request,
+            cx.realm,
+            cx.client,
+            e,
+            cx.params,
+            &mut cx.user,
+            cx.writes,
+            cx.event,
+            cx.failed,
+            &mut cx.walk,
+        )
+    })
     .await?;
     Ok(match step {
         Step::Success => {
@@ -945,7 +952,7 @@ fn conditions_hold(children: &[Execution], user: &User) -> bool {
 /// `UserStorageManager.validateFederatedUser`: a user of a disabled user storage provider is
 /// `ReadOnlyUserModelDelegate(user, false)`, never enabled.
 async fn federated_disabled(realm: &Realm, user: &User) -> Result<bool, String> {
-    crate::admin::users::read_only(realm, user).await
+    crate::stack::boxed(|| crate::admin::users::read_only(realm, user)).await
 }
 
 /// The test providers' static `PassThroughAuthenticator.username`: the process's, shared by every
@@ -1003,7 +1010,7 @@ async fn authenticate(
             walk.attempted_username = Some(username.to_owned());
             // `ValidateUsername`'s `catch (ModelDuplicateException)`: two local users with the email, or an `ldap`
             // import's duplicate (logged as `modelDuplicateException`).
-            let found = match find_user(realm, username).await {
+            let found = match crate::stack::boxed(|| find_user(realm, username)).await {
                 Ok(Ok(u)) => u,
                 Ok(Err(())) => {
                     return Ok(Step::End(challenge(
@@ -1033,7 +1040,7 @@ async fn authenticate(
             };
             // `UserStorageManager.validateFederatedUser`: a user of a disabled user storage provider is
             // `ReadOnlyUserModelDelegate(user, false)`, never enabled.
-            if federated_disabled(realm, &found).await? {
+            if crate::stack::boxed(|| federated_disabled(realm, &found)).await? {
                 found.enabled = false;
             }
             if found.service_account_client_link.is_some() {
@@ -1074,8 +1081,10 @@ async fn authenticate(
             let Some(u) = user.as_ref() else {
                 return Ok(Step::End(Flow::Unsupported));
             };
-            kerberos_password_check(realm, u).await?;
-            let (valid, rehash) = validate_password(realm, u, params.first("password")).await?;
+            crate::stack::boxed(|| kerberos_password_check(realm, u)).await?;
+            let (valid, rehash) =
+                crate::stack::boxed(|| validate_password(realm, u, params.first("password")))
+                    .await?;
             if !valid {
                 *failed = Some(u.id.clone());
                 event.user(Some(&u.id));
@@ -1119,22 +1128,26 @@ async fn authenticate(
             let Some(u) = user.as_ref() else {
                 return Ok(Step::Success);
             };
-            let configs = super::browser::execution_configs(realm).await?;
+            let configs = crate::stack::boxed(|| super::browser::execution_configs(realm)).await?;
             let Some(config) = configs.get(&execution.id).filter(|c| !c.is_empty()) else {
                 return Ok(Step::End(Flow::Unsupported));
             };
             // `authenticateIdentityCookie`: the request's SSO cookie, if it carries one.
             let mut cookies = Cookies::new(request, realm);
-            let sso = super::identity::authenticate(request, realm, &mut cookies).await?;
-            let (outcome, denials) = super::login_actions::session_limits::authenticate_counted(
-                request,
-                realm,
-                &client.id,
-                &u.id,
-                config,
-                sso.as_ref().map(|sso| sso.session.id.as_str()),
-                event,
-            )
+            let sso =
+                crate::stack::boxed(|| super::identity::authenticate(request, realm, &mut cookies))
+                    .await?;
+            let (outcome, denials) = crate::stack::boxed(|| {
+                super::login_actions::session_limits::authenticate_counted(
+                    request,
+                    realm,
+                    &client.id,
+                    &u.id,
+                    config,
+                    sso.as_ref().map(|sso| sso.session.id.as_str()),
+                    event,
+                )
+            })
             .await?;
             match outcome {
                 super::login_actions::session_limits::Outcome::Passed => Ok(Step::Success),
@@ -1146,7 +1159,10 @@ async fn authenticate(
                     }
                     *failed = Some(u.id.clone());
                     Ok(Step::End(Flow::Page(
-                        error_page(request, realm, client, walk, Some(u), 403, &message).await,
+                        crate::stack::boxed(|| {
+                            error_page(request, realm, client, walk, Some(u), 403, &message)
+                        })
+                        .await,
                     )))
                 }
             }
@@ -1161,16 +1177,18 @@ async fn authenticate(
                 _ => super::browser::Form::UsernamePassword,
             };
             Ok(Step::End(Flow::Page(
-                form_challenge(
-                    request,
-                    realm,
-                    client,
-                    execution,
-                    params,
-                    walk,
-                    user.as_ref(),
-                    form,
-                )
+                crate::stack::boxed(|| {
+                    form_challenge(
+                        request,
+                        realm,
+                        client,
+                        execution,
+                        params,
+                        walk,
+                        user.as_ref(),
+                        form,
+                    )
+                })
                 .await,
             )))
         }
@@ -1181,7 +1199,7 @@ async fn authenticate(
             if let Some(u) = user.as_ref() {
                 *failed = Some(u.id.clone());
             }
-            let configs = super::browser::execution_configs(realm).await?;
+            let configs = crate::stack::boxed(|| super::browser::execution_configs(realm)).await?;
             let message = configs
                 .get(&execution.id)
                 .and_then(|c| c.get("denyErrorMessage"))
@@ -1189,7 +1207,10 @@ async fn authenticate(
                 .cloned()
                 .unwrap_or_else(|| "access-denied".to_owned());
             Ok(Step::End(Flow::Page(
-                error_page(request, realm, client, walk, user.as_ref(), 401, &message).await,
+                crate::stack::boxed(|| {
+                    error_page(request, realm, client, walk, user.as_ref(), 401, &message)
+                })
+                .await,
             )))
         }
         // The test providers' `SetClientNoteAuthenticator` (`set-client-note-authenticator`): every `note-<key>` form
@@ -1213,7 +1234,10 @@ async fn authenticate(
             if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) =>
         {
             let found = match params.first("username") {
-                Some(username) => find_user(realm, username).await?.ok().flatten(),
+                Some(username) => crate::stack::boxed(|| find_user(realm, username))
+                    .await?
+                    .ok()
+                    .flatten(),
                 None => None,
             };
             match found {
@@ -1226,7 +1250,10 @@ async fn authenticate(
             }
         }
         Some("direct-grant-auth-x509-username") => {
-            x509::authenticate(realm, execution, user, event, &mut walk.attempted_username).await
+            crate::stack::boxed(|| {
+                x509::authenticate(realm, execution, user, event, &mut walk.attempted_username)
+            })
+            .await
         }
         // The test providers' `PassThroughAuthenticator` (`testsuite-dummy-passthrough`): the user its static
         // `username` names ([`passthrough_username`], `findUserByNameOrEmail`)
@@ -1235,7 +1262,11 @@ async fn authenticate(
             if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) =>
         {
             let username = passthrough_username();
-            match find_user(realm, &username).await?.ok().flatten() {
+            match crate::stack::boxed(|| find_user(realm, &username))
+                .await?
+                .ok()
+                .flatten()
+            {
                 Some(found) => {
                     *user = Some(found);
                     Ok(Step::Success)
@@ -1330,18 +1361,20 @@ async fn error_page(
         // `createErrorPage` with the grant's authentication session: its tab (action `AUTHENTICATE`, empty client data)
         // and the root's session checker.
         if let Some(tab) = &walk.tab {
-            return super::browser::tab_error_page(
-                request,
-                realm,
-                client,
-                &walk.root_id,
-                tab,
-                super::browser::Headers::default(),
-                false,
-                status,
-                message,
-                &[],
-            )
+            return crate::stack::boxed(|| {
+                super::browser::tab_error_page(
+                    request,
+                    realm,
+                    client,
+                    &walk.root_id,
+                    tab,
+                    super::browser::Headers::default(),
+                    false,
+                    status,
+                    message,
+                    &[],
+                )
+            })
             .await;
         }
         return crate::theme::resources::error_page_with(
@@ -1355,7 +1388,9 @@ async fn error_page(
     }
     let mut forms =
         crate::theme::login_forms::LoginForms::new(crate::theme::login_forms::RealmView::of(realm));
-    if let Ok(texts) = crate::email::templates::localization_texts(&realm.id).await {
+    if let Ok(texts) =
+        crate::stack::boxed(|| crate::email::templates::localization_texts(&realm.id)).await
+    {
         forms.realm.localization_texts = texts;
     }
     forms.locale_inputs = crate::theme::messages::locale::LocaleInputs {
@@ -1389,7 +1424,7 @@ async fn evaluate_required_actions(
         state.set_note(required_actions::PASSWORD_VALIDATED, "true");
     }
     let scopes = crate::user_profile::form::requested_scope_names(realm, client, scope);
-    crate::main_plane::boxed(|| {
+    crate::stack::boxed(|| {
         required_actions::evaluate_triggers(realm, user, &mut state, &[], scopes)
     })
     .await?;
@@ -1416,7 +1451,7 @@ pub async fn grant<'a>(
     params: &Params,
     event: &mut EventBuilder,
 ) -> Answer<'a> {
-    match process(request, realm, client, params, event).await {
+    match crate::stack::boxed(|| process(request, realm, client, params, event)).await {
         Ok(answer) => answer,
         Err(e) => {
             crate::logging::log(&crate::logging::Record {
@@ -1476,7 +1511,7 @@ async fn process<'a>(
     if let Some(m) = tokens::scope_regexp_failure(realm, client, scope) {
         return Err(format!("java.util.regex.PatternSyntaxException: {m}"));
     }
-    if !super::organization::is_valid_scope(realm, client, scope).await? {
+    if !crate::stack::boxed(|| super::organization::is_valid_scope(realm, client, scope)).await? {
         let description = format!("Invalid scopes: {}", scope.unwrap_or_default());
         event.detail(details::REASON, Some(&description));
         event.error("invalid_request");
@@ -1490,17 +1525,19 @@ async fn process<'a>(
     let mut root = super::auth_session::create_root(realm);
     let tab = super::auth_session::create_tab(&mut root, &client.id, &client.client_id);
     event.auth_session(&root.id, &tab.tab_id);
-    let answer = authenticate_and_issue(
-        request,
-        realm,
-        client,
-        params,
-        event,
-        lightweight,
-        scope,
-        &root.id,
-        &tab,
-    )
+    let answer = crate::stack::boxed(|| {
+        authenticate_and_issue(
+            request,
+            realm,
+            client,
+            params,
+            event,
+            lightweight,
+            scope,
+            &root.id,
+            &tab,
+        )
+    })
     .await;
     super::auth_session::remove_tab(&root.id, &tab.tab_id);
     answer
@@ -1527,22 +1564,27 @@ async fn authenticate_and_issue<'a>(
         .detail(details::AUTH_METHOD, Some("openid-connect"));
     let mut writes = Vec::new();
     let mut failed = None;
-    let flow = run_flow(
-        request,
-        realm,
-        client,
-        params,
-        &mut writes,
-        event,
-        &mut failed,
-        session_id,
-        tab,
-    )
+    let flow = crate::stack::boxed(|| {
+        run_flow(
+            request,
+            realm,
+            client,
+            params,
+            &mut writes,
+            event,
+            &mut failed,
+            session_id,
+            tab,
+        )
+    })
     .await?;
     if let Some(user_id) = &failed {
         // `AuthenticationProcessor.logFailure`: the executor counts the failure after the request's events are
         // stored, so the grant's `LOGIN_ERROR` precedes the lockout event it causes.
-        attack_detection::failed_login_after(realm, request, user_id, event).await?;
+        crate::stack::boxed(|| {
+            attack_detection::failed_login_after(realm, request, user_id, event)
+        })
+        .await?;
     }
     let (mut user, completed, walk) = match flow {
         Flow::Success {
@@ -1560,18 +1602,20 @@ async fn authenticate_and_issue<'a>(
     let rehash: Vec<Write> = std::mem::take(&mut writes);
 
     let mut cookies = Cookies::new(request, realm);
-    let session_actions = evaluate_required_actions(
-        realm,
-        client,
-        params.first("scope"),
-        walk.password_validated,
-        &mut user,
-        &mut cookies,
-    )
+    let session_actions = crate::stack::boxed(|| {
+        evaluate_required_actions(
+            realm,
+            client,
+            params.first("scope"),
+            walk.password_validated,
+            &mut user,
+            &mut cookies,
+        )
+    })
     .await?;
     if !user.required_actions.is_empty() || session_actions || walk.session_actions {
-        store::backend().execute(&writes).await?;
-        store::backend().execute(&rehash).await?;
+        crate::stack::boxed(|| store::backend().execute(&writes)).await?;
+        crate::stack::boxed(|| store::backend().execute(&rehash)).await?;
         let description = "Account is not fully set up";
         event.detail(details::REASON, Some(description));
         event.error("resolve_required_actions");
@@ -1590,7 +1634,7 @@ async fn authenticate_and_issue<'a>(
 
     let mut role_ids = user.role_ids.clone();
     for g in &user.groups {
-        role_ids.extend(users::group_role_ids_with_parents(g).await?);
+        role_ids.extend(crate::stack::boxed(|| users::group_role_ids_with_parents(g)).await?);
     }
     // `UserSessionManager.createUserSession` attaches the device from the request's `User-Agent`.
     let device = crate::oidc::cookies::device::note(request);
@@ -1633,9 +1677,11 @@ async fn authenticate_and_issue<'a>(
         session_id,
     );
     crate::logging::mdc_request_put("ipAddress", request.remote_host().as_deref());
-    let answer = issue_with(
-        request, realm, client, grant, writes, rehash, event, cookies, session_id,
-    )
+    let answer = crate::stack::boxed(|| {
+        issue_with(
+            request, realm, client, grant, writes, rehash, event, cookies, session_id,
+        )
+    })
     .await?;
     if answer.status == 200 {
         // `AuthenticationManager.logSuccess`.
@@ -1716,17 +1762,19 @@ pub(super) async fn issue<'a>(
     session_id: &str,
 ) -> Result<Answer<'a>, String> {
     let cookies = Cookies::new(request, realm);
-    issue_with(
-        request,
-        realm,
-        client,
-        grant,
-        Vec::new(),
-        Vec::new(),
-        event,
-        cookies,
-        session_id,
-    )
+    crate::stack::boxed(|| {
+        issue_with(
+            request,
+            realm,
+            client,
+            grant,
+            Vec::new(),
+            Vec::new(),
+            event,
+            cookies,
+            session_id,
+        )
+    })
     .await
 }
 
@@ -1746,9 +1794,11 @@ async fn issue_with<'a>(
     session_id: &str,
 ) -> Result<Answer<'a>, String> {
     cookies.expire(cookies::AUTH_RESTART);
-    let mut answer = issue_tokens(
-        request, realm, client, grant, writes, after, event, session_id,
-    )
+    let mut answer = crate::stack::boxed(|| {
+        issue_tokens(
+            request, realm, client, grant, writes, after, event, session_id,
+        )
+    })
     .await?;
     answer.cookies = cookies.into_headers();
     Ok(answer)
@@ -1793,7 +1843,7 @@ pub(super) async fn issue_tokens<'a>(
             _ => None,
         })
         .collect();
-    super::tokens::load_mapper_inputs(&mut ctx).await?;
+    crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline = ctx.offline_requested();
     let use_refresh = grant.use_refresh;
     let session_type = if grant.transient {
@@ -1972,8 +2022,8 @@ pub(super) async fn issue_tokens<'a>(
         };
         writes.extend(new_session.writes(if offline { "1" } else { "0" }));
     }
-    store::backend().execute(&writes).await?;
-    store::backend().execute(&after).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
+    crate::stack::boxed(|| store::backend().execute(&after)).await?;
 
     // The user session (none for a transient one), then `AccessTokenResponseBuilder.build` and `success()`.
     event.session(
@@ -2702,16 +2752,18 @@ async fn form_challenge(
             .entry(name.clone())
             .or_insert_with(|| value.clone());
     }
-    let page = super::browser::form_page(
-        request,
-        realm,
-        client,
-        &walk.root_id,
-        &mut tab,
-        form,
-        form_state,
-        super::browser::Headers::default(),
-    )
+    let page = crate::stack::boxed(|| {
+        super::browser::form_page(
+            request,
+            realm,
+            client,
+            &walk.root_id,
+            &mut tab,
+            form,
+            form_state,
+            super::browser::Headers::default(),
+        )
+    })
     .await;
     // The grant removes its authentication session after the challenge.
     required_actions::remove_state(&walk.root_id, &tab.tab_id);

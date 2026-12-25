@@ -60,7 +60,7 @@ const PREFLIGHT_METHODS: &str = "HEAD, DELETE, POST, GET, OPTIONS, PUT";
 
 /// The answer for a path under `/realms/{realm}/account`, or `None` when keyclaw does not serve it here.
 pub async fn handle(request: &Request) -> Option<Response> {
-    let response = handle_json_or_page(request).await?;
+    let response = crate::stack::boxed(|| handle_json_or_page(request)).await?;
     Some(html_error(request, response))
 }
 
@@ -133,12 +133,12 @@ async fn handle_json_or_page(request: &Request) -> Option<Response> {
         if let Some(r) = console::named_resource_provider(request, realm, path) {
             return Some(r);
         }
-        return Some(console::page(request, realm, path).await);
+        return Some(crate::stack::boxed(|| console::page(request, realm, path)).await);
     }
     // The unversioned service builds the theme's `AccountResourceProvider` before it chooses: the default
     // `AccountConsole`'s `init` authenticates the identity cookie, for the preflight and the REST API too.
     let console_cookies = if version.is_none() {
-        match console_init(request, realm).await {
+        match crate::stack::boxed(|| console_init(request, realm)).await {
             Ok(c) => c,
             Err(e) => {
                 crate::oidc::log_uncaught(&e);
@@ -151,7 +151,7 @@ async fn handle_json_or_page(request: &Request) -> Option<Response> {
     let mut response = if request.method == "OPTIONS" {
         crate::oidc::reply::preflight(request, Some(realm), PREFLIGHT_METHODS)
     } else {
-        match serve(request, realm, account, version, path).await {
+        match crate::stack::boxed(|| serve(request, realm, account, version, path)).await {
             Ok(r) => r,
             Err(e) => {
                 crate::oidc::log_uncaught(&e);
@@ -188,7 +188,10 @@ async fn console_init(request: &Request, realm: &Realm) -> Result<Vec<String>, S
         return Ok(Vec::new());
     }
     let mut cookies = crate::oidc::cookies::Cookies::new(request, realm);
-    if let Some(auth) = crate::oidc::identity::authenticate(request, realm, &mut cookies).await? {
+    if let Some(auth) =
+        crate::stack::boxed(|| crate::oidc::identity::authenticate(request, realm, &mut cookies))
+            .await?
+    {
         console::refresh_cookies(request, realm, &mut cookies, &auth)?;
     }
     Ok(cookies.into_headers())
@@ -296,7 +299,7 @@ async fn serve(
     version: Option<&str>,
     path: &str,
 ) -> Result<Response, String> {
-    let auth = match authenticate(request, realm, account).await? {
+    let auth = match crate::stack::boxed(|| authenticate(request, realm, account)).await? {
         Ok(auth) => auth,
         Err(r) => return Ok(r),
     };
@@ -312,8 +315,10 @@ async fn serve(
         return Ok(auth.error(404, NOT_FOUND));
     }
     match path {
-        "" if get => profile::get(request, &auth).await,
-        "" if request.method == "POST" => profile::update(request, &auth).await,
+        "" if get => crate::stack::boxed(|| profile::get(request, &auth)).await,
+        "" if request.method == "POST" => {
+            crate::stack::boxed(|| profile::update(request, &auth)).await
+        }
         "supportedLocales" if get => {
             let locales: Vec<Value> = realm
                 .supported_locales()
@@ -326,7 +331,7 @@ async fn serve(
             if !auth.roles.contains(VIEW_GROUPS) {
                 return Ok(auth.error(403, FORBIDDEN));
             }
-            groups(request, &auth).await
+            crate::stack::boxed(|| groups(request, &auth)).await
         }
         "linked-accounts" => {
             // `@QueryParam` conversions come before the method: `Boolean.valueOf`, and an `Integer` that does not
@@ -345,9 +350,12 @@ async fn serve(
                 return Ok(auth.error(405, METHOD_NOT_ALLOWED));
             }
             match crate::admin::realms::query_param(request, "linked").filter(|v| !v.is_empty()) {
-                None => linked_accounts(request, &auth).await,
+                None => crate::stack::boxed(|| linked_accounts(request, &auth)).await,
                 Some(v) => {
-                    linked::list(request, &auth, v.eq_ignore_ascii_case("true"), first, max).await
+                    crate::stack::boxed(|| {
+                        linked::list(request, &auth, v.eq_ignore_ascii_case("true"), first, max)
+                    })
+                    .await
                 }
             }
         }
@@ -358,27 +366,42 @@ async fn serve(
             if alias.contains('/') {
                 return Ok(auth.error(404, NOT_FOUND));
             }
-            linked::alias(request, &auth, alias).await
+            crate::stack::boxed(|| linked::alias(request, &auth, alias)).await
         }
-        "credentials" => credentials::handle(request, &auth, "").await,
+        "credentials" => crate::stack::boxed(|| credentials::handle(request, &auth, "")).await,
         _ if path.starts_with("credentials/") => {
-            credentials::handle(request, &auth, &path["credentials/".len()..]).await
+            crate::stack::boxed(|| {
+                credentials::handle(request, &auth, &path["credentials/".len()..])
+            })
+            .await
         }
-        "applications" => applications::handle(request, &auth, "").await,
+        "applications" => crate::stack::boxed(|| applications::handle(request, &auth, "")).await,
         _ if path.starts_with("applications/") => {
-            applications::handle(request, &auth, &path["applications/".len()..]).await
+            crate::stack::boxed(|| {
+                applications::handle(request, &auth, &path["applications/".len()..])
+            })
+            .await
         }
-        "organizations" => organizations::organizations(request, &auth, "").await,
+        "organizations" => {
+            crate::stack::boxed(|| organizations::organizations(request, &auth, "")).await
+        }
         _ if path.starts_with("organizations/") => {
-            organizations::organizations(request, &auth, &path["organizations/".len()..]).await
+            crate::stack::boxed(|| {
+                organizations::organizations(request, &auth, &path["organizations/".len()..])
+            })
+            .await
         }
-        "resources" => organizations::resources(request, &auth, "").await,
+        "resources" => crate::stack::boxed(|| organizations::resources(request, &auth, "")).await,
         _ if path.starts_with("resources/") => {
-            organizations::resources(request, &auth, &path["resources/".len()..]).await
+            crate::stack::boxed(|| {
+                organizations::resources(request, &auth, &path["resources/".len()..])
+            })
+            .await
         }
-        "sessions" => sessions::handle(request, &auth, "").await,
+        "sessions" => crate::stack::boxed(|| sessions::handle(request, &auth, "")).await,
         _ if path.starts_with("sessions/") => {
-            sessions::handle(request, &auth, &path["sessions/".len()..]).await
+            crate::stack::boxed(|| sessions::handle(request, &auth, &path["sessions/".len()..]))
+                .await
         }
         _ => Ok(auth.error(404, NOT_FOUND)),
     }
@@ -459,13 +482,15 @@ async fn authenticate<'a>(
     else {
         return Ok(Err(unauthorized()));
     };
-    let stored = match verify::find_valid_session_or_invalid(
-        realm,
-        &token,
-        client,
-        verify::access_lookup(&token),
-        now_ms,
-    )
+    let stored = match crate::stack::boxed(|| {
+        verify::find_valid_session_or_invalid(
+            realm,
+            &token,
+            client,
+            verify::access_lookup(&token),
+            now_ms,
+        )
+    })
     .await?
     {
         Ok(s) => s,
@@ -481,8 +506,10 @@ async fn authenticate<'a>(
                     nested.expire(crate::oidc::identity::SESSION);
                     prepend_cookies(&mut response, nested.into_headers());
                 }
-                crate::oidc::identity::invalid_user_session_callback(request, realm, s, now)
-                    .await?;
+                crate::stack::boxed(|| {
+                    crate::oidc::identity::invalid_user_session_callback(request, realm, s, now)
+                })
+                .await?;
             }
             return Ok(Err(response));
         }
@@ -491,10 +518,12 @@ async fn authenticate<'a>(
     if !client.enabled || token.iat() < verify::client_not_before(realm, client) {
         return Ok(Err(unauthorized()));
     }
-    let Some(user) = users::by_id(&stored.user_id).await? else {
+    let Some(user) = crate::stack::boxed(|| users::by_id(&stored.user_id)).await? else {
         return Ok(Err(unauthorized()));
     };
-    if !verify::user_enabled(realm, &user).await? || token.iat() < user.not_before {
+    if !crate::stack::boxed(|| verify::user_enabled(realm, &user)).await?
+        || token.iat() < user.not_before
+    {
         return Ok(Err(unauthorized()));
     }
     // `verifyIdentityToken` set the context's user session and client: `DefaultKeycloakContext.trace` on
@@ -535,7 +564,7 @@ async fn authenticate<'a>(
         // `AccessTokenIntrospectionProvider.transformAccessToken`: the basic claims, then the introspection mappers
         // of the token's client session (the token unchanged without one).
         if stored.client.is_some() {
-            let role_ids = verify::user_role_ids(&user).await?;
+            let role_ids = crate::stack::boxed(|| verify::user_role_ids(&user)).await?;
             let mut ctx = Context::new(realm, client, &user, &role_ids, token.text("scope"), "rt");
             ctx.user_session_notes = stored.note_strings();
             if let Some(c) = &stored.client {
@@ -588,10 +617,15 @@ async fn groups(request: &Request, auth: &Auth<'_>) -> Result<Response, String> 
         .is_none_or(|v| v.eq_ignore_ascii_case("true"));
     let mut items = Vec::new();
     for g in &auth.user.groups {
-        let Some(data) = crate::admin::groups::load_group(auth.realm, &g.id).await? else {
+        let Some(data) =
+            crate::stack::boxed(|| crate::admin::groups::load_group(auth.realm, &g.id)).await?
+        else {
             continue;
         };
-        items.push(crate::admin::groups::representation(auth.realm, &data, !brief).await?);
+        items.push(
+            crate::stack::boxed(|| crate::admin::groups::representation(auth.realm, &data, !brief))
+                .await?,
+        );
     }
     Ok(auth.entity(request, format!("[{}]", items.join(",")), true))
 }

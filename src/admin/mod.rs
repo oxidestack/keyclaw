@@ -457,11 +457,11 @@ pub fn cors(
 pub async fn handle(request: &Request) -> Option<Response> {
     let path = request.path();
     if path == "/admin/serverinfo" || path.starts_with("/admin/serverinfo/") {
-        return Some(crate::main_plane::boxed(|| serverinfo::handle(request)).await);
+        return Some(crate::stack::boxed(|| serverinfo::handle(request)).await);
     }
     // Each future below is awaited through `boxed`: inline, a debug build gives every one its own slot in this poll
     // frame (67 KB before), under every admin request.
-    if let Some(response) = crate::main_plane::boxed(|| console::handle(request)).await {
+    if let Some(response) = crate::stack::boxed(|| console::handle(request)).await {
         return Some(response);
     }
     let rest = if path == "/admin/realms" {
@@ -472,16 +472,14 @@ pub async fn handle(request: &Request) -> Option<Response> {
     if request.method == "OPTIONS" {
         return Some(preflight(request));
     }
-    let auth = match crate::main_plane::boxed(|| auth::authenticate(request)).await {
+    let auth = match crate::stack::boxed(|| auth::authenticate(request)).await {
         Ok(auth) => auth,
         Err(Failure::Unauthorized(cookies)) => return Some(unauthorized(None, cookies)),
         Err(Failure::ServerError) => return Some(error(None, 500, SERVER_ERROR)),
     };
     // The admin event lines wait for the request's commit (`EventListenerTransaction`).
-    let response = crate::main_plane::boxed(|| {
-        events::within_request(crate::main_plane::boxed(|| {
-            realms_admin(request, &auth, rest)
-        }))
+    let response = crate::stack::boxed(|| {
+        events::within_request(crate::stack::boxed(|| realms_admin(request, &auth, rest)))
     })
     .await;
     Some(cors(response, request, &auth, true))
@@ -496,7 +494,7 @@ async fn realms_admin(request: &Request, auth: &auth::AdminAuth, rest: &str) -> 
             "GET" | "HEAD" => realms::list(request, auth),
             "POST" => match consumes::refused(request, None, consumes::Scope::Realms, &[]) {
                 Some(r) => r,
-                None => crate::main_plane::boxed(|| realms::create(request, auth)).await,
+                None => crate::stack::boxed(|| realms::create(request, auth)).await,
             },
             _ => error(None, 405, METHOD_NOT_ALLOWED),
         };
@@ -518,12 +516,12 @@ async fn realms_admin(request: &Request, auth: &auth::AdminAuth, rest: &str) -> 
         return r;
     }
     if !tail.is_empty() {
-        return crate::main_plane::boxed(|| sub_resource(request, auth, &target, tail)).await;
+        return crate::stack::boxed(|| sub_resource(request, auth, &target, tail)).await;
     }
     match request.method.as_str() {
         "GET" | "HEAD" => realms::get(auth, &target),
-        "PUT" => crate::main_plane::boxed(|| realm_update::update(request, auth, &target)).await,
-        "DELETE" => crate::main_plane::boxed(|| realms::delete(request, auth, &target)).await,
+        "PUT" => crate::stack::boxed(|| realm_update::update(request, auth, &target)).await,
+        "DELETE" => crate::stack::boxed(|| realms::delete(request, auth, &target)).await,
         _ => error(Some(&target), 404, NOT_FOUND),
     }
 }
@@ -552,27 +550,22 @@ async fn sub_resource(
                     cache_residency::user_loaded(&id);
                 }
             }
-            crate::main_plane::boxed(|| users::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| users::handle(request, auth, target, rest)).await
         }
         resource if clear_caches::RESOURCES.contains(&resource) => {
-            crate::main_plane::boxed(|| clear_caches::handle(request, auth, target, resource, rest))
+            crate::stack::boxed(|| clear_caches::handle(request, auth, target, resource, rest))
                 .await
         }
-        "clients" => {
-            crate::main_plane::boxed(|| clients::handle(request, auth, target, rest)).await
-        }
+        "clients" => crate::stack::boxed(|| clients::handle(request, auth, target, rest)).await,
         "clients-initial-access" => {
-            crate::main_plane::boxed(|| client_initial_access::handle(request, auth, target, rest))
-                .await
+            crate::stack::boxed(|| client_initial_access::handle(request, auth, target, rest)).await
         }
         "client-scopes" => {
-            crate::main_plane::boxed(|| client_scopes::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| client_scopes::handle(request, auth, target, rest)).await
         }
         "client-registration-policy" => {
-            crate::main_plane::boxed(|| {
-                client_registration_policy::handle(request, auth, target, rest)
-            })
-            .await
+            crate::stack::boxed(|| client_registration_policy::handle(request, auth, target, rest))
+                .await
         }
         // `getClientPoliciesResource` / `getClientProfilesResource`: `ProfileHelper.requireFeature(CLIENT_POLICIES)`.
         "client-policies"
@@ -588,7 +581,7 @@ async fn sub_resource(
             .reason("Not Implemented")
         }
         "client-policies" => {
-            crate::main_plane::boxed(|| client_policies::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| client_policies::handle(request, auth, target, rest)).await
         }
         // `getClientTypesResource`: `ProfileHelper.requireFeature(CLIENT_TYPES)`.
         "client-types" if !client_types::enabled() => {
@@ -601,34 +594,33 @@ async fn sub_resource(
             .reason("Not Implemented")
         }
         "client-types" => {
-            crate::main_plane::boxed(|| client_types::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| client_types::handle(request, auth, target, rest)).await
         }
         "components" => {
-            crate::main_plane::boxed(|| components::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| components::handle(request, auth, target, rest)).await
         }
         "user-storage" => {
-            crate::main_plane::boxed(|| user_storage::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| user_storage::handle(request, auth, target, rest)).await
         }
         "keys" => keys::handle(request, auth, target, rest),
         "identity-provider" => {
-            crate::main_plane::boxed(|| identity_providers::handle(request, auth, target, rest))
-                .await
+            crate::stack::boxed(|| identity_providers::handle(request, auth, target, rest)).await
         }
         "authentication" => {
-            crate::main_plane::boxed(|| authentication::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| authentication::handle(request, auth, target, rest)).await
         }
         "attack-detection" => {
-            crate::main_plane::boxed(|| attack_detection::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| attack_detection::handle(request, auth, target, rest)).await
         }
-        "groups" => crate::main_plane::boxed(|| groups::handle(request, auth, target, rest)).await,
+        "groups" => crate::stack::boxed(|| groups::handle(request, auth, target, rest)).await,
         "group-by-path" => {
-            crate::main_plane::boxed(|| groups::by_path(request, auth, target, rest)).await
+            crate::stack::boxed(|| groups::by_path(request, auth, target, rest)).await
         }
         "default-groups" => {
-            crate::main_plane::boxed(|| groups::default_groups(request, auth, target, rest)).await
+            crate::stack::boxed(|| groups::default_groups(request, auth, target, rest)).await
         }
         "organizations" => {
-            crate::main_plane::boxed(|| organizations::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| organizations::handle(request, auth, target, rest)).await
         }
         "roles" => {
             let segments: Vec<String> = if rest.is_empty() {
@@ -642,7 +634,7 @@ async fn sub_resource(
             } else {
                 request.method.as_str()
             };
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 roles::container(
                     request,
                     auth,
@@ -655,61 +647,52 @@ async fn sub_resource(
             .await
         }
         "roles-by-id" => {
-            crate::main_plane::boxed(|| roles::by_id_resource(request, auth, target, rest)).await
+            crate::stack::boxed(|| roles::by_id_resource(request, auth, target, rest)).await
         }
         "localization" => {
-            crate::main_plane::boxed(|| realm_localization::handle(request, auth, target, rest))
-                .await
+            crate::stack::boxed(|| realm_localization::handle(request, auth, target, rest)).await
         }
         "partialImport" => {
-            crate::main_plane::boxed(|| partial_import::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| partial_import::handle(request, auth, target, rest)).await
         }
         "partial-export" => {
-            crate::main_plane::boxed(|| partial_export::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| partial_export::handle(request, auth, target, rest)).await
         }
         "client-description-converter" => {
-            crate::main_plane::boxed(|| client_description::handle(request, auth, target, rest))
-                .await
+            crate::stack::boxed(|| client_description::handle(request, auth, target, rest)).await
         }
         "workflows" => {
-            crate::main_plane::boxed(|| {
-                crate::workflows::admin::handle(request, auth, target, rest)
-            })
-            .await
+            crate::stack::boxed(|| crate::workflows::admin::handle(request, auth, target, rest))
+                .await
         }
-        "ui-ext" => crate::main_plane::boxed(|| ui_ext::handle(request, auth, target, rest)).await,
+        "ui-ext" => crate::stack::boxed(|| ui_ext::handle(request, auth, target, rest)).await,
         "testSMTPConnection" => {
-            crate::main_plane::boxed(|| smtp_test::handle(request, auth, target, rest)).await
+            crate::stack::boxed(|| smtp_test::handle(request, auth, target, rest)).await
         }
         // `TestLdapConnectionRealmAdminProvider` (the `ldap` federation module).
         "testLDAPConnection" => {
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 crate::ldap::test_connection::handle(request, auth, target, rest)
             })
             .await
         }
         // `LdapServerCapabilitiesRealmAdminProvider`.
         "ldap-server-capabilities" => {
-            crate::main_plane::boxed(|| ldap_capabilities::handle(request, auth, target, rest))
-                .await
+            crate::stack::boxed(|| ldap_capabilities::handle(request, auth, target, rest)).await
         }
         "users-management-permissions" => {
-            crate::main_plane::boxed(|| {
-                roles::users_management_permissions(request, auth, target, rest)
-            })
-            .await
+            crate::stack::boxed(|| roles::users_management_permissions(request, auth, target, rest))
+                .await
         }
         "push-revocation" if rest.is_empty() && request.method == "POST" => {
-            crate::main_plane::boxed(|| clients::push_realm_revocation(request, auth, target)).await
+            crate::stack::boxed(|| clients::push_realm_revocation(request, auth, target)).await
         }
         "logout-all" | "client-session-stats" | "sessions" => {
-            crate::main_plane::boxed(|| {
-                realm_sessions::handle(request, auth, target, resource, rest)
-            })
-            .await
+            crate::stack::boxed(|| realm_sessions::handle(request, auth, target, resource, rest))
+                .await
         }
         "default-default-client-scopes" | "default-optional-client-scopes" => {
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 client_scopes::realm_defaults(
                     request,
                     auth,
@@ -723,8 +706,7 @@ async fn sub_resource(
         "events" if rest == "config" => match request.method.as_str() {
             "GET" => event_store::config(auth, target),
             "PUT" => {
-                crate::main_plane::boxed(|| realm_update::events_config(request, auth, target))
-                    .await
+                crate::stack::boxed(|| realm_update::events_config(request, auth, target)).await
             }
             _ => error(Some(target), 404, NOT_FOUND),
         },
@@ -732,12 +714,10 @@ async fn sub_resource(
             let admin = resource == "admin-events";
             match request.method.as_str() {
                 "GET" | "HEAD" => {
-                    crate::main_plane::boxed(|| event_store::list(request, auth, target, admin))
-                        .await
+                    crate::stack::boxed(|| event_store::list(request, auth, target, admin)).await
                 }
                 "DELETE" => {
-                    crate::main_plane::boxed(|| event_store::clear(request, auth, target, admin))
-                        .await
+                    crate::stack::boxed(|| event_store::clear(request, auth, target, admin)).await
                 }
                 _ => error(Some(target), 405, METHOD_NOT_ALLOWED),
             }

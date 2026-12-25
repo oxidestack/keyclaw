@@ -84,7 +84,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             crate::theme::resources::server_error(&realm, "unknown_error")
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -172,11 +172,13 @@ pub async fn restart_flow_with_message(
     };
     if path == reset_credentials::PATH {
         // `processResetCredentials(false, null, authSession, errorMessage)`.
-        return reset_credentials::restart(&restarted, realm, event)
+        return crate::stack::boxed(|| reset_credentials::restart(&restarted, realm, event))
             .await
             .map(Some);
     }
-    process(&restarted, realm, event).await.map(Some)
+    crate::stack::boxed(|| process(&restarted, realm, event))
+        .await
+        .map(Some)
 }
 
 /// The JAX-RS answer for a `/realms/{realm}/login-actions/...` request no resource method of `LoginActionsService`
@@ -319,10 +321,14 @@ async fn process(
                             // `authenticate()` with the user set (the OTP form after the password): `processFlow`
                             // over the flow's statuses, which picks the first alternative left.
                             Some(user_id) => {
-                                if let Some(user) =
-                                    crate::users::by_id_in(&realm.id, user_id).await?
+                                if let Some(user) = crate::stack::boxed(|| {
+                                    crate::users::by_id_in(&realm.id, user_id)
+                                })
+                                .await?
                                 {
-                                    let configs = browser::execution_configs(realm).await?;
+                                    let configs =
+                                        crate::stack::boxed(|| browser::execution_configs(realm))
+                                            .await?;
                                     let facts = browser::UserFacts::of(realm, &user, &["password"]);
                                     let ctx = browser::Ctx {
                                         completed: &done,
@@ -946,7 +952,10 @@ async fn process(
                 };
                 if let Some(user) = &typed {
                     // `processor.logFailure` against the user the typed username set.
-                    attack_detection::failed_login_after(realm, request, &user.id, event).await?;
+                    crate::stack::boxed(|| {
+                        attack_detection::failed_login_after(realm, request, &user.id, event)
+                    })
+                    .await?;
                 }
                 // The oracle answers the conflict of two users, and any failure of a typed user that holds no
                 // passkey, with a bare 500 (its error response is built on a user the conditional UI cannot fill
@@ -1017,7 +1026,7 @@ async fn process(
         })
         .await?
     };
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     match outcome {
         Outcome::Thrown(exception) => {
             headers.cookies(cookies);
@@ -1102,58 +1111,66 @@ async fn continue_flow(
     // `UserSessionLimitsAuthenticator` of the flow: in the flow's order, so here only
     // when no challenge of the user precedes it, else after that challenge's answer.
     if !browser::limits_after_challenge(&flow, &facts) {
-        if let Some((status, message)) = session_limits_gate(
-            request,
-            realm,
-            client,
-            &flow,
-            &configs,
-            &user,
-            &mut cookies,
-            event,
-        )
+        if let Some((status, message)) = crate::stack::boxed(|| {
+            session_limits_gate(
+                request,
+                realm,
+                client,
+                &flow,
+                &configs,
+                &user,
+                &mut cookies,
+                event,
+            )
+        })
         .await?
         {
             headers.cookies(cookies);
-            let response = limits_page(
-                request, realm, client, &mut root, tab, headers, status, &message,
-            )
+            let response = crate::stack::boxed(|| {
+                limits_page(
+                    request, realm, client, &mut root, tab, headers, status, &message,
+                )
+            })
             .await;
             return Ok(response);
         }
     }
     // Deployed script authenticators after the form: `authenticate` in the flow's order, up
     // to the next challenge of the user (an OTP form), which the walk below shows.
-    let gated = script_authenticator::gate(
-        flow,
-        request,
-        realm,
-        client,
-        &tab,
-        Some(&user),
-        posted,
-        &executions,
-        Some(&root.id),
-    )
-    .await;
-    executions.extend(gated.done);
-    if let Some(stop) = gated.stop {
-        return Ok(script_authenticator::stop_page(
+    let gated = crate::stack::boxed(|| {
+        script_authenticator::gate(
+            flow,
             request,
             realm,
             client,
-            flow,
-            root,
-            tab,
-            headers,
-            cookies,
-            event,
+            &tab,
             Some(&user),
+            posted,
             &executions,
-            stop,
-            false,
-            false,
+            Some(&root.id),
         )
+    })
+    .await;
+    executions.extend(gated.done);
+    if let Some(stop) = gated.stop {
+        return Ok(crate::stack::boxed(|| {
+            script_authenticator::stop_page(
+                request,
+                realm,
+                client,
+                flow,
+                root,
+                tab,
+                headers,
+                cookies,
+                event,
+                Some(&user),
+                &executions,
+                stop,
+                false,
+                false,
+            )
+        })
         .await);
     }
     // The test providers' pass-through after this form: decided ahead of the walk for the flow's user.
@@ -1177,9 +1194,11 @@ async fn continue_flow(
         .as_ref()
         .is_some_and(browser::PassThroughUser::reached)
     {
-        return Ok(thrown_response(
-            request, realm, client, root, tab, cookies, headers, event, &pass,
-        )
+        return Ok(crate::stack::boxed(|| {
+            thrown_response(
+                request, realm, client, root, tab, cookies, headers, event, &pass,
+            )
+        })
         .await);
     }
     if let Err(details) = &top {
@@ -1198,7 +1217,8 @@ async fn continue_flow(
             _ => None,
         };
         let reached = browser::set_attribute_executions(&flow, &ctx, stop);
-        identity_first::set_attributes(realm, &user, &reached, &configs).await?;
+        crate::stack::boxed(|| identity_first::set_attributes(realm, &user, &reached, &configs))
+            .await?;
     }
     match walked {
         Some(Walked::Challenge(
@@ -1371,7 +1391,7 @@ pub(crate) async fn pass_through_login(
     headers: Headers,
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
-    let configs = browser::execution_configs(realm).await?;
+    let configs = crate::stack::boxed(|| browser::execution_configs(realm)).await?;
     let facts = browser::UserFacts::of(realm, &user, &[]);
     let ctx = browser::Ctx {
         completed: &[],
@@ -1426,9 +1446,10 @@ async fn pass_through_failed(
     // A thrown `AuthenticationFlowException`: the page's history URL names no execution.
     tab.execution = None;
     headers.cookies(cookies);
-    let response =
+    let response = crate::stack::boxed(|| {
         browser::unknown_user_page(request, realm, client, &root.id, &tab, headers, true, event)
-            .await;
+    })
+    .await;
     save(&mut root, tab);
     Ok(response)
 }
@@ -1461,7 +1482,7 @@ async fn disabled_user_page<'r>(
     let Some(id) = state.user_id.as_deref() else {
         return Ok(None);
     };
-    let Some(user) = crate::users::by_id_in(&realm.id, id).await? else {
+    let Some(user) = crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await? else {
         return Ok(None);
     };
     if user.enabled {
@@ -1474,18 +1495,20 @@ async fn disabled_user_page<'r>(
     let mut h = std::mem::take(headers);
     h.cookies(std::mem::replace(cookies, Cookies::new(request, realm)));
     Ok(Some(
-        browser::tab_error_page(
-            request,
-            realm,
-            client,
-            root_id,
-            tab,
-            h,
-            replace_history,
-            400,
-            "accountDisabledMessage",
-            &[],
-        )
+        crate::stack::boxed(|| {
+            browser::tab_error_page(
+                request,
+                realm,
+                client,
+                root_id,
+                tab,
+                h,
+                replace_history,
+                400,
+                "accountDisabledMessage",
+                &[],
+            )
+        })
         .await,
     ))
 }
@@ -1505,12 +1528,18 @@ async fn log_failure(
     }
     let state = required_actions::state(root_id, &tab.tab_id);
     let user = match (state.user_id.as_deref(), tab.attempted_username.as_deref()) {
-        (Some(id), _) => crate::users::by_id_in(&realm.id, id).await?,
-        (None, Some(name)) => password::find_user(realm, name).await?.ok().flatten(),
+        (Some(id), _) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
+        (None, Some(name)) => crate::stack::boxed(|| password::find_user(realm, name))
+            .await?
+            .ok()
+            .flatten(),
         (None, None) => None,
     };
     if let Some(user) = user {
-        attack_detection::failed_login_after(realm, request, &user.id, event).await?;
+        crate::stack::boxed(|| {
+            attack_detection::failed_login_after(realm, request, &user.id, event)
+        })
+        .await?;
     }
     Ok(())
 }
@@ -1538,16 +1567,19 @@ async fn session_limits_gate(
         event.error("invalid_user_credentials");
         return Ok(Some((400, "invalidUserMessage".to_owned())));
     };
-    let sso = super::identity::authenticate(request, realm, cookies).await?;
-    let outcome = session_limits::authenticate_counted(
-        request,
-        realm,
-        &client.id,
-        &user.id,
-        config,
-        sso.as_ref().map(|sso| sso.session.id.as_str()),
-        event,
-    )
+    let sso =
+        crate::stack::boxed(|| super::identity::authenticate(request, realm, cookies)).await?;
+    let outcome = crate::stack::boxed(|| {
+        session_limits::authenticate_counted(
+            request,
+            realm,
+            &client.id,
+            &user.id,
+            config,
+            sso.as_ref().map(|sso| sso.session.id.as_str()),
+            event,
+        )
+    })
     .await;
     match outcome {
         Ok((session_limits::Outcome::Passed, _)) => Ok(None),
@@ -1589,18 +1621,20 @@ async fn limits_page(
     if status == 400 {
         shown.execution = None;
     }
-    let response = browser::tab_error_page(
-        request,
-        realm,
-        client,
-        &root.id,
-        &shown,
-        headers,
-        true,
-        status,
-        message,
-        &[],
-    )
+    let response = crate::stack::boxed(|| {
+        browser::tab_error_page(
+            request,
+            realm,
+            client,
+            &root.id,
+            &shown,
+            headers,
+            true,
+            status,
+            message,
+            &[],
+        )
+    })
     .await;
     save(root, tab);
     response
@@ -1665,18 +1699,20 @@ async fn acr_not_fulfilled(
     event.detail("authentication_error_detail", Some(details));
     event.error("generic_authentication_error");
     headers.cookies(cookies);
-    let response = browser::tab_error_page(
-        request,
-        realm,
-        client,
-        &root.id,
-        &tab,
-        headers,
-        true,
-        400,
-        message,
-        &[],
-    )
+    let response = crate::stack::boxed(|| {
+        browser::tab_error_page(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab,
+            headers,
+            true,
+            400,
+            message,
+            &[],
+        )
+    })
     .await;
     save(&mut root, tab);
     Ok(response)
@@ -1764,7 +1800,7 @@ async fn second_factor(
 ) -> Result<Response, String> {
     let state = required_actions::state(&root.id, &tab.tab_id);
     let user = match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     let Some(mut user) = user else {
@@ -1773,9 +1809,11 @@ async fn second_factor(
     // The form again: the field and message of its error, the selected OTP credential.
     let retry: Option<(&str, Option<String>, Option<String>)> = if form == Form::RecoveryCodes {
         let mut state = state;
-        let answer = reset_credentials::recovery_codes_action(
-            realm, request, &mut state, &mut user, posted, event,
-        )
+        let answer = crate::stack::boxed(|| {
+            reset_credentials::recovery_codes_action(
+                realm, request, &mut state, &mut user, posted, event,
+            )
+        })
         .await?;
         required_actions::put_state(&root.id, &tab.tab_id, state);
         answer.map(|messages| {
@@ -1787,7 +1825,11 @@ async fn second_factor(
             (field, first.map(|m| m.message), None)
         })
     } else {
-        match otp_form::action(request, realm, &root.id, &tab.tab_id, &user, posted, event).await? {
+        match crate::stack::boxed(|| {
+            otp_form::action(request, realm, &root.id, &tab.tab_id, &user, posted, event)
+        })
+        .await?
+        {
             otp_form::Outcome::Challenge { message, selected } => {
                 Some(("totp", message.map(str::to_owned), Some(selected)))
             }
@@ -1801,9 +1843,11 @@ async fn second_factor(
         headers.cookies(cookies);
         let error = message.as_deref().map(|m| (field, m));
         let state = second_factor_state(form, &tab, &user, selected.as_deref(), error, true);
-        let response = browser::form_page(
-            request, realm, client, &root.id, &mut tab, form, state, headers,
-        )
+        let response = crate::stack::boxed(|| {
+            browser::form_page(
+                request, realm, client, &root.id, &mut tab, form, state, headers,
+            )
+        })
         .await;
         save(&mut root, tab);
         return Ok(response);
@@ -1814,39 +1858,43 @@ async fn second_factor(
             let mut executions = completed_executions(&root.id, &tab.tab_id);
             executions.extend(tab.execution.iter().cloned());
             // Deployed script authenticators after this challenge in the flow's order.
-            let gated = script_authenticator::gate(
-                flow,
-                request,
-                realm,
-                client,
-                &tab,
-                Some(&user),
-                posted,
-                &executions,
-                Some(&root.id),
-            )
-            .await;
-            executions.extend(gated.done);
-            if let Some(stop) = gated.stop {
-                return Ok(script_authenticator::stop_page(
+            let gated = crate::stack::boxed(|| {
+                script_authenticator::gate(
+                    flow,
                     request,
                     realm,
                     client,
-                    flow,
-                    root,
-                    tab,
-                    headers,
-                    cookies,
-                    event,
+                    &tab,
                     Some(&user),
+                    posted,
                     &executions,
-                    stop,
-                    false,
-                    false,
+                    Some(&root.id),
                 )
+            })
+            .await;
+            executions.extend(gated.done);
+            if let Some(stop) = gated.stop {
+                return Ok(crate::stack::boxed(|| {
+                    script_authenticator::stop_page(
+                        request,
+                        realm,
+                        client,
+                        flow,
+                        root,
+                        tab,
+                        headers,
+                        cookies,
+                        event,
+                        Some(&user),
+                        &executions,
+                        stop,
+                        false,
+                        false,
+                    )
+                })
                 .await);
             }
-            let configs = browser::execution_configs(realm).await?;
+            let configs = crate::stack::boxed(|| browser::execution_configs(realm)).await?;
             let used = if form == Form::RecoveryCodes {
                 "recovery-authn-codes"
             } else {
@@ -1866,9 +1914,11 @@ async fn second_factor(
             };
             let (walked, top) = walk_with_loa(&root.id, &tab, flow, &ctx, &user);
             if let Err(details) = &top {
-                return acr_not_fulfilled(
-                    request, realm, client, root, tab, cookies, headers, event, details,
-                )
+                return crate::stack::boxed(|| {
+                    acr_not_fulfilled(
+                        request, realm, client, root, tab, cookies, headers, event, details,
+                    )
+                })
                 .await;
             }
             let setup = browser::setup_required(flow, &ctx);
@@ -1877,30 +1927,37 @@ async fn second_factor(
                     set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
                     // `user-session-limits` after this challenge in the flow's order.
                     if browser::limits_after_challenge(flow, &facts) {
-                        if let Some((status, message)) = session_limits_gate(
-                            request,
-                            realm,
-                            client,
-                            flow,
-                            &configs,
-                            &user,
-                            &mut cookies,
-                            event,
-                        )
+                        if let Some((status, message)) = crate::stack::boxed(|| {
+                            session_limits_gate(
+                                request,
+                                realm,
+                                client,
+                                flow,
+                                &configs,
+                                &user,
+                                &mut cookies,
+                                event,
+                            )
+                        })
                         .await?
                         {
                             headers.cookies(cookies);
-                            return Ok(limits_page(
-                                request, realm, client, &mut root, tab, headers, status, &message,
-                            )
+                            return Ok(crate::stack::boxed(|| {
+                                limits_page(
+                                    request, realm, client, &mut root, tab, headers, status,
+                                    &message,
+                                )
+                            })
                             .await);
                         }
                     }
                     let _ = &mut cookies;
-                    authenticated(
-                        request, realm, client, root, tab, user, executions, cookies, headers,
-                        event,
-                    )
+                    crate::stack::boxed(|| {
+                        authenticated(
+                            request, realm, client, root, tab, user, executions, cookies, headers,
+                            event,
+                        )
+                    })
                     .await
                 }
                 // The next challenge after the second factor (the LoA flow's level 3 push button).
@@ -1924,9 +1981,11 @@ async fn second_factor(
                             ..FormState::default()
                         },
                     };
-                    let response = browser::form_page(
-                        request, realm, client, &root.id, &mut tab, next, state, headers,
-                    )
+                    let response = crate::stack::boxed(|| {
+                        browser::form_page(
+                            request, realm, client, &root.id, &mut tab, next, state, headers,
+                        )
+                    })
                     .await;
                     save(&mut root, tab);
                     Ok(response)
@@ -1987,20 +2046,32 @@ async fn webauthn(
     let passwordless = form == Form::WebAuthnPasswordless;
     let tab_state = required_actions::state(&root.id, &tab.tab_id);
     let tab_user = match tab_state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     if passwordless && posted.first("cancel").is_some() {
         return Ok(cancel_login(request, realm, &mut root, &tab, event));
     }
     let action = if passwordless {
-        passkeys::passwordless_action(request, realm, &tab_state, posted, event, tab_user.clone())
-            .await?
+        crate::stack::boxed(|| {
+            passkeys::passwordless_action(
+                request,
+                realm,
+                &tab_state,
+                posted,
+                event,
+                tab_user.clone(),
+            )
+        })
+        .await?
     } else {
         let Some(user) = tab_user.clone() else {
             return Err("the webauthn form's tab has no authenticated user".into());
         };
-        passkeys::second_factor_action(request, realm, &tab_state, posted, event, user).await?
+        crate::stack::boxed(|| {
+            passkeys::second_factor_action(request, realm, &tab_state, posted, event, user)
+        })
+        .await?
     };
     let used = passkeys::credential_type(passwordless);
     let (user, mut executions) = match action {
@@ -2011,7 +2082,10 @@ async fn webauthn(
             };
             if let passkeys::Action::FailedUser(_, user) = failed {
                 // `processor.logFailure` against the context's user.
-                attack_detection::failed_login_after(realm, request, &user.id, event).await?;
+                crate::stack::boxed(|| {
+                    attack_detection::failed_login_after(realm, request, &user.id, event)
+                })
+                .await?;
                 // `validateUser` set the context's user (and the attempted username) before the assertion failed.
                 let mut state = required_actions::state(&root.id, &tab.tab_id);
                 state.user_id = Some(user.id.clone());
@@ -2030,9 +2104,11 @@ async fn webauthn(
                 replace_history: true,
                 ..FormState::default()
             };
-            let response = browser::form_page(
-                request, realm, client, &root.id, &mut tab, form, state, headers,
-            )
+            let response = crate::stack::boxed(|| {
+                browser::form_page(
+                    request, realm, client, &root.id, &mut tab, form, state, headers,
+                )
+            })
             .await;
             save(&mut root, tab);
             return Ok(response);
@@ -2046,7 +2122,7 @@ async fn webauthn(
                 tab.execution.clone().unwrap_or_default()
             ));
             let done: Vec<&str> = done.iter().map(String::as_str).collect();
-            let configs = browser::execution_configs(realm).await?;
+            let configs = crate::stack::boxed(|| browser::execution_configs(realm)).await?;
             let facts = tab_user
                 .as_ref()
                 .map(|u| browser::UserFacts::of(realm, u, &["password"]));
@@ -2069,16 +2145,20 @@ async fn webauthn(
                         replace_history: true,
                         ..FormState::default()
                     };
-                    browser::form_page(
-                        request, realm, client, &root.id, &mut tab, next, state, headers,
-                    )
+                    crate::stack::boxed(|| {
+                        browser::form_page(
+                            request, realm, client, &root.id, &mut tab, next, state, headers,
+                        )
+                    })
                     .await
                 }
                 Some(_) if tab_user.is_none() => {
                     tab.execution = None;
-                    browser::unknown_user_page(
-                        request, realm, client, &root.id, &tab, headers, true, event,
-                    )
+                    crate::stack::boxed(|| {
+                        browser::unknown_user_page(
+                            request, realm, client, &root.id, &tab, headers, true, event,
+                        )
+                    })
                     .await
                 }
                 _ => {
@@ -2098,36 +2178,40 @@ async fn webauthn(
     };
     unmark_challenged(&root.id, &tab);
     // Deployed script authenticators after this challenge in the flow's order.
-    let gated = script_authenticator::gate(
-        flow,
-        request,
-        realm,
-        client,
-        &tab,
-        Some(&user),
-        posted,
-        &executions,
-        Some(&root.id),
-    )
-    .await;
-    executions.extend(gated.done);
-    if let Some(stop) = gated.stop {
-        return Ok(script_authenticator::stop_page(
+    let gated = crate::stack::boxed(|| {
+        script_authenticator::gate(
+            flow,
             request,
             realm,
             client,
-            flow,
-            root,
-            tab,
-            headers,
-            cookies,
-            event,
+            &tab,
             Some(&user),
+            posted,
             &executions,
-            stop,
-            false,
-            false,
+            Some(&root.id),
         )
+    })
+    .await;
+    executions.extend(gated.done);
+    if let Some(stop) = gated.stop {
+        return Ok(crate::stack::boxed(|| {
+            script_authenticator::stop_page(
+                request,
+                realm,
+                client,
+                flow,
+                root,
+                tab,
+                headers,
+                cookies,
+                event,
+                Some(&user),
+                &executions,
+                stop,
+                false,
+                false,
+            )
+        })
         .await);
     }
     let credentials: Vec<&str> = if passwordless && tab_user.is_none() {
@@ -2135,7 +2219,7 @@ async fn webauthn(
     } else {
         vec!["password", used]
     };
-    let configs = browser::execution_configs(realm).await?;
+    let configs = crate::stack::boxed(|| browser::execution_configs(realm)).await?;
     let facts = browser::UserFacts::of(realm, &user, &credentials);
     let done: Vec<&str> = executions.iter().map(String::as_str).collect();
     let ctx = browser::Ctx {
@@ -2150,9 +2234,11 @@ async fn webauthn(
     };
     let (walked, top) = walk_with_loa(&root.id, &tab, flow, &ctx, &user);
     if let Err(details) = &top {
-        return acr_not_fulfilled(
-            request, realm, client, root, tab, cookies, headers, event, details,
-        )
+        return crate::stack::boxed(|| {
+            acr_not_fulfilled(
+                request, realm, client, root, tab, cookies, headers, event, details,
+            )
+        })
         .await;
     }
     let setup = browser::setup_required(flow, &ctx);
@@ -2161,30 +2247,36 @@ async fn webauthn(
             set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
             // `user-session-limits` after this challenge in the flow's order.
             if browser::limits_after_challenge(flow, &facts) {
-                if let Some((status, message)) = session_limits_gate(
-                    request,
-                    realm,
-                    client,
-                    flow,
-                    &configs,
-                    &user,
-                    &mut cookies,
-                    event,
-                )
+                if let Some((status, message)) = crate::stack::boxed(|| {
+                    session_limits_gate(
+                        request,
+                        realm,
+                        client,
+                        flow,
+                        &configs,
+                        &user,
+                        &mut cookies,
+                        event,
+                    )
+                })
                 .await?
                 {
                     headers.cookies(cookies);
-                    return Ok(limits_page(
-                        request, realm, client, &mut root, tab, headers, status, &message,
-                    )
+                    return Ok(crate::stack::boxed(|| {
+                        limits_page(
+                            request, realm, client, &mut root, tab, headers, status, &message,
+                        )
+                    })
                     .await);
                 }
             }
             let _ = &mut cookies;
             executions.dedup();
-            authenticated(
-                request, realm, client, root, tab, user, executions, cookies, headers, event,
-            )
+            crate::stack::boxed(|| {
+                authenticated(
+                    request, realm, client, root, tab, user, executions, cookies, headers, event,
+                )
+            })
             .await
         }
         _ => Err("the browser flow after the WebAuthn form is not supported".into()),
@@ -2342,19 +2434,21 @@ pub(crate) async fn authenticated(
     headers: Headers,
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
-    authenticated_with(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        user,
-        executions,
-        cookies,
-        headers,
-        event,
-        Ending::LOGIN_ACTIONS,
-    )
+    crate::stack::boxed(|| {
+        authenticated_with(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            user,
+            executions,
+            cookies,
+            headers,
+            event,
+            Ending::LOGIN_ACTIONS,
+        )
+    })
     .await
 }
 
@@ -2407,9 +2501,15 @@ pub(crate) async fn authenticated_with(
     // actions go to the tab's state.
     let mut state = required_actions::state(&root.id, &tab.tab_id);
     let scopes = crate::user_profile::form::requested_scope_names(realm, client, tab.note("scope"));
-    required_actions::evaluate_triggers(realm, &mut user, &mut state, &[], scopes).await?;
+    crate::stack::boxed(|| {
+        required_actions::evaluate_triggers(realm, &mut user, &mut state, &[], scopes)
+    })
+    .await?;
     required_actions::put_state(&root.id, &tab.tab_id, state.clone());
-    browser::update_user_locale(request, realm, client, &tab, &mut user, &mut cookies).await?;
+    crate::stack::boxed(|| {
+        browser::update_user_locale(request, realm, client, &tab, &mut user, &mut cookies)
+    })
+    .await?;
     let mut tab = tab;
     let kc_action = tab.note(required_actions::KC_ACTION).is_some()
         && required_actions::next_with_kc_action(realm, &user, &state, &mut tab).is_some();
@@ -2417,23 +2517,25 @@ pub(crate) async fn authenticated_with(
         // `authenticationComplete`: the required actions come first (`nextRequiredAction`).
         // A broker login's redirect is `IdentityBrokerService`'s own: the generic security headers, not the login
         // forms' `Content-Security-Policy` / `X-Frame-Options`.
-        return required_actions::after_authentication_in(
-            request,
-            realm,
-            client,
-            root,
-            tab,
-            user,
-            executions,
-            cookies,
-            headers,
-            event,
-            !ending.generic_headers,
-        )
+        return crate::stack::boxed(|| {
+            required_actions::after_authentication_in(
+                request,
+                realm,
+                client,
+                root,
+                tab,
+                user,
+                executions,
+                cookies,
+                headers,
+                event,
+                !ending.generic_headers,
+            )
+        })
         .await;
     }
     // `nextRequiredAction`: the consent screen (the session code is used up).
-    if consent::required(realm, client, &tab, &user, event).await? {
+    if crate::stack::boxed(|| consent::required(realm, client, &tab, &user, event)).await? {
         headers.cookies(cookies);
         event.rollback();
         return Ok(consent::redirect(
@@ -2456,19 +2558,21 @@ pub(crate) async fn authenticated_with(
         cookies.expire(cookies::AUTH_RESTART);
     }
     let authenticated = Authenticated::Form { user, executions };
-    browser::finish_with(
-        request,
-        realm,
-        client,
-        &root.id,
-        &tab,
-        authenticated,
-        cookies,
-        headers,
-        event,
-        !ending.generic_headers,
-        !ending.broker_event,
-    )
+    crate::stack::boxed(|| {
+        browser::finish_with(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab,
+            authenticated,
+            cookies,
+            headers,
+            event,
+            !ending.generic_headers,
+            !ending.broker_event,
+        )
+    })
     .await
 }
 
@@ -2482,7 +2586,11 @@ async fn render(
     state: FormState,
     headers: Headers,
 ) -> Response {
-    let form = match browser::browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await {
+    let form = match crate::stack::boxed(|| {
+        browser::browser_flow_for_tab(realm, client, root_id, &tab.tab_id)
+    })
+    .await
+    {
         Ok(flow) => tab
             .execution
             .as_deref()
@@ -2498,7 +2606,7 @@ async fn render(
         && let Some(id) = browser::user_set_before_password_form(root_id, &tab.tab_id)
     {
         // `UsernamePasswordForm.authenticate` with the user set: the password only.
-        match crate::users::by_id(&id).await {
+        match crate::stack::boxed(|| crate::users::by_id(&id)).await {
             Ok(Some(user)) => {
                 state.username_hidden = true;
                 state.show_username = true;
@@ -2518,7 +2626,7 @@ async fn render(
             .user_id
             .as_deref()
         {
-            Some(id) => crate::users::by_id(id).await,
+            Some(id) => crate::stack::boxed(|| crate::users::by_id(id)).await,
             None => Ok(None),
         };
         match user {
@@ -2541,7 +2649,10 @@ async fn render(
             }
         }
     }
-    browser::form_page(request, realm, client, root_id, tab, form, state, headers).await
+    crate::stack::boxed(|| {
+        browser::form_page(request, realm, client, root_id, tab, form, state, headers)
+    })
+    .await
 }
 
 /// `context.success(CLIENT_CERT)` of an authenticator whose configuration skips the confirmation page: what the
@@ -2616,15 +2727,19 @@ async fn x509_confirmation(
                     replace_history: true,
                     ..FormState::default()
                 };
-                browser::form_page(
-                    request, realm, client, &root.id, &mut tab, form, state, headers,
-                )
+                crate::stack::boxed(|| {
+                    browser::form_page(
+                        request, realm, client, &root.id, &mut tab, form, state, headers,
+                    )
+                })
                 .await
             }
             _ => {
-                browser::unknown_user_page(
-                    request, realm, client, &root.id, &tab, headers, true, event,
-                )
+                crate::stack::boxed(|| {
+                    browser::unknown_user_page(
+                        request, realm, client, &root.id, &tab, headers, true, event,
+                    )
+                })
                 .await
             }
         };
@@ -2679,16 +2794,18 @@ async fn click_through(
     };
     if form == Form::ClickThrough && crate::providers::click_through::cancelled(posted) {
         headers.cookies(cookies);
-        let response = browser::form_page(
-            request,
-            realm,
-            client,
-            &root.id,
-            &mut tab,
-            Form::ClickThrough,
-            replace,
-            headers,
-        )
+        let response = crate::stack::boxed(|| {
+            browser::form_page(
+                request,
+                realm,
+                client,
+                &root.id,
+                &mut tab,
+                Form::ClickThrough,
+                replace,
+                headers,
+            )
+        })
         .await;
         save(&mut root, tab);
         event.rollback();
@@ -2698,13 +2815,15 @@ async fn click_through(
     // A tab with a user set (the click-through after the password): `processFlow` goes on with the user.
     let state = required_actions::state(&root.id, &tab.tab_id);
     let form_user = match state.user_id.as_deref() {
-        Some(user_id) => crate::users::by_id_in(&realm.id, user_id).await?,
+        Some(user_id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, user_id)).await?,
         None => None,
     };
     // The test providers' pass-through after this challenge, decided ahead of the walk: without a user
     // set before, the flow goes on with the one it sets when it ends successful.
-    let pass =
-        browser::pass_through(realm, flow, form_user.as_ref().map(|u| u.id.as_str())).await?;
+    let pass = crate::stack::boxed(|| {
+        browser::pass_through(realm, flow, form_user.as_ref().map(|u| u.id.as_str()))
+    })
+    .await?;
     // A duplicate the pass-through's lookup throws ends the flow once the walk reaches it ([`browser::thrown_probe`]).
     let probe = browser::thrown_probe(&pass);
     let mut ended = script_authenticator::scripts_done(&root.id, &tab.tab_id);
@@ -2720,9 +2839,11 @@ async fn click_through(
         let done: Vec<&str> = ended.iter().map(String::as_str).collect();
         browser::first_walk(flow, &done, Some(probe));
         if probe.reached() {
-            return Ok(thrown_response(
-                request, realm, client, root, tab, cookies, headers, event, &pass,
-            )
+            return Ok(crate::stack::boxed(|| {
+                thrown_response(
+                    request, realm, client, root, tab, cookies, headers, event, &pass,
+                )
+            })
             .await);
         }
     }
@@ -2745,39 +2866,43 @@ async fn click_through(
         let mut executions = completed_executions(&root.id, &tab.tab_id);
         executions.extend(tab.execution.iter().cloned());
         // Deployed script authenticators after this challenge in the flow's order.
-        let gated = script_authenticator::gate(
-            flow,
-            request,
-            realm,
-            client,
-            &tab,
-            Some(&user),
-            posted,
-            &executions,
-            Some(&root.id),
-        )
-        .await;
-        executions.extend(gated.done);
-        if let Some(stop) = gated.stop {
-            return Ok(script_authenticator::stop_page(
+        let gated = crate::stack::boxed(|| {
+            script_authenticator::gate(
+                flow,
                 request,
                 realm,
                 client,
-                flow,
-                root,
-                tab,
-                headers,
-                cookies,
-                event,
+                &tab,
                 Some(&user),
+                posted,
                 &executions,
-                stop,
-                false,
-                false,
+                Some(&root.id),
             )
+        })
+        .await;
+        executions.extend(gated.done);
+        if let Some(stop) = gated.stop {
+            return Ok(crate::stack::boxed(|| {
+                script_authenticator::stop_page(
+                    request,
+                    realm,
+                    client,
+                    flow,
+                    root,
+                    tab,
+                    headers,
+                    cookies,
+                    event,
+                    Some(&user),
+                    &executions,
+                    stop,
+                    false,
+                    false,
+                )
+            })
             .await);
         }
-        let configs = browser::execution_configs(realm).await?;
+        let configs = crate::stack::boxed(|| browser::execution_configs(realm)).await?;
         let facts = browser::UserFacts::of(realm, &user, credentials);
         let mut done: Vec<&str> = executions.iter().map(String::as_str).collect();
         done.extend(pass.attempted.iter().map(String::as_str));
@@ -2796,15 +2921,19 @@ async fn click_through(
             .as_ref()
             .is_some_and(browser::PassThroughUser::reached)
         {
-            return Ok(thrown_response(
-                request, realm, client, root, tab, cookies, headers, event, &pass,
-            )
+            return Ok(crate::stack::boxed(|| {
+                thrown_response(
+                    request, realm, client, root, tab, cookies, headers, event, &pass,
+                )
+            })
             .await);
         }
         if let Err(details) = &top {
-            return acr_not_fulfilled(
-                request, realm, client, root, tab, cookies, headers, event, details,
-            )
+            return crate::stack::boxed(|| {
+                acr_not_fulfilled(
+                    request, realm, client, root, tab, cookies, headers, event, details,
+                )
+            })
             .await;
         }
         let setup = browser::setup_required(flow, &ctx);
@@ -2829,9 +2958,11 @@ async fn click_through(
                     }
                     _ => replace,
                 };
-                let response = browser::form_page(
-                    request, realm, client, &root.id, &mut tab, form, state, headers,
-                )
+                let response = crate::stack::boxed(|| {
+                    browser::form_page(
+                        request, realm, client, &root.id, &mut tab, form, state, headers,
+                    )
+                })
                 .await;
                 save(&mut root, tab);
                 Ok(response)
@@ -2840,35 +2971,43 @@ async fn click_through(
                 set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
                 // `user-session-limits` after this challenge in the flow's order.
                 if browser::limits_after_challenge(flow, &facts) {
-                    if let Some((status, message)) = session_limits_gate(
-                        request,
-                        realm,
-                        client,
-                        flow,
-                        &configs,
-                        &user,
-                        &mut cookies,
-                        event,
-                    )
+                    if let Some((status, message)) = crate::stack::boxed(|| {
+                        session_limits_gate(
+                            request,
+                            realm,
+                            client,
+                            flow,
+                            &configs,
+                            &user,
+                            &mut cookies,
+                            event,
+                        )
+                    })
                     .await?
                     {
                         headers.cookies(cookies);
-                        return Ok(limits_page(
-                            request, realm, client, &mut root, tab, headers, status, &message,
-                        )
+                        return Ok(crate::stack::boxed(|| {
+                            limits_page(
+                                request, realm, client, &mut root, tab, headers, status, &message,
+                            )
+                        })
                         .await);
                     }
                 }
                 let _ = &mut cookies;
-                authenticated_with(
-                    request, realm, client, root, tab, user, executions, cookies, headers, event,
-                    ending,
-                )
+                crate::stack::boxed(|| {
+                    authenticated_with(
+                        request, realm, client, root, tab, user, executions, cookies, headers,
+                        event, ending,
+                    )
+                })
                 .await
             }
             Some(Walked::NotSuccessful) if !pass.attempted.is_empty() => {
-                pass_through_failed(request, realm, client, root, tab, cookies, headers, event)
-                    .await
+                crate::stack::boxed(|| {
+                    pass_through_failed(request, realm, client, root, tab, cookies, headers, event)
+                })
+                .await
             }
             _ => Err("the browser flow after the click-through is not supported".into()),
         };
@@ -2883,15 +3022,21 @@ async fn click_through(
         Some(browser::Step::Challenge(e, form)) => {
             tab.execution = Some(e.id.clone());
             event.rollback();
-            browser::form_page(
-                request, realm, client, &root.id, &mut tab, form, replace, headers,
-            )
+            crate::stack::boxed(|| {
+                browser::form_page(
+                    request, realm, client, &root.id, &mut tab, form, replace, headers,
+                )
+            })
             .await
         }
         Some(browser::Step::NoUser) => {
             tab.execution = None;
-            browser::unknown_user_page(request, realm, client, &root.id, &tab, headers, true, event)
-                .await
+            crate::stack::boxed(|| {
+                browser::unknown_user_page(
+                    request, realm, client, &root.id, &tab, headers, true, event,
+                )
+            })
+            .await
         }
         None => return Err("the browser flow after the click-through is not supported".into()),
     };
@@ -2929,15 +3074,21 @@ async fn negotiate_action(
         Some(browser::Step::Challenge(e, form)) => {
             tab.execution = Some(e.id.clone());
             event.rollback();
-            browser::form_page(
-                request, realm, client, &root.id, &mut tab, form, replace, headers,
-            )
+            crate::stack::boxed(|| {
+                browser::form_page(
+                    request, realm, client, &root.id, &mut tab, form, replace, headers,
+                )
+            })
             .await
         }
         Some(browser::Step::NoUser) => {
             tab.execution = None;
-            browser::unknown_user_page(request, realm, client, &root.id, &tab, headers, true, event)
-                .await
+            crate::stack::boxed(|| {
+                browser::unknown_user_page(
+                    request, realm, client, &root.id, &tab, headers, true, event,
+                )
+            })
+            .await
         }
         None => {
             return Err("the browser flow after the Kerberos challenge is not supported".into());
@@ -3015,15 +3166,17 @@ async fn select_authenticator(
         required_actions::put_state(&root.id, &tab.tab_id, state);
     } else {
         let chosen = posted.first("authenticationExecution").unwrap_or_default();
-        let (options, _, _) = browser::flow_selections(
-            request,
-            realm,
-            client,
-            &root.id,
-            &tab.tab_id,
-            &current,
-            &state,
-        )
+        let (options, _, _) = crate::stack::boxed(|| {
+            browser::flow_selections(
+                request,
+                realm,
+                client,
+                &root.id,
+                &tab.tab_id,
+                &current,
+                &state,
+            )
+        })
         .await?;
         let offered = options.iter().find(|e| e.id == chosen);
         let known = browser::form_of(flow, chosen);
@@ -3034,9 +3187,11 @@ async fn select_authenticator(
                 );
             }
             headers.cookies(cookies);
-            let response = browser::unknown_user_page(
-                request, realm, client, &root.id, &tab, headers, true, event,
-            )
+            let response = crate::stack::boxed(|| {
+                browser::unknown_user_page(
+                    request, realm, client, &root.id, &tab, headers, true, event,
+                )
+            })
             .await;
             save(&mut root, tab);
             return Ok(response);
@@ -3048,7 +3203,10 @@ async fn select_authenticator(
     }
     event.rollback();
     headers.cookies(cookies);
-    let response = render(request, realm, client, &root.id, &mut tab, replace, headers).await;
+    let response = crate::stack::boxed(|| {
+        render(request, realm, client, &root.id, &mut tab, replace, headers)
+    })
+    .await;
     save(&mut root, tab);
     Ok(response)
 }
@@ -3069,17 +3227,19 @@ async fn thrown_response(
     headers.cookies(cookies);
     // A thrown exception: the page's history URL names no execution.
     tab.execution = None;
-    let response = browser::thrown_page(
-        request,
-        realm,
-        client,
-        &root.id,
-        &tab,
-        headers,
-        true,
-        event,
-        pass.thrown.as_deref().unwrap_or_default(),
-    )
+    let response = crate::stack::boxed(|| {
+        browser::thrown_page(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab,
+            headers,
+            true,
+            event,
+            pass.thrown.as_deref().unwrap_or_default(),
+        )
+    })
     .await;
     save(&mut root, tab);
     response
@@ -3115,7 +3275,8 @@ async fn validate(
     // `getUser`: a user set before this form (a re-authentication) is the one; `getDefaultChallengeMessage` then
     // speaks of the password.
     if let Some(id) = browser::user_set_before_password_form(root_id, &tab.tab_id) {
-        let Some(user) = crate::users::by_id_in(&realm.id, &id).await? else {
+        let Some(user) = crate::stack::boxed(|| crate::users::by_id_in(&realm.id, &id)).await?
+        else {
             // `testInvalidUser`.
             password::dummy_hash(realm);
             event.error("user_not_found");
@@ -3124,24 +3285,26 @@ async fn validate(
                 message: INVALID_USER,
             });
         };
-        return validate_user_password(
-            request,
-            realm,
-            root_id,
-            posted,
-            tab,
-            event,
-            writes,
-            user,
-            "invalidPasswordMessage",
-        )
+        return crate::stack::boxed(|| {
+            validate_user_password(
+                request,
+                realm,
+                root_id,
+                posted,
+                tab,
+                event,
+                writes,
+                user,
+                "invalidPasswordMessage",
+            )
+        })
         .await;
     }
     let username = posted.first("username").unwrap_or_default();
     if username.is_empty() {
         event.error("user_not_found");
         // `failureChallenge`: `logFailure` counts it against the username of an earlier attempt.
-        log_failure(request, realm, root_id, tab, event).await?;
+        crate::stack::boxed(|| log_failure(request, realm, root_id, tab, event)).await?;
         return Ok(Outcome::Challenge {
             field: Some("username"),
             message: INVALID_USER,
@@ -3152,7 +3315,7 @@ async fn validate(
     tab.attempted_username = Some(username.to_owned());
     // `findUserByNameOrEmail`'s `ModelDuplicateException`, from the local store (`Err(())`, two users with the email)
     // or from an `ldap` component's import (`UserError::Duplicate`): `setDuplicateUserChallenge`.
-    let found = match password::find_user(realm, username).await {
+    let found = match crate::stack::boxed(|| password::find_user(realm, username)).await {
         // `JpaUserProvider.ensureEmailConstraint` throws a `ModelDuplicateException` without a field name, so the
         // challenge is the username one.
         Ok(found) => found.map_err(|()| crate::ldap::Duplicate::Username),
@@ -3177,7 +3340,8 @@ async fn validate(
             event.error("username_in_use");
             // `failureChallenge`: `logFailure` looks the attempted username up again.
             return Ok(
-                match log_failure(request, realm, root_id, tab, event).await {
+                match crate::stack::boxed(|| log_failure(request, realm, root_id, tab, event)).await
+                {
                     Err(crate::users::UserError::Duplicate(d)) => Outcome::Thrown(d.to_string()),
                     Err(crate::users::UserError::Failed(e)) => return Err(e),
                     Ok(()) => Outcome::Challenge {
@@ -3198,17 +3362,19 @@ async fn validate(
             });
         }
     };
-    validate_user_password(
-        request,
-        realm,
-        root_id,
-        posted,
-        tab,
-        event,
-        writes,
-        user,
-        INVALID_USER,
-    )
+    crate::stack::boxed(|| {
+        validate_user_password(
+            request,
+            realm,
+            root_id,
+            posted,
+            tab,
+            event,
+            writes,
+            user,
+            INVALID_USER,
+        )
+    })
     .await
 }
 
@@ -3227,7 +3393,7 @@ async fn validate_user_password(
 ) -> Result<Outcome, String> {
     // A user of a disabled user storage provider validates no credential (`UserCredentialManager.isValid`).
     let mut storage_disabled = false;
-    if crate::admin::users::read_only(realm, &user).await? {
+    if crate::stack::boxed(|| crate::admin::users::read_only(realm, &user)).await? {
         user.enabled = false;
         storage_disabled = user.federation_link.is_some();
     }
@@ -3255,17 +3421,20 @@ async fn validate_user_password(
             message,
         });
     }
-    password::kerberos_password_check(realm, &user).await?;
+    crate::stack::boxed(|| password::kerberos_password_check(realm, &user)).await?;
     let (valid, rehash) = if storage_disabled {
         (false, None)
     } else {
-        password::validate_password(realm, &user, Some(pass)).await?
+        crate::stack::boxed(|| password::validate_password(realm, &user, Some(pass))).await?
     };
     if !valid {
         event.user(Some(&user.id));
         event.error("invalid_user_credentials");
         // `failureChallenge`: `logFailure`.
-        attack_detection::failed_login_after(realm, request, &user.id, event).await?;
+        crate::stack::boxed(|| {
+            attack_detection::failed_login_after(realm, request, &user.id, event)
+        })
+        .await?;
         return Ok(Outcome::Challenge {
             field: Some("password"),
             message: invalid,

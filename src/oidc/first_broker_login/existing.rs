@@ -95,7 +95,7 @@ async fn check_existing_user(
     if let Some(email) = run.context.text("email")
         && !realm.column_bool("duplicate_emails_allowed")
     {
-        match crate::users::by_email(&realm.id, &email).await? {
+        match crate::stack::boxed(|| crate::users::by_email(&realm.id, &email)).await? {
             Ok(Some(u)) => {
                 return Ok(Some(ExistingUserInfo {
                     user_id: u.id,
@@ -109,13 +109,15 @@ async fn check_existing_user(
             }
         }
     }
-    Ok(crate::users::by_username(&realm.id, username)
-        .await?
-        .map(|u| ExistingUserInfo {
-            user_id: u.id,
-            attribute: crate::user_profile::USERNAME.to_owned(),
-            value: u.username,
-        }))
+    Ok(
+        crate::stack::boxed(|| crate::users::by_username(&realm.id, username))
+            .await?
+            .map(|u| ExistingUserInfo {
+                user_id: u.id,
+                attribute: crate::user_profile::USERNAME.to_owned(),
+                value: u.username,
+            }),
+    )
 }
 
 /// The duplicate path of `authenticateImpl`: `None` when there is no existing user (the caller creates one).
@@ -125,7 +127,7 @@ pub(super) async fn duplicate(
     e: &Execution,
     username: &str,
 ) -> Result<Option<Walked>, String> {
-    let Some(info) = check_existing_user(run, username).await? else {
+    let Some(info) = crate::stack::boxed(|| check_existing_user(run, username)).await? else {
         return Ok(None);
     };
     // `runIfUserVerified`: the account link was confirmed in another browser, so the existing user, no sub-flow.
@@ -140,7 +142,7 @@ pub(super) async fn duplicate(
     }
     // `setError(FEDERATED_IDENTITY_EXISTS, ...).createErrorPage(CONFLICT)`, then the event without the
     // `auth_method` / `auth_type` details, as an error; `brokerLoginFlow`'s `success()` sends it once more.
-    run.event.flush().await;
+    crate::stack::boxed(|| run.event.flush()).await;
     *run.event = run.no_auth_method.clone();
     run.event
         .user(Some(&info.user_id))
@@ -175,7 +177,7 @@ pub(super) async fn detect(
     e: &Execution,
     username: &str,
 ) -> Result<Walked, String> {
-    let Some(info) = check_existing_user(run, username).await? else {
+    let Some(info) = crate::stack::boxed(|| check_existing_user(run, username)).await? else {
         let alias = run.context.alias();
         let response = {
             let mut headers = browser::Headers::default();
@@ -194,7 +196,7 @@ pub(super) async fn detect(
             )
             .await
         };
-        run.event.flush().await;
+        crate::stack::boxed(|| run.event.flush()).await;
         *run.event = run.no_auth_method.clone();
         run.event
             .detail("authenticator", Some("DetectExistingBrokerUser"))
@@ -211,7 +213,7 @@ pub(super) async fn detect(
 
 /// `IdpAutoLinkAuthenticator.authenticateImpl`: the existing user is the flow's and the execution succeeds.
 pub(super) async fn auto_link(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
-    let user = existing_user(run).await??;
+    let user = crate::stack::boxed(|| existing_user(run)).await??;
     run.state.user_id = Some(user.id);
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
@@ -231,7 +233,7 @@ pub(super) async fn existing_user(run: &Run<'_>) -> Result<Result<User, String>,
             "Unexpected state. There is no existing duplicated user identified in ClientSession",
         )));
     };
-    let user = crate::users::by_id_in(&run.realm.id, &info.user_id).await?;
+    let user = crate::stack::boxed(|| crate::users::by_id_in(&run.realm.id, &info.user_id)).await?;
     Ok(match user {
         None => Err(flow_exception(
             FlowError::InvalidUser,
@@ -279,24 +281,26 @@ pub(super) async fn confirm_link(run: &mut Run<'_>, e: &Execution) -> Result<Wal
         find(run.flow, id).and_then(|x| x.authenticator.as_deref()) == Some("idp-review-profile")
     });
     let (alias, display) = idp_names(run);
-    let response = super::form_page(run, &e.id, Page::LoginIdpLinkConfirm, |forms| {
-        forms
-            .attributes
-            .push(("idpAlias".into(), AttributeValue::Str(alias)));
-        forms
-            .attributes
-            .push(("idpDisplayName".into(), AttributeValue::Str(display)));
-        if !reviewed {
+    let response = crate::stack::boxed(|| {
+        super::form_page(run, &e.id, Page::LoginIdpLinkConfirm, |forms| {
             forms
                 .attributes
-                .push(("hideReviewButton".into(), AttributeValue::Bool(true)));
-        }
-        forms.messages = vec![FormMessage {
-            field: None,
-            message: "federatedIdentityConfirmLinkMessage".into(),
-            parameters: vec![info.attribute, info.value],
-        }];
-        forms.message_type = MessageType::Error;
+                .push(("idpAlias".into(), AttributeValue::Str(alias)));
+            forms
+                .attributes
+                .push(("idpDisplayName".into(), AttributeValue::Str(display)));
+            if !reviewed {
+                forms
+                    .attributes
+                    .push(("hideReviewButton".into(), AttributeValue::Bool(true)));
+            }
+            forms.messages = vec![FormMessage {
+                field: None,
+                message: "federatedIdentityConfirmLinkMessage".into(),
+                parameters: vec![info.attribute, info.value],
+            }];
+            forms.message_type = MessageType::Error;
+        })
     })
     .await;
     Ok(Walked::Challenge(Challenge {
@@ -369,7 +373,7 @@ pub(super) async fn email_verification(run: &mut Run<'_>, e: &Execution) -> Resu
         return Ok(Walked::NotSuccessful);
     }
     let broker_username = run.context.broker_username();
-    let user = existing_user(run).await??;
+    let user = crate::stack::boxed(|| existing_user(run)).await??;
     if run.state.note(VERIFY_ACCOUNT_IDP_USERNAME) == broker_username.as_deref() {
         // "User '%s' confirmed that wants to link with identity provider '%s' ." (debug)
         run.state.user_id = Some(user.id);
@@ -380,7 +384,10 @@ pub(super) async fn email_verification(run: &mut Run<'_>, e: &Execution) -> Resu
     // "Do not allow resending e-mail by simple page refresh".
     if run.state.note(VERIFY_EMAIL_KEY) != Some(email.as_str()) {
         run.state.set_note(VERIFY_EMAIL_KEY, &email);
-        if let Some(failed) = send_verify_email(run, e, &user, broker_username.as_deref()).await? {
+        if let Some(failed) =
+            crate::stack::boxed(|| send_verify_email(run, e, &user, broker_username.as_deref()))
+                .await?
+        {
             return Ok(Walked::Challenge(Challenge {
                 execution: e.id.clone(),
                 response: failed,
@@ -388,7 +395,7 @@ pub(super) async fn email_verification(run: &mut Run<'_>, e: &Execution) -> Resu
         }
     }
     Ok(Walked::Challenge(
-        email_sent_page(run, e, broker_username).await,
+        crate::stack::boxed(|| email_sent_page(run, e, broker_username)).await,
     ))
 }
 
@@ -398,7 +405,7 @@ pub(super) async fn email_verification_action(
     e: &Execution,
 ) -> Result<Walked, String> {
     run.state.remove_note(VERIFY_EMAIL_KEY);
-    email_verification(run, e).await
+    crate::stack::boxed(|| email_verification(run, e)).await
 }
 
 /// `realm.getActionTokenGeneratedByUserLifespan(type)`: the token type's own attribute, else the realm's, else
@@ -453,15 +460,17 @@ async fn send_verify_email(
         enc(&e.id)
     );
     let display = super::provider(run.realm, &alias).and_then(|i| i.display_name.clone());
-    let sent = send_link_mail(
-        run,
-        user,
-        &alias,
-        display.as_deref(),
-        broker_username,
-        &link,
-        lifespan / 60,
-    )
+    let sent = crate::stack::boxed(|| {
+        send_link_mail(
+            run,
+            user,
+            &alias,
+            display.as_deref(),
+            broker_username,
+            &link,
+            lifespan / 60,
+        )
+    })
     .await?;
     // `event.clone().event(SEND_IDENTITY_PROVIDER_LINK)...removeDetail(AUTH_METHOD)`: the flow's event as it stood
     // before `auth_method`, sent on its own.
@@ -475,12 +484,12 @@ async fn send_verify_email(
         Ok(()) => {
             run.state.add_required_action("VERIFY_EMAIL");
             copy.success();
-            copy.flush().await;
+            crate::stack::boxed(|| copy.flush()).await;
             Ok(None)
         }
         Err(cause) => {
             copy.error("email_send_failed");
-            copy.flush().await;
+            crate::stack::boxed(|| copy.flush()).await;
             crate::admin::log_error_in(
                 "org.keycloak.services",
                 &format!(
@@ -490,14 +499,16 @@ async fn send_verify_email(
             // `context.form().setError(EMAIL_SENT_ERROR).createErrorPage(INTERNAL_SERVER_ERROR)`: the flow's
             // form, so the page keeps the try another way link of the execution's alternatives.
             Ok(Some(
-                super::form_page_status(run, &e.id, Page::Error, 500, |forms| {
-                    forms.messages = vec![FormMessage {
-                        field: None,
-                        message: "emailSendErrorMessage".into(),
-                        parameters: Vec::new(),
-                    }];
-                    forms.message_type = MessageType::Error;
-                    forms.status = Some(500);
+                crate::stack::boxed(|| {
+                    super::form_page_status(run, &e.id, Page::Error, 500, |forms| {
+                        forms.messages = vec![FormMessage {
+                            field: None,
+                            message: "emailSendErrorMessage".into(),
+                            parameters: Vec::new(),
+                        }];
+                        forms.message_type = MessageType::Error;
+                        forms.status = Some(500);
+                    })
                 })
                 .await,
             ))
@@ -517,7 +528,7 @@ async fn send_link_mail(
     link: &str,
     minutes: i64,
 ) -> Result<Result<(), String>, String> {
-    let view = crate::email::templates::realm_view(run.realm).await?;
+    let view = crate::stack::boxed(|| crate::email::templates::realm_view(run.realm)).await?;
     let mut forms = crate::theme::login_forms::LoginForms::new(
         crate::theme::login_forms::RealmView::of(run.realm),
     );
@@ -573,29 +584,31 @@ async fn email_sent_page(
     broker_username: Option<String>,
 ) -> Challenge {
     let (alias, display) = idp_names(run);
-    let response = super::form_page(run, &e.id, Page::LoginIdpLinkEmail, |forms| {
-        forms.attributes.push((
-            "brokerContext".into(),
-            AttributeValue::Hash(
-                broker_username
-                    .into_iter()
-                    .map(|u| ("username".to_owned(), u))
-                    .collect(),
-            ),
-        ));
-        forms
-            .attributes
-            .push(("idpAlias".into(), AttributeValue::Str(alias)));
-        forms.attributes.push((
-            "idpDisplayName".into(),
-            AttributeValue::Str(display.clone()),
-        ));
-        forms.messages = vec![FormMessage {
-            field: None,
-            message: "linkIdpMessage".into(),
-            parameters: vec![display],
-        }];
-        forms.message_type = MessageType::Warning;
+    let response = crate::stack::boxed(|| {
+        super::form_page(run, &e.id, Page::LoginIdpLinkEmail, |forms| {
+            forms.attributes.push((
+                "brokerContext".into(),
+                AttributeValue::Hash(
+                    broker_username
+                        .into_iter()
+                        .map(|u| ("username".to_owned(), u))
+                        .collect(),
+                ),
+            ));
+            forms
+                .attributes
+                .push(("idpAlias".into(), AttributeValue::Str(alias)));
+            forms.attributes.push((
+                "idpDisplayName".into(),
+                AttributeValue::Str(display.clone()),
+            ));
+            forms.messages = vec![FormMessage {
+                field: None,
+                message: "linkIdpMessage".into(),
+                parameters: vec![display],
+            }];
+            forms.message_type = MessageType::Warning;
+        })
     })
     .await;
     Challenge {
@@ -627,7 +640,9 @@ async fn login_page(
     // `UsernamePasswordForm.authenticate` fills the conditional UI for the flow's user (none here) before
     // `setupForm` asks about the existing user; a failed post's `challenge(context, error, field)` asks only the
     // latter.
-    let passkeys = conditional_ui(run, if error.is_none() { None } else { existing }).await?;
+    let passkeys =
+        crate::stack::boxed(|| conditional_ui(run, if error.is_none() { None } else { existing }))
+            .await?;
     // `setupForm`: a nested first broker login's provider and user are told as an error, once.
     let nested = run
         .state
@@ -646,57 +661,60 @@ async fn login_page(
         .remove_note(crate::oidc::broker::NESTED_FIRST_BROKER_CONTEXT);
     // A duplicate's challenge is `context.form()`'s, which carries the posted form: the typed username stays.
     let username = typed.or_else(|| existing.map(|u| u.username.clone()));
-    Ok(super::form_page(run, execution, Page::Login, |forms| {
-        if let Some(u) = username {
-            forms.form_data.insert("username".into(), u);
-        }
-        forms.attributes.extend(passkeys);
-        forms
-            .attributes
-            .push(("registrationDisabled".into(), AttributeValue::Bool(true)));
-        // `IdentityProviderBean.getExistingIDP`: on the first broker login path (not in another flow that holds the
-        // authenticator, the reset credentials one) the provider the user came with is left out.
-        forms.identity_providers = browser::login_providers(realm)
-            .into_iter()
-            .filter(|p| first_broker_path != PATH || p.alias != alias)
-            .collect();
-        match error {
-            Some((field, message)) => {
-                forms.messages = vec![FormMessage {
-                    field: Some(field.to_owned()),
-                    message: message.to_owned(),
-                    parameters: Vec::new(),
-                }];
-                forms.message_type = MessageType::Error;
+    Ok(crate::stack::boxed(|| {
+        super::form_page(run, execution, Page::Login, |forms| {
+            if let Some(u) = username {
+                forms.form_data.insert("username".into(), u);
             }
-            None => match nested {
-                Some((alias, username)) => {
+            forms.attributes.extend(passkeys);
+            forms
+                .attributes
+                .push(("registrationDisabled".into(), AttributeValue::Bool(true)));
+            // `IdentityProviderBean.getExistingIDP`: on the first broker login path (not in another flow that holds the
+            // authenticator, the reset credentials one) the provider the user came with is left out.
+            forms.identity_providers = browser::login_providers(realm)
+                .into_iter()
+                .filter(|p| first_broker_path != PATH || p.alias != alias)
+                .collect();
+            match error {
+                Some((field, message)) => {
                     forms.messages = vec![FormMessage {
-                        field: None,
-                        message: "nestedFirstBrokerFlowMessage".into(),
-                        parameters: vec![alias, username],
+                        field: Some(field.to_owned()),
+                        message: message.to_owned(),
+                        parameters: Vec::new(),
                     }];
                     forms.message_type = MessageType::Error;
                 }
-                None => {
-                    forms.messages = vec![FormMessage {
-                        field: None,
-                        message: "federatedIdentityConfirmReauthenticateMessage".into(),
-                        parameters: vec![display],
-                    }];
-                    forms.message_type = MessageType::Info;
-                }
-            },
-        }
+                None => match nested {
+                    Some((alias, username)) => {
+                        forms.messages = vec![FormMessage {
+                            field: None,
+                            message: "nestedFirstBrokerFlowMessage".into(),
+                            parameters: vec![alias, username],
+                        }];
+                        forms.message_type = MessageType::Error;
+                    }
+                    None => {
+                        forms.messages = vec![FormMessage {
+                            field: None,
+                            message: "federatedIdentityConfirmReauthenticateMessage".into(),
+                            parameters: vec![display],
+                        }];
+                        forms.message_type = MessageType::Info;
+                    }
+                },
+            }
+        })
     })
     .await)
 }
 
 /// `UsernamePasswordForm.authenticate` (no user in the context) with `IdpUsernamePasswordForm.challenge`.
 pub(super) async fn password_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
-    let existing = existing_user(run).await?.ok();
+    let existing = crate::stack::boxed(|| existing_user(run)).await?.ok();
     // `removeAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH)`: never set on this path.
-    let response = login_page(run, &e.id, existing.as_ref(), None, None).await?;
+    let response =
+        crate::stack::boxed(|| login_page(run, &e.id, existing.as_ref(), None, None)).await?;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -717,10 +735,10 @@ pub(super) async fn password_action(
             .any(|(k, _)| k == "authenticatorData" || k == "error")
     {
         // `webauthnAuth.action(context)`.
-        return passkey_action(run, e, &posted).await;
+        return crate::stack::boxed(|| passkey_action(run, e, &posted)).await;
     }
-    let existing = existing_user(run).await?.ok();
-    let (field, message) = match validate(run, &posted).await? {
+    let existing = crate::stack::boxed(|| existing_user(run)).await?.ok();
+    let (field, message) = match crate::stack::boxed(|| validate(run, &posted)).await? {
         Ok(user) => {
             run.state.user_id = Some(user.id);
             mark_completed(run.state, &e.id);
@@ -731,7 +749,10 @@ pub(super) async fn password_action(
     let typed = (field == "global" && message.ends_with("ExistsMessage"))
         .then(|| posted.first("username").unwrap_or_default().to_owned());
     run.challenge_once = typed.is_some();
-    let response = login_page(run, &e.id, existing.as_ref(), Some((field, message)), typed).await?;
+    let response = crate::stack::boxed(|| {
+        login_page(run, &e.id, existing.as_ref(), Some((field, message)), typed)
+    })
+    .await?;
     Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
@@ -753,7 +774,10 @@ async fn passkey_action(
 ) -> Result<Option<Challenge>, String> {
     use crate::oidc::login_actions::passkeys;
     let tab_state = run.state.clone();
-    let outcome = passkeys::action(run.request, run.realm, &tab_state, posted, run.event).await?;
+    let outcome = crate::stack::boxed(|| {
+        passkeys::action(run.request, run.realm, &tab_state, posted, run.event)
+    })
+    .await?;
     // The challenge note the assertion was checked against is spent.
     match outcome {
         passkeys::Action::Success(user) => {
@@ -762,18 +786,20 @@ async fn passkey_action(
             Ok(None)
         }
         passkeys::Action::Failed(case) | passkeys::Action::FailedUser(case, _) => {
-            let attributes = conditional_ui(run, None).await?;
+            let attributes = crate::stack::boxed(|| conditional_ui(run, None)).await?;
             let realm = run.realm;
-            let response = super::form_page(run, &e.id, Page::Login, |forms| {
-                forms.attributes.extend(attributes);
-                // The superclass's `createLoginForm`: every broker, the linked one too.
-                forms.identity_providers = browser::login_providers(realm);
-                forms.messages = vec![FormMessage {
-                    field: None,
-                    message: case.to_owned(),
-                    parameters: vec![String::new()],
-                }];
-                forms.message_type = MessageType::Error;
+            let response = crate::stack::boxed(|| {
+                super::form_page(run, &e.id, Page::Login, |forms| {
+                    forms.attributes.extend(attributes);
+                    // The superclass's `createLoginForm`: every broker, the linked one too.
+                    forms.identity_providers = browser::login_providers(realm);
+                    forms.messages = vec![FormMessage {
+                        field: None,
+                        message: case.to_owned(),
+                        parameters: vec![String::new()],
+                    }];
+                    forms.message_type = MessageType::Error;
+                })
             })
             .await;
             Ok(Some(Challenge {
@@ -841,7 +867,7 @@ pub(super) async fn conditional_ui(
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     out.push(("createTimeout".into(), AttributeValue::Int(timeout)));
-    let user = flow_user(run).await?;
+    let user = crate::stack::boxed(|| flow_user(run)).await?;
     let authenticators: Vec<Vec<(String, String)>> = user
         .iter()
         .flat_map(|u| u.credentials.iter().filter(|c| c.kind == PASSWORDLESS))
@@ -946,7 +972,10 @@ pub(super) fn brute_force_error(run: &Run<'_>, user: &User) -> Option<&'static s
 
 /// `failureChallenge`'s `logFailure` of `user_id` (for [`super::password_form`]).
 pub(super) async fn log_failure(run: &mut Run<'_>, user_id: &str) -> Result<(), String> {
-    attack_detection::failed_login_after(run.realm, run.request, user_id, run.event).await?;
+    crate::stack::boxed(|| {
+        attack_detection::failed_login_after(run.realm, run.request, user_id, run.event)
+    })
+    .await?;
     Ok(())
 }
 
@@ -964,9 +993,13 @@ pub(super) async fn lookup_user(
         run.event.error("user_not_found");
         // `failureChallenge`: `logFailure` of an earlier attempted username.
         if let Some(name) = run.tab.attempted_username.clone()
-            && let Ok(Some(u)) = crate::oidc::password::find_user(realm, &name).await?
+            && let Ok(Some(u)) =
+                crate::stack::boxed(|| crate::oidc::password::find_user(realm, &name)).await?
         {
-            attack_detection::failed_login_after(realm, run.request, &u.id, run.event).await?;
+            crate::stack::boxed(|| {
+                attack_detection::failed_login_after(realm, run.request, &u.id, run.event)
+            })
+            .await?;
         }
         return Ok(Err(("username", invalid)));
     }
@@ -975,14 +1008,15 @@ pub(super) async fn lookup_user(
     run.tab.attempted_username = Some(username.to_owned());
     // `getUserFromForm`'s `catch (ModelDuplicateException)`: two local users with the email, or an `ldap` import's
     // duplicate (logged), then `setDuplicateUserChallenge` by the exception's field.
-    let found = match crate::oidc::password::find_user(realm, username).await {
-        Ok(found) => found.map_err(|()| crate::users::Duplicate::Email),
-        Err(crate::users::UserError::Duplicate(d)) => {
-            crate::ldap::log_model_duplicate(&d);
-            Err(d.field)
-        }
-        Err(crate::users::UserError::Failed(e)) => return Err(e),
-    };
+    let found =
+        match crate::stack::boxed(|| crate::oidc::password::find_user(realm, username)).await {
+            Ok(found) => found.map_err(|()| crate::users::Duplicate::Email),
+            Err(crate::users::UserError::Duplicate(d)) => {
+                crate::ldap::log_model_duplicate(&d);
+                Err(d.field)
+            }
+            Err(crate::users::UserError::Failed(e)) => return Err(e),
+        };
     let mut user = match found {
         Ok(Some(u)) => u,
         Ok(None) => {
@@ -1000,14 +1034,14 @@ pub(super) async fn lookup_user(
             // duplicate escapes to `handleBrowserException` (`AuthenticationManager.lookupUserForBruteForceLog`).
             if attack_detection::brute_force_protected(realm)
                 && let Err(crate::users::UserError::Duplicate(d)) =
-                    crate::oidc::password::find_user(realm, username).await
+                    crate::stack::boxed(|| crate::oidc::password::find_user(realm, username)).await
             {
                 return Err(super::plain_exception(&d.to_string()));
             }
             return Ok(Err(("global", "usernameExistsMessage")));
         }
     };
-    if crate::admin::users::read_only(realm, &user).await? {
+    if crate::stack::boxed(|| crate::admin::users::read_only(realm, &user)).await? {
         user.enabled = false;
     }
     Ok(Ok(user))
@@ -1021,7 +1055,7 @@ pub(super) async fn validate(
 ) -> Result<Result<User, (&'static str, &'static str)>, String> {
     const INVALID_USER: &str = "invalidUserMessage";
     let realm = run.realm;
-    let user = match lookup_user(run, posted, INVALID_USER).await? {
+    let user = match crate::stack::boxed(|| lookup_user(run, posted, INVALID_USER)).await? {
         Ok(user) => user,
         Err(failed) => return Ok(Err(failed)),
     };
@@ -1041,14 +1075,18 @@ pub(super) async fn validate(
         };
         return Ok(Err(("username", message)));
     }
-    crate::oidc::password::kerberos_password_check(realm, &user).await?;
+    crate::stack::boxed(|| crate::oidc::password::kerberos_password_check(realm, &user)).await?;
     let (valid, rehash) =
-        crate::oidc::password::validate_password(realm, &user, Some(pass)).await?;
+        crate::stack::boxed(|| crate::oidc::password::validate_password(realm, &user, Some(pass)))
+            .await?;
     if !valid {
         run.event
             .user(Some(&user.id))
             .error("invalid_user_credentials");
-        attack_detection::failed_login_after(realm, run.request, &user.id, run.event).await?;
+        crate::stack::boxed(|| {
+            attack_detection::failed_login_after(realm, run.request, &user.id, run.event)
+        })
+        .await?;
         return Ok(Err(("password", INVALID_USER)));
     }
     if let Some(w) = rehash {
@@ -1083,7 +1121,7 @@ pub(super) async fn conditional_subflow_runs(
     run: &Run<'_>,
     flow: &Execution,
 ) -> Result<bool, String> {
-    let user = flow_user(run).await?;
+    let user = crate::stack::boxed(|| flow_user(run)).await?;
     let facts = user.map(|u| browser::UserFacts::of(run.realm, &u, &["password"]));
     let ctx = browser::Ctx {
         completed: &[],
@@ -1110,7 +1148,7 @@ pub(super) async fn conditional_subflow_runs(
 /// The flow's user (`context.getUser()`), when it has one.
 pub(super) async fn flow_user(run: &Run<'_>) -> Result<Option<User>, String> {
     Ok(match &run.state.user_id {
-        Some(id) => crate::users::by_id_in(&run.realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&run.realm.id, id)).await?,
         None => None,
     })
 }
@@ -1118,7 +1156,7 @@ pub(super) async fn flow_user(run: &Run<'_>) -> Result<Option<User>, String> {
 /// `OTPFormAuthenticator.authenticate` (`requiresUser`): the OTP form for a user with OTP; an alternative not
 /// configured for the user is attempted, a required one would need `CONFIGURE_TOTP`, which is not ported here.
 pub(super) async fn otp_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
-    let Some(user) = flow_user(run).await? else {
+    let Some(user) = crate::stack::boxed(|| flow_user(run)).await? else {
         return Err("AuthenticationFlowException: the OTP form without a user".into());
     };
     if !browser::UserFacts::of(run.realm, &user, &[]).otp {
@@ -1142,7 +1180,7 @@ pub(super) async fn otp_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked,
             "",
         ));
     }
-    let response = otp_page(run, &e.id, &user, None, None).await;
+    let response = crate::stack::boxed(|| otp_page(run, &e.id, &user, None, None)).await;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -1159,23 +1197,25 @@ async fn otp_page(
 ) -> Response {
     let view = otp_form_impl::login_view(user, selected);
     let attempted = run.tab.attempted_username.clone();
-    super::form_page(run, execution, Page::LoginTotp, |forms| {
-        forms.otp_login = Some(view);
-        forms.auth = AuthView {
-            // `getAttemptedUsername`: the attempted username, else the flow user's (set by `form_page`).
-            attempted_username: attempted.or(forms.auth.attempted_username.take()),
-            show_username: true,
-            show_try_another_way_link: forms.auth.show_try_another_way_link,
-            ..AuthView::default()
-        };
-        if let Some(message) = error {
-            forms.messages = vec![FormMessage {
-                field: Some("totp".into()),
-                message: message.to_owned(),
-                parameters: Vec::new(),
-            }];
-            forms.message_type = MessageType::Error;
-        }
+    crate::stack::boxed(|| {
+        super::form_page(run, execution, Page::LoginTotp, |forms| {
+            forms.otp_login = Some(view);
+            forms.auth = AuthView {
+                // `getAttemptedUsername`: the attempted username, else the flow user's (set by `form_page`).
+                attempted_username: attempted.or(forms.auth.attempted_username.take()),
+                show_username: true,
+                show_try_another_way_link: forms.auth.show_try_another_way_link,
+                ..AuthView::default()
+            };
+            if let Some(message) = error {
+                forms.messages = vec![FormMessage {
+                    field: Some("totp".into()),
+                    message: message.to_owned(),
+                    parameters: Vec::new(),
+                }];
+                forms.message_type = MessageType::Error;
+            }
+        })
     })
     .await
 }
@@ -1186,21 +1226,23 @@ pub(super) async fn otp_action(
     run: &mut Run<'_>,
     e: &Execution,
 ) -> Result<Option<Challenge>, String> {
-    let Some(user) = flow_user(run).await? else {
+    let Some(user) = crate::stack::boxed(|| flow_user(run)).await? else {
         return Err("AuthenticationFlowException: the OTP form without a user".into());
     };
     let posted = Params(crate::oidc::form(run.request));
     // `otp_form::action` keeps its `SESSION_INVALID` note in the stored state: store the run's first, read it back.
     required_actions::put_state(&run.root_id, &run.tab.tab_id, run.state.clone());
-    let outcome = otp_form_impl::action(
-        run.request,
-        run.realm,
-        &run.root_id,
-        &run.tab.tab_id,
-        &user,
-        &posted,
-        run.event,
-    )
+    let outcome = crate::stack::boxed(|| {
+        otp_form_impl::action(
+            run.request,
+            run.realm,
+            &run.root_id,
+            &run.tab.tab_id,
+            &user,
+            &posted,
+            run.event,
+        )
+    })
     .await?;
     *run.state = required_actions::state(&run.root_id, &run.tab.tab_id);
     match outcome {
@@ -1212,7 +1254,8 @@ pub(super) async fn otp_action(
             if message.is_none() {
                 run.event.rollback();
             }
-            let response = otp_page(run, &e.id, &user, Some(&selected), message).await;
+            let response =
+                crate::stack::boxed(|| otp_page(run, &e.id, &user, Some(&selected), message)).await;
             Ok(Some(Challenge {
                 execution: e.id.clone(),
                 response,

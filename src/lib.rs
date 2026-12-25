@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 /// Installs ring as the process-level rustls `CryptoProvider`. The binary calls it first thing in
 /// `main`, before anything opens a TLS connection; it is idempotent, so any other entry point may call it too.
 ///
@@ -45,6 +46,7 @@ pub mod scheduled;
 pub mod scripts;
 pub mod server;
 pub mod show_config;
+pub mod stack;
 pub mod storage;
 pub mod store;
 pub mod telemetry_logs;

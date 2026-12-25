@@ -457,15 +457,17 @@ pub async fn handle(request: &Request) -> Option<Response> {
     let mut event = EventBuilder::new(&realm, request);
     let action = if register {
         // `registrations(@QueryParam("token"))`: the invitation token comes from the URL for both methods.
-        match registration_action(request, &realm, &url_query, &mut event).await {
+        match crate::stack::boxed(|| registration_action(request, &realm, &url_query, &mut event))
+            .await
+        {
             Ok(Ok(action)) => action,
             Ok(Err(refused)) => {
-                event.flush().await;
+                crate::stack::boxed(|| event.flush()).await;
                 return Some(refused);
             }
             Err(e) => {
                 super::log_uncaught(&e);
-                event.flush().await;
+                crate::stack::boxed(|| event.flush()).await;
                 return Some(crate::theme::resources::server_error(
                     &realm,
                     "unknown_error",
@@ -516,18 +518,19 @@ pub async fn handle(request: &Request) -> Option<Response> {
             400,
             "invalidRequestMessage",
         );
-        event.flush().await;
+        crate::stack::boxed(|| event.flush()).await;
         return Some(answer);
     }
-    let answer = match process(request, &realm, &query, &mut event, action).await {
-        Ok(Some(r)) => r,
-        Ok(None) => return None,
-        Err(e) => {
-            super::log_uncaught(&e);
-            crate::theme::resources::server_error(&realm, "unknown_error")
-        }
-    };
-    event.flush().await;
+    let answer =
+        match crate::stack::boxed(|| process(request, &realm, &query, &mut event, action)).await {
+            Ok(Some(r)) => r,
+            Ok(None) => return None,
+            Err(e) => {
+                super::log_uncaught(&e);
+                crate::theme::resources::server_error(&realm, "unknown_error")
+            }
+        };
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -1356,7 +1359,11 @@ async fn registration_action(
     event.event("REGISTER");
     let mut organization = false;
     if let Some(token) = query.first("token") {
-        match super::action_token::pre_handle(request, realm, event, token, None).await? {
+        match crate::stack::boxed(|| {
+            super::action_token::pre_handle(request, realm, event, token, None)
+        })
+        .await?
+        {
             Ok(_) => organization = true,
             Err(refused) => return Ok(Err(refused)),
         }
@@ -2374,23 +2381,27 @@ async fn process(
     let acr_before = acr_store.clone();
     // Deployed script authenticators before the login form: they run here, with the cookie's user or a
     // null one; a failure, an `attempted()` of a required one or a challenge ends the request.
-    let mut scripts_done = match super::login_actions::script_authenticator::before_form(
-        &flow,
-        request,
-        realm,
-        client,
-        &tab,
-        cookie_user.map(|(u, _)| u),
-    )
+    let mut scripts_done = match crate::stack::boxed(|| {
+        super::login_actions::script_authenticator::before_form(
+            &flow,
+            request,
+            realm,
+            client,
+            &tab,
+            cookie_user.map(|(u, _)| u),
+        )
+    })
     .await
     {
         Ok(done) => done,
         Err((done, stop)) => {
             root.tabs.push(tab.clone());
-            let response = super::login_actions::script_authenticator::stop_page(
-                request, realm, client, &flow, root, tab, headers, cookies, event, None, &done,
-                stop, false, true,
-            )
+            let response = crate::stack::boxed(|| {
+                super::login_actions::script_authenticator::stop_page(
+                    request, realm, client, &flow, root, tab, headers, cookies, event, None, &done,
+                    stop, false, true,
+                )
+            })
             .await;
             return Ok(Some(response));
         }
@@ -2834,16 +2845,20 @@ pub(super) async fn cookie_login(
     // `nextRequiredAction`: the required actions (the `kc_action` last), then the consent screen.
     let mut user = sso.user;
     use super::login_actions::required_actions::SsoRequired;
-    let required = super::login_actions::required_actions::sso_required_action(
-        realm, client, &root.id, &mut tab, &mut user,
-    )
+    let required = crate::stack::boxed(|| {
+        super::login_actions::required_actions::sso_required_action(
+            realm, client, &root.id, &mut tab, &mut user,
+        )
+    })
     .await?;
     if let SsoRequired::Refused(refused) = &required {
         // The identity cookies stay, the restart cookie is set (recorded).
         headers.cookies(cookies);
-        return Ok(super::login_actions::required_actions::answer_refused_sso(
-            request, realm, client, &root.id, &tab, headers, event, refused,
-        )
+        return Ok(crate::stack::boxed(|| {
+            super::login_actions::required_actions::answer_refused_sso(
+                request, realm, client, &root.id, &tab, headers, event, refused,
+            )
+        })
         .await);
     }
     if let SsoRequired::Action(action) = required {
@@ -2869,7 +2884,11 @@ pub(super) async fn cookie_login(
         );
     }
     let sso = super::identity::AuthResult { user, ..sso };
-    if super::login_actions::consent::required(realm, client, &tab, &sso.user, event).await? {
+    if crate::stack::boxed(|| {
+        super::login_actions::consent::required(realm, client, &tab, &sso.user, event)
+    })
+    .await?
+    {
         headers.cookies(cookies);
         event.rollback();
         return Ok(super::login_actions::consent::redirect(
@@ -2891,18 +2910,20 @@ pub(super) async fn cookie_login(
         session: Box::new(sso.session),
         state_checker: sso.state_checker,
     };
-    browser::finish(
-        request,
-        realm,
-        client,
-        &root.id,
-        &tab,
-        authenticated,
-        cookies,
-        headers,
-        event,
-        form_request(request),
-    )
+    crate::stack::boxed(|| {
+        browser::finish(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab,
+            authenticated,
+            cookies,
+            headers,
+            event,
+            form_request(request),
+        )
+    })
     .await
 }
 
@@ -2934,7 +2955,9 @@ pub(super) async fn cookie_authenticate(
     if !browser::cookie_enabled(flow) {
         return Ok(CookieAuth::None);
     }
-    let Some(sso) = super::identity::authenticate(request, realm, cookies).await? else {
+    let Some(sso) =
+        crate::stack::boxed(|| super::identity::authenticate(request, realm, cookies)).await?
+    else {
         return Ok(CookieAuth::None);
     };
     let mut acr_store = browser::acr_store(root_id, tab);
@@ -2960,11 +2983,13 @@ pub(super) async fn cookie_authenticate(
         .note("max_age")
         .and_then(|m| m.parse::<i64>().ok())
         .is_some_and(|m| auth_time + m < crate::clock::current_time())
-        || super::login_actions::required_actions::kc_action_reauthentication(
-            realm, tab, auth_time,
-        )
+        || crate::stack::boxed(|| {
+            super::login_actions::required_actions::kc_action_reauthentication(
+                realm, tab, auth_time,
+            )
+        })
         .await?;
-    let configs = browser::execution_configs(realm).await?;
+    let configs = crate::stack::boxed(|| browser::execution_configs(realm)).await?;
     let max_ages = super::acr::flow_max_ages(flow, &configs);
     acr_store.kc_action = Some(super::acr::kc_action_level(tab, &sso.user, flow, &configs));
     if forced || expired {
@@ -3011,7 +3036,9 @@ pub(super) async fn user_session_from_identity_cookie(
     realm: &Realm,
     cookies: &mut Cookies<'_>,
 ) -> Result<Option<String>, String> {
-    Ok(super::identity::authenticate(request, realm, cookies)
-        .await?
-        .map(|sso| sso.session.id))
+    Ok(
+        crate::stack::boxed(|| super::identity::authenticate(request, realm, cookies))
+            .await?
+            .map(|sso| sso.session.id),
+    )
 }

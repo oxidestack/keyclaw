@@ -64,7 +64,7 @@ pub async fn grant<'a>(
     event: &mut EventBuilder,
     proof: Option<&super::dpop::Proof>,
 ) -> Answer<'a> {
-    match process(request, realm, client, params, event, proof).await {
+    match crate::stack::boxed(|| process(request, realm, client, params, event, proof)).await {
         Ok(answer) => answer,
         Err(e) => {
             super::log_uncaught(&e);
@@ -104,7 +104,7 @@ async fn process<'a>(
     };
     event.detail("code_id", Some(sid));
     event.session(Some(sid));
-    let stored = session::load(sid, false, client_uuid).await?;
+    let stored = crate::stack::boxed(|| session::load(sid, false, client_uuid)).await?;
     // `parseCode`: a code of a user session that is gone is illegal before the code store is asked.
     if stored.is_none() {
         return fail(event, "invalid_code", "Code not valid");
@@ -132,11 +132,11 @@ async fn process<'a>(
     let Some(stored) = stored.filter(|s| s.client.is_some()) else {
         return fail(event, "user_session_not_found", "User session not found");
     };
-    let Some(user) = users::by_id(&stored.user_id).await? else {
+    let Some(user) = crate::stack::boxed(|| users::by_id(&stored.user_id)).await? else {
         return fail(event, "user_not_found", "User not found");
     };
     event.user(Some(&user.id));
-    if !verify::user_enabled(realm, &user).await? {
+    if !crate::stack::boxed(|| verify::user_enabled(realm, &user)).await? {
         return fail(event, "user_disabled", "User disabled");
     }
     if let Some(saved) = &data.redirect_uri
@@ -258,21 +258,23 @@ async fn process<'a>(
             }
         }
     }
-    issue_for_session(
-        request,
-        realm,
-        client,
-        params,
-        event,
-        stored,
-        user,
-        data.scope.as_deref(),
-        data.nonce.as_deref(),
-        policy_lightweight,
-        "ac",
-        crate::realm::client_policies::Event::TokenResponse,
-        super::pre_authorized::supported(),
-    )
+    crate::stack::boxed(|| {
+        issue_for_session(
+            request,
+            realm,
+            client,
+            params,
+            event,
+            stored,
+            user,
+            data.scope.as_deref(),
+            data.nonce.as_deref(),
+            policy_lightweight,
+            "ac",
+            crate::realm::client_policies::Event::TokenResponse,
+            super::pre_authorized::supported(),
+        )
+    })
     .await
 }
 
@@ -308,13 +310,17 @@ pub(super) async fn issue_for_session<'a>(
     let notes_changed = super::refresh::update_client_session(params, &mut client_session.notes);
 
     // `createClientAccessToken` from the client session and the code's scope.
-    let role_ids = verify::user_role_ids(&user).await?;
+    let role_ids = crate::stack::boxed(|| verify::user_role_ids(&user)).await?;
     let mut ctx = Context::new(realm, client, &user, &role_ids, scope, shortcut);
     ctx.lightweight |= policy_lightweight;
     // "Check if user still has them granted" (`AuthorizationCodeGrantType.java:205`): `getRequestedClientScopes` of the
     // code's scope (not the context's scopes: a dynamic `dyn:5` resolves to nothing there) must still be consented.
     let requested = tokens::requested_client_scopes(realm, client, scope);
-    if !super::login_actions::consent::still_available(client, &user, &requested).await? {
+    if !crate::stack::boxed(|| {
+        super::login_actions::consent::still_available(client, &user, &requested)
+    })
+    .await?
+    {
         let description = "Client no longer has requested consent from user";
         event.detail(details::REASON, Some(description));
         event.error("not_allowed");
@@ -323,16 +329,18 @@ pub(super) async fn issue_for_session<'a>(
     // `AuthorizationCodeGrantType.java:218-248`: the `authorization_details` processors, with `oid4vc-vci`.
     let mut details_writes = Vec::new();
     if authorization_details {
-        match super::code_details::process(
-            request,
-            realm,
-            client,
-            params,
-            event,
-            &stored,
-            &client_session,
-            &user,
-        )
+        match crate::stack::boxed(|| {
+            super::code_details::process(
+                request,
+                realm,
+                client,
+                params,
+                event,
+                &stored,
+                &client_session,
+                &user,
+            )
+        })
         .await?
         {
             Ok(done) => {
@@ -344,7 +352,7 @@ pub(super) async fn issue_for_session<'a>(
     }
     ctx.user_session_notes = stored.note_strings();
     ctx.client_session_notes = client_session.note_strings();
-    super::tokens::load_mapper_inputs(&mut ctx).await?;
+    crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline = ctx.offline_requested();
     let issuer = client_session
         .note("iss")
@@ -427,7 +435,9 @@ pub(super) async fn issue_for_session<'a>(
                     stored.remember_me,
                 ));
             }
-            offline_writes = offline_session_writes(&stored, &client_session, now).await?;
+            offline_writes =
+                crate::stack::boxed(|| offline_session_writes(&stored, &client_session, now))
+                    .await?;
             // `OAuth2GrantTypeBase.createTokenResponseBuilder`: an online session created for this first offline
             // access (`AuthenticationProcessor.attachSession` sets the note) is removed.
             if client_session.note("first.offline.access").is_some() {
@@ -506,7 +516,7 @@ pub(super) async fn issue_for_session<'a>(
     let mut writes = stored.refresh_writes(now, notes_changed.then_some(&client_session.notes));
     writes.extend(offline_writes);
     writes.extend(details_writes);
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
 
     password::token_details(
         event,
@@ -543,7 +553,8 @@ pub(super) async fn offline_session_writes(
     now: i64,
 ) -> Result<Vec<store::Write>, String> {
     use serde_json::{Value, json};
-    let existing = session::load(&online.id, true, &client_session.client_id).await?;
+    let existing =
+        crate::stack::boxed(|| session::load(&online.id, true, &client_session.client_id)).await?;
     let mut writes = Vec::new();
     let offline_started = match &existing {
         Some(offline) => {

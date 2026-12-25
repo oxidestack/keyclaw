@@ -134,7 +134,7 @@ pub async fn named(
     if let Some(c) = client {
         key.push(("client", json!(c)));
     }
-    let rows = store::backend().select("keycloak_role", &key).await?;
+    let rows = crate::stack::boxed(|| store::backend().select("keycloak_role", &key)).await?;
     Ok(rows
         .iter()
         .find(|r| r.opt("realm_id") == Some(target.id.as_str()))
@@ -157,7 +157,7 @@ pub async fn with_id(target: &Realm, id: &str) -> Result<Option<RoleData>, Strin
 pub async fn with_ids(target: &Realm, ids: &[String]) -> Result<Vec<RoleData>, String> {
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        if let Some(r) = with_id(target, id).await? {
+        if let Some(r) = crate::stack::boxed(|| with_id(target, id)).await? {
             out.push(r);
         }
     }
@@ -173,7 +173,7 @@ pub async fn resolved(target: &Realm, ids: &[String]) -> Result<Vec<RoleData>, S
         .filter(|id| seen.insert(id.as_str()))
         .cloned()
         .collect();
-    let mut out = with_ids(target, &ids).await?;
+    let mut out = crate::stack::boxed(|| with_ids(target, &ids)).await?;
     out.sort_by(|a, b| java_cmp(&a.name, &b.name));
     Ok(out)
 }
@@ -303,7 +303,7 @@ pub async fn attributes(role: &str) -> Result<Vec<(String, Vec<String>)>, String
 
 /// `ModelToRepresentation.toRepresentation(RoleModel)`: the brief form plus the attributes.
 pub async fn full(target: &Realm, r: &RoleData) -> Result<String, String> {
-    let attrs = attributes(&r.id).await?;
+    let attrs = crate::stack::boxed(|| attributes(&r.id)).await?;
     let items: Vec<String> = attrs
         .iter()
         .map(|(k, vs)| {
@@ -841,8 +841,10 @@ pub async fn management_answer(
 ) -> Response {
     use crate::authz::admin_permissions_v1 as v1;
     let result = match req {
-        ManagementRequest::Get => v1::get(target, object).await,
-        ManagementRequest::Put(Some(enabled)) => v1::set(target, object, enabled).await,
+        ManagementRequest::Get => crate::stack::boxed(|| v1::get(target, object)).await,
+        ManagementRequest::Put(Some(enabled)) => {
+            crate::stack::boxed(|| v1::set(target, object, enabled)).await
+        }
         ManagementRequest::Put(None) => {
             super::log_uncaught("java.lang.NullPointerException");
             return error(None, 500, SERVER_ERROR);
@@ -853,7 +855,7 @@ pub async fn management_answer(
         Err(e) => return server_error(&e),
     };
     if !writes.is_empty()
-        && let Err(r) = commit(target, writes, None).await
+        && let Err(r) = crate::stack::boxed(|| commit(target, writes, None)).await
     {
         return r;
     }
@@ -892,11 +894,13 @@ pub async fn users_management_permissions(
     if let Err(r) = p.require(allowed) {
         return r;
     }
-    management_answer(
-        target,
-        crate::authz::admin_permissions_v1::Object::Users,
-        req,
-    )
+    crate::stack::boxed(|| {
+        management_answer(
+            target,
+            crate::authz::admin_permissions_v1::Object::Users,
+            req,
+        )
+    })
     .await
 }
 
@@ -917,15 +921,15 @@ pub async fn container(
     }
     let p = auth.on(target);
     match (segs, method) {
-        ([], "GET") => list(request, &p, target, &c).await,
-        ([], "POST") => create(request, auth, target, &c).await,
+        ([], "GET") => crate::stack::boxed(|| list(request, &p, target, &c)).await,
+        ([], "POST") => crate::stack::boxed(|| create(request, auth, target, &c)).await,
         ([], _) => error(Some(target), 405, METHOD_NOT_ALLOWED),
         ([name, tail @ ..], _) => {
             let client = match c {
                 Container::Realm => None,
                 Container::Client(cl) => Some(cl.id.as_str()),
             };
-            let found = match named(target, client, name).await {
+            let found = match crate::stack::boxed(|| named(target, client, name)).await {
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             };
@@ -938,7 +942,7 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    match full(target, role).await {
+                    match crate::stack::boxed(|| full(target, role)).await {
                         Ok(j) => entity(Some(target), j),
                         Err(e) => server_error(&e),
                     }
@@ -955,7 +959,7 @@ pub async fn container(
                         return not_found(target, "Could not find role");
                     };
                     let Some(body) = body else { return null_role() };
-                    update(request, auth, target, role, &body).await
+                    crate::stack::boxed(|| update(request, auth, target, role, &body)).await
                 }
                 ([], "DELETE") => {
                     if let Err(r) = p.require(can_manage_container(&p, &c)) {
@@ -997,7 +1001,8 @@ pub async fn container(
                         Ok(w) => writes.extend(w),
                         Err(e) => return server_error(&e),
                     }
-                    if let Err(r) = commit(target, writes, Some(&ev)).await {
+                    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await
+                    {
                         return r;
                     }
                     super::no_content_with(request, Some(target), true)
@@ -1014,7 +1019,7 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    add_composites(request, auth, target, role, body).await
+                    crate::stack::boxed(|| add_composites(request, auth, target, role, body)).await
                 }
                 (["composites"], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
@@ -1023,7 +1028,7 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    composites_json(target, role, |_| true).await
+                    crate::stack::boxed(|| composites_json(target, role, |_| true)).await
                 }
                 (["composites"], "DELETE") => {
                     let body = match bind_roles(request) {
@@ -1036,7 +1041,8 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    delete_composites(request, auth, target, role, body).await
+                    crate::stack::boxed(|| delete_composites(request, auth, target, role, body))
+                        .await
                 }
                 (["composites"], _) => mismatch(target, method),
                 (["composites", "realm"], "GET") => {
@@ -1046,7 +1052,8 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    composites_json(target, role, |r| r.client.is_none()).await
+                    crate::stack::boxed(|| composites_json(target, role, |r| r.client.is_none()))
+                        .await
                 }
                 (["composites", "clients", client], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
@@ -1058,7 +1065,10 @@ pub async fn container(
                     if target.client_by_id(client).is_none() {
                         return not_found(target, "Could not find client");
                     }
-                    composites_json(target, role, |r| r.client.as_deref() == Some(*client)).await
+                    crate::stack::boxed(|| {
+                        composites_json(target, role, |r| r.client.as_deref() == Some(*client))
+                    })
+                    .await
                 }
                 (["composites", "realm"] | ["composites", "clients", _], _) => {
                     mismatch(target, method)
@@ -1073,7 +1083,7 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    users_in_role(request, auth, target, role).await
+                    crate::stack::boxed(|| users_in_role(request, auth, target, role)).await
                 }
                 (["groups"], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
@@ -1082,7 +1092,7 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    groups_in_role(request, target, role).await
+                    crate::stack::boxed(|| groups_in_role(request, target, role)).await
                 }
                 (["users" | "groups"], _) => mismatch(target, method),
                 (["management", "permissions"], "GET" | "PUT") => {
@@ -1103,11 +1113,13 @@ pub async fn container(
                     let Some(role) = find() else {
                         return not_found(target, "Could not find role");
                     };
-                    management_answer(
-                        target,
-                        crate::authz::admin_permissions_v1::Object::Role(&role.id),
-                        req,
-                    )
+                    crate::stack::boxed(|| {
+                        management_answer(
+                            target,
+                            crate::authz::admin_permissions_v1::Object::Role(&role.id),
+                            req,
+                        )
+                    })
                     .await
                 }
                 (["management", "permissions"], _) => mismatch(target, method),
@@ -1133,8 +1145,8 @@ async fn list(
     // A client's roles by `CLIENT` (indexed); the realm's roles still from the realm's every role (`REALM_ID` has no
     // index in Keycloak's schema, and the answer lists or searches them all anyway).
     let roles = match c {
-        Container::Client(client) => of_client(target, &client.id).await,
-        Container::Realm => load(target).await,
+        Container::Client(client) => crate::stack::boxed(|| of_client(target, &client.id)).await,
+        Container::Realm => crate::stack::boxed(|| load(target)).await,
     };
     let roles = match roles {
         Ok(r) => r,
@@ -1143,7 +1155,10 @@ async fn list(
     // `getRealmRoles` / `getClientRoles` / `searchFor...Roles`: `order by role.name` in the database collation; the
     // unpaged list comes from the role cache's `HashSet`, so any order is the oracle's there.
     let mut members = of_container(&roles, c);
-    if let Err(e) = crate::storage::collation::sort_by_key(&mut members, |r| r.name.as_str()).await
+    if let Err(e) = crate::stack::boxed(|| {
+        crate::storage::collation::sort_by_key(&mut members, |r| r.name.as_str())
+    })
+    .await
     {
         return server_error(&e);
     }
@@ -1173,7 +1188,7 @@ async fn list(
         if brief_rep {
             items.push(brief(target, r));
         } else {
-            match full(target, r).await {
+            match crate::stack::boxed(|| full(target, r)).await {
                 Ok(j) => items.push(j),
                 Err(e) => return server_error(&e),
             }
@@ -1188,7 +1203,7 @@ async fn composites_json(
     role: &RoleData,
     keep: impl Fn(&RoleData) -> bool,
 ) -> Response {
-    let children = match with_ids(target, &role.composites).await {
+    let children = match crate::stack::boxed(|| with_ids(target, &role.composites)).await {
         Ok(c) => c,
         Err(e) => return server_error(&e),
     };
@@ -1284,7 +1299,7 @@ async fn create(
         Container::Realm => None,
         Container::Client(cl) => Some(cl.id.as_str()),
     };
-    let duplicate = match named(target, client, &name).await {
+    let duplicate = match crate::stack::boxed(|| named(target, client, &name)).await {
         Ok(r) => r.is_some(),
         Err(e) => return server_error(&e),
     };
@@ -1323,7 +1338,7 @@ async fn create(
             let mut found: Vec<RoleData> = Vec::new();
             for n in names {
                 let Some(n) = json_text(n) else { continue };
-                let stored = match named(target, None, &n).await {
+                let stored = match crate::stack::boxed(|| named(target, None, &n)).await {
                     Ok(r) => r,
                     Err(e) => return server_error(&e),
                 };
@@ -1358,10 +1373,11 @@ async fn create(
                 if let Json::Array(names) = names {
                     for n in names {
                         let Some(n) = json_text(n) else { continue };
-                        let stored = match named(target, Some(&cl.id), &n).await {
-                            Ok(r) => r,
-                            Err(e) => return server_error(&e),
-                        };
+                        let stored =
+                            match crate::stack::boxed(|| named(target, Some(&cl.id), &n)).await {
+                                Ok(r) => r,
+                                Err(e) => return server_error(&e),
+                            };
                         let Some(r) = stored else {
                             return error_message_in(
                                 Some(target),
@@ -1398,7 +1414,7 @@ async fn create(
         &path,
     )
     .representation(role_event_json(&body, Some(&id)));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     let location = super::location::below(request, &encode_path_segment_as_is(&name));
@@ -1452,18 +1468,21 @@ async fn update(
     let mut set: Vec<(&'static str, Value)> = Vec::new();
     if name.as_deref() != Some(role.name.as_str()) {
         if let Some(n) = &name {
-            let taken = match named(target, role.client.as_deref(), n).await {
+            let taken = match crate::stack::boxed(|| named(target, role.client.as_deref(), n)).await
+            {
                 Ok(r) => r.is_some(),
                 Err(e) => return server_error(&e),
             };
             if taken {
                 // The unique key (`NAME`, `CLIENT_REALM_CONSTRAINT`) fails at the commit's flush, outside the
                 // `ModelDuplicateException` catch: `KeycloakErrorHandler`'s generic duplicate answer.
-                crate::storage::h2::flush_violation(
-                    crate::storage::h2::statements::ROLE_UPDATE,
-                    vec![("id", serde_json::json!(role.id))],
-                    vec![("name", serde_json::json!(n))],
-                )
+                crate::stack::boxed(|| {
+                    crate::storage::h2::flush_violation(
+                        crate::storage::h2::statements::ROLE_UPDATE,
+                        vec![("id", serde_json::json!(role.id))],
+                        vec![("name", serde_json::json!(n))],
+                    )
+                })
                 .await;
                 return error(
                     Some(target),
@@ -1515,7 +1534,7 @@ async fn update(
         ));
     }
     if let Some(attrs) = string_lists(members, "attributes") {
-        let current = match attributes(&role.id).await {
+        let current = match crate::stack::boxed(|| attributes(&role.id)).await {
             Ok(a) => a,
             Err(e) => return server_error(&e),
         };
@@ -1547,7 +1566,7 @@ async fn update(
         &relative_path(request, target),
     )
     .representation(role_event_json(body, None));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -1591,7 +1610,7 @@ async fn add_composites(
         let Some(id) = text_of(members, "id") else {
             return not_found(target, "Could not find composite role");
         };
-        let child = match with_id(target, &id).await {
+        let child = match crate::stack::boxed(|| with_id(target, &id)).await {
             Ok(r) => r,
             Err(e) => return server_error(&e),
         };
@@ -1615,7 +1634,7 @@ async fn add_composites(
         &relative_path(request, target),
     )
     .representation(roles_event_json(&items));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -1636,7 +1655,7 @@ async fn delete_composites(
     for item in &items {
         let members = item.members().unwrap_or_default();
         let child = match text_of(members, "id") {
-            Some(id) => match with_id(target, &id).await {
+            Some(id) => match crate::stack::boxed(|| with_id(target, &id)).await {
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             },
@@ -1662,7 +1681,7 @@ async fn delete_composites(
         &relative_path(request, target),
     )
     .representation(roles_event_json(&items));
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -1691,20 +1710,23 @@ async fn users_in_role(
     let mut users = Vec::new();
     for m in rows.iter() {
         // The local storage's members, unvalidated: `importValidation` runs over the page (`members_json`).
-        match crate::users::stored_in(&target.id, m.str("user_id")).await {
+        match crate::stack::boxed(|| crate::users::stored_in(&target.id, m.str("user_id"))).await {
             Ok(Some(u)) => users.push(u),
             Ok(_) => {}
             Err(e) => return server_error(&e),
         }
     }
     // `ORDER BY username` (`JpaUserProvider.java:776`), in the store's collation.
-    if let Err(e) =
-        crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str()).await
+    if let Err(e) = crate::stack::boxed(|| {
+        crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str())
+    })
+    .await
     {
         return server_error(&e);
     }
     // `UserStorageManager.getRoleMembersStream`: the local members, then each `ldap` component's mappers'.
-    match crate::ldap::mapper_members(target, &role.name, None, true).await {
+    match crate::stack::boxed(|| crate::ldap::mapper_members(target, &role.name, None, true)).await
+    {
         Ok(more) => users.extend(more),
         Err(e) => return server_error(&e),
     }
@@ -1724,7 +1746,7 @@ async fn users_in_role(
         if !id.starts_with("f:") {
             continue;
         }
-        match crate::users::by_id(id).await {
+        match crate::stack::boxed(|| crate::users::by_id(id)).await {
             Ok(Some(u)) => users.push(u),
             Ok(None) => {}
             Err(e) => return server_error(&e),
@@ -1739,10 +1761,13 @@ async fn users_in_role(
         });
     }
     let users = paginate(users, Some(first), Some(max));
-    let items = match super::users::members_json(target, &p, &users, brief_rep).await {
-        Ok(items) => items,
-        Err(e) => return super::users::server_error(&e),
-    };
+    let items =
+        match crate::stack::boxed(|| super::users::members_json(target, &p, &users, brief_rep))
+            .await
+        {
+            Ok(items) => items,
+            Err(e) => return super::users::server_error(&e),
+        };
     entity(Some(target), format!("[{}]", items.join(",")))
 }
 
@@ -1764,7 +1789,7 @@ async fn groups_in_role(request: &Request, target: &Realm, role: &RoleData) -> R
     let ids: Vec<String> = rows.iter().map(|m| m.str("group_id").to_owned()).collect();
     let mut groups = Vec::new();
     for id in paginate(ids, Some(first), Some(max)) {
-        match super::groups::load_group(target, &id).await {
+        match crate::stack::boxed(|| super::groups::load_group(target, &id)).await {
             Ok(Some(g)) => groups.push(g),
             Ok(None) => {}
             Err(e) => return server_error(&e),
@@ -1773,7 +1798,7 @@ async fn groups_in_role(request: &Request, target: &Realm, role: &RoleData) -> R
     groups.sort_by(|a, b| java_cmp(&a.name, &b.name));
     let mut items = Vec::new();
     for g in &groups {
-        match super::groups::representation(target, g, !brief_rep).await {
+        match crate::stack::boxed(|| super::groups::representation(target, g, !brief_rep)).await {
             Ok(j) => items.push(j),
             Err(e) => return server_error(&e),
         }
@@ -1808,7 +1833,7 @@ pub async fn by_id_resource(
     let [id, tail @ ..] = segs.as_slice() else {
         return error(Some(target), 404, NOT_FOUND);
     };
-    let role = match with_id(target, id).await {
+    let role = match crate::stack::boxed(|| with_id(target, id)).await {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1820,7 +1845,7 @@ pub async fn by_id_resource(
             if let Err(r) = p.require(can_view(&p, role)) {
                 return r;
             }
-            match full(target, role).await {
+            match crate::stack::boxed(|| full(target, role)).await {
                 Ok(j) => entity(Some(target), j),
                 Err(e) => server_error(&e),
             }
@@ -1862,7 +1887,7 @@ pub async fn by_id_resource(
                 Ok(w) => writes.extend(w),
                 Err(e) => return server_error(&e),
             }
-            if let Err(r) = commit(target, writes, Some(&ev)).await {
+            if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
                 return r;
             }
             super::no_content_with(request, Some(target), true)
@@ -1877,7 +1902,7 @@ pub async fn by_id_resource(
             if let Err(r) = p.require(can_manage(&p, role)) {
                 return r;
             }
-            update(request, auth, target, role, &body).await
+            crate::stack::boxed(|| update(request, auth, target, role, &body)).await
         }
         ([], _) => mismatch(target, method),
         (["composites"], "GET") => {
@@ -1891,10 +1916,10 @@ pub async fn by_id_resource(
                 return error(Some(target), 404, NOT_FOUND);
             };
             if search.is_none() && first.is_none() && max.is_none() {
-                return composites_json(target, role, |_| true).await;
+                return crate::stack::boxed(|| composites_json(target, role, |_| true)).await;
             }
             // `getRoleIdsFromIdList` / `getRoleIdsByNameContainingFromIdList`: ordered by name, then paged.
-            let children = match with_ids(target, &role.composites).await {
+            let children = match crate::stack::boxed(|| with_ids(target, &role.composites)).await {
                 Ok(c) => c,
                 Err(e) => return server_error(&e),
             };
@@ -1903,8 +1928,10 @@ pub async fn by_id_resource(
                 let pattern = format!("%{}%", s.to_lowercase());
                 children.retain(|r| like(&r.name.to_lowercase(), &pattern));
             }
-            if let Err(e) =
-                crate::storage::collation::sort_by_key(&mut children, |r| r.name.as_str()).await
+            if let Err(e) = crate::stack::boxed(|| {
+                crate::storage::collation::sort_by_key(&mut children, |r| r.name.as_str())
+            })
+            .await
             {
                 return server_error(&e);
             }
@@ -1923,7 +1950,7 @@ pub async fn by_id_resource(
             if let Err(r) = p.require(can_manage(&p, role)) {
                 return r;
             }
-            add_composites(request, auth, target, role, body).await
+            crate::stack::boxed(|| add_composites(request, auth, target, role, body)).await
         }
         (["composites"], "DELETE") => {
             let body = match bind_roles(request) {
@@ -1934,7 +1961,7 @@ pub async fn by_id_resource(
             if let Err(r) = p.require(can_manage(&p, role)) {
                 return r;
             }
-            delete_composites(request, auth, target, role, body).await
+            crate::stack::boxed(|| delete_composites(request, auth, target, role, body)).await
         }
         (["composites"], _) => mismatch(target, method),
         (["composites", "realm"], "GET") => {
@@ -1942,7 +1969,7 @@ pub async fn by_id_resource(
             if let Err(r) = p.require(can_view(&p, role)) {
                 return r;
             }
-            composites_json(target, role, |r| r.client.is_none()).await
+            crate::stack::boxed(|| composites_json(target, role, |r| r.client.is_none())).await
         }
         (["composites", "clients", client], "GET") => {
             let Some(role) = role else { return missing() };
@@ -1952,7 +1979,10 @@ pub async fn by_id_resource(
             if target.client_by_id(client).is_none() {
                 return not_found(target, "Could not find client");
             }
-            composites_json(target, role, |r| r.client.as_deref() == Some(*client)).await
+            crate::stack::boxed(|| {
+                composites_json(target, role, |r| r.client.as_deref() == Some(*client))
+            })
+            .await
         }
         (["composites", "realm"] | ["composites", "clients", _], _) => mismatch(target, method),
         (["management", "permissions"], "GET" | "PUT") => {
@@ -1971,11 +2001,13 @@ pub async fn by_id_resource(
             if let Err(r) = p.require(allowed) {
                 return r;
             }
-            management_answer(
-                target,
-                crate::authz::admin_permissions_v1::Object::Role(&role.id),
-                req,
-            )
+            crate::stack::boxed(|| {
+                management_answer(
+                    target,
+                    crate::authz::admin_permissions_v1::Object::Role(&role.id),
+                    req,
+                )
+            })
             .await
         }
         (["management", "permissions"], _) => mismatch(target, method),

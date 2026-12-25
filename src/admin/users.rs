@@ -290,16 +290,16 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let not_allowed = || error(Some(target), 405, METHOD_NOT_ALLOWED);
     match (segs.as_slice(), method) {
-        ([], "GET") => list(request, auth, target).await,
-        ([], "POST") => create(request, auth, target).await,
+        ([], "GET") => crate::stack::boxed(|| list(request, auth, target)).await,
+        ([], "POST") => crate::stack::boxed(|| create(request, auth, target)).await,
         ([], _) => not_allowed(),
-        (["count"], "GET") => count(request, auth, target).await,
+        (["count"], "GET") => crate::stack::boxed(|| count(request, auth, target)).await,
         (["profile"], "GET") => profile_get(auth, target),
-        (["profile"], "PUT") => profile_put(request, auth, target).await,
+        (["profile"], "PUT") => crate::stack::boxed(|| profile_put(request, auth, target)).await,
         (["profile"], _) => not_allowed(),
         (["profile", "metadata"], "GET") => profile_metadata(auth, target),
         (["profile", "metadata"], _) => not_allowed(),
-        _ => user_resource(request, auth, target, &segs, method).await,
+        _ => crate::stack::boxed(|| user_resource(request, auth, target, &segs, method)).await,
     }
 }
 
@@ -317,7 +317,7 @@ async fn user_resource(
         [id, tail @ ..] => {
             let p = auth.on(target);
             // `getUserById(realm, id)` validates the realm's user only (`users::by_id_in`, `validateUser`).
-            let mut user = match users::by_id_in(&target.id, id).await {
+            let mut user = match crate::stack::boxed(|| users::by_id_in(&target.id, id)).await {
                 Ok(Some(u)) => u,
                 Ok(_) => {
                     let thrown = if p.can_query_users() {
@@ -330,7 +330,7 @@ async fn user_resource(
                 Err(e) => return server_error(&e),
             };
             // `ReadOnlyUserModelDelegate(user, false)`: `isEnabled()` answers false.
-            match read_only(target, &user).await {
+            match crate::stack::boxed(|| read_only(target, &user)).await {
                 Ok(true) => user.enabled = false,
                 Ok(false) => {}
                 Err(e) => return server_error(&e),
@@ -351,35 +351,33 @@ async fn user_resource(
             };
             // Awaited through `boxed`, as in `admin::sub_resource`: inline arms made this poll frame 166 KB.
             match (tail, method) {
-                ([], "GET") => crate::main_plane::boxed(|| get(request, auth, target, &user)).await,
-                ([], "PUT") => {
-                    crate::main_plane::boxed(|| update(request, auth, target, &user)).await
-                }
+                ([], "GET") => crate::stack::boxed(|| get(request, auth, target, &user)).await,
+                ([], "PUT") => crate::stack::boxed(|| update(request, auth, target, &user)).await,
                 ([], "DELETE") => {
-                    crate::main_plane::boxed(|| delete(request, auth, target, &user)).await
+                    crate::stack::boxed(|| delete(request, auth, target, &user)).await
                 }
                 ([], "POST") => error(Some(target), 404, NOT_FOUND),
                 ([], _) => not_allowed(),
                 (["reset-password"], "PUT") => {
-                    crate::main_plane::boxed(|| reset_password(request, auth, target, &user)).await
+                    crate::stack::boxed(|| reset_password(request, auth, target, &user)).await
                 }
                 (["reset-password"], _) => mismatch(),
                 (["execute-actions-email"], "PUT") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         action_emails::execute_actions_email(request, auth, target, &user)
                     })
                     .await
                 }
                 (["execute-actions-email"], _) => mismatch(),
                 (["reset-password-email"], "PUT") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         action_emails::reset_password_email(request, auth, target, &user)
                     })
                     .await
                 }
                 (["reset-password-email"], _) => mismatch(),
                 (["send-verify-email"], "PUT") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         action_emails::send_verify_email(request, auth, target, &user)
                     })
                     .await
@@ -388,78 +386,75 @@ async fn user_resource(
                 (["credentials"], "GET") => Box::pin(credentials(auth, target, &user)).await,
                 (["credentials"], _) => mismatch(),
                 (["credentials", cid], "DELETE") => {
-                    crate::main_plane::boxed(|| {
-                        remove_credential(request, auth, target, &user, cid)
-                    })
-                    .await
+                    crate::stack::boxed(|| remove_credential(request, auth, target, &user, cid))
+                        .await
                 }
                 (["credentials", _], _) => mismatch(),
                 (["credentials", cid, "userLabel"], "PUT") => {
-                    crate::main_plane::boxed(|| credential_label(request, auth, target, &user, cid))
+                    crate::stack::boxed(|| credential_label(request, auth, target, &user, cid))
                         .await
                 }
                 (["credentials", _, "userLabel"], _) => mismatch(),
                 (["credentials", cid, "moveToFirst"], "POST") => {
-                    crate::main_plane::boxed(|| {
-                        move_credential(request, auth, target, &user, cid, None)
-                    })
-                    .await
+                    crate::stack::boxed(|| move_credential(request, auth, target, &user, cid, None))
+                        .await
                 }
                 (["credentials", _, "moveToFirst"], _) => mismatch(),
                 (["credentials", cid, "moveAfter", after], "POST") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         move_credential(request, auth, target, &user, cid, Some(after))
                     })
                     .await
                 }
                 (["credentials", _, "moveAfter", _], _) => mismatch(),
                 (["groups"], "GET") => {
-                    crate::main_plane::boxed(|| groups(request, auth, target, &user)).await
+                    crate::stack::boxed(|| groups(request, auth, target, &user)).await
                 }
                 (["groups"], _) => mismatch(),
                 (["groups", "count"], "GET") => {
-                    crate::main_plane::boxed(|| groups_count(request, auth, target, &user)).await
+                    crate::stack::boxed(|| groups_count(request, auth, target, &user)).await
                 }
                 (["groups", gid], "PUT" | "DELETE") => {
-                    crate::main_plane::boxed(|| membership(request, auth, target, &user, gid)).await
+                    crate::stack::boxed(|| membership(request, auth, target, &user, gid)).await
                 }
                 (["groups", _], _) => mismatch(),
                 (["impersonation"], "POST") => {
-                    crate::main_plane::boxed(|| {
-                        user_sessions::impersonate(request, auth, target, &user)
-                    })
-                    .await
+                    crate::stack::boxed(|| user_sessions::impersonate(request, auth, target, &user))
+                        .await
                 }
                 (["impersonation"], _) => mismatch(),
                 (["sessions"], "GET") => {
-                    crate::main_plane::boxed(|| user_sessions::sessions(auth, target, &user)).await
+                    crate::stack::boxed(|| user_sessions::sessions(auth, target, &user)).await
                 }
                 (["sessions"], _) => mismatch(),
                 (["offline-sessions", client], "GET") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         user_sessions::offline_sessions(auth, target, &user, client)
                     })
                     .await
                 }
                 (["offline-sessions", _], _) => mismatch(),
                 (["consents"], "GET") => {
-                    crate::main_plane::boxed(|| user_sessions::consents(auth, target, &user)).await
+                    crate::stack::boxed(|| user_sessions::consents(auth, target, &user)).await
                 }
                 (["consents"], _) => mismatch(),
                 (["consents", client], "DELETE") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         user_sessions::revoke_consent(request, auth, target, &user, client)
                     })
                     .await
                 }
                 (["consents", _], _) => mismatch(),
                 (["logout"], "POST") => {
-                    crate::main_plane::boxed(|| user_sessions::logout(request, auth, target, &user))
+                    crate::stack::boxed(|| user_sessions::logout(request, auth, target, &user))
                         .await
                 }
                 (["logout"], _) => mismatch(),
                 (["disable-credential-types"], "PUT") => {
-                    user_sessions::disable_credential_types(request, auth, target, &user).await
+                    crate::stack::boxed(|| {
+                        user_sessions::disable_credential_types(request, auth, target, &user)
+                    })
+                    .await
                 }
                 (["disable-credential-types"], _) => mismatch(),
                 (["configured-user-storage-credential-types"], "GET") => {
@@ -467,22 +462,22 @@ async fn user_resource(
                 }
                 (["configured-user-storage-credential-types"], _) => mismatch(),
                 (["unmanagedAttributes"], "GET") => {
-                    user_sessions::unmanaged_attributes(auth, target, &user).await
+                    crate::stack::boxed(|| user_sessions::unmanaged_attributes(auth, target, &user))
+                        .await
                 }
                 (["unmanagedAttributes"], _) => mismatch(),
                 (["federated-identity"], "GET") => {
-                    crate::main_plane::boxed(|| federated_identities::get(auth, target, &user))
-                        .await
+                    crate::stack::boxed(|| federated_identities::get(auth, target, &user)).await
                 }
                 (["federated-identity"], _) => mismatch(),
                 (["federated-identity", alias], "POST") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         federated_identities::add(request, auth, target, &user, alias)
                     })
                     .await
                 }
                 (["federated-identity", alias], "DELETE") => {
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         federated_identities::remove(request, auth, target, &user, alias)
                     })
                     .await
@@ -490,7 +485,7 @@ async fn user_resource(
                 (["federated-identity", _], _) => mismatch(),
                 (["role-mappings", rest @ ..], _) => {
                     let owner = super::role_mappings::Owner::User(Box::new(user));
-                    crate::main_plane::boxed(|| {
+                    crate::stack::boxed(|| {
                         super::role_mappings::handle(request, auth, target, owner, rest, method)
                     })
                     .await
@@ -599,7 +594,8 @@ pub(crate) async fn decorated_representation(
     user: &User,
     kind: Kind,
 ) -> Result<String, String> {
-    let profile = decorated_profile(target, user, own_attributes(user)).await?;
+    let profile =
+        crate::stack::boxed(|| decorated_profile(target, user, own_attributes(user))).await?;
     Ok(representation_with(p, user, kind, true, None, &profile))
 }
 
@@ -642,18 +638,18 @@ pub(crate) fn entry_dn_writes(user_id: &str, dn: &str) -> [Write; 2] {
 /// organization (`isReadOnlyOrganizationMember`).
 pub(crate) async fn read_only(target: &Realm, user: &User) -> Result<bool, String> {
     // Boxed: the login paths call this deep inside their async chains (debug-build stack).
-    if crate::main_plane::boxed(|| crate::oidc::organization::read_only_member(target, user))
-        .await?
-    {
+    if crate::stack::boxed(|| crate::oidc::organization::read_only_member(target, user)).await? {
         return Ok(true);
     }
     let Some(link) = user.federation_link.as_deref() else {
         return Ok(false);
     };
-    Ok(super::components::disabled_user_storage(target)
-        .await?
-        .iter()
-        .any(|id| id == link))
+    Ok(
+        crate::stack::boxed(|| super::components::disabled_user_storage(target))
+            .await?
+            .iter()
+            .any(|id| id == link),
+    )
 }
 
 /// `ReadOnlyUserModelDelegate.readOnlyException(detail)`.
@@ -681,7 +677,7 @@ pub(crate) async fn decorated_profile<'a>(
     if user.federation_link.is_none() {
         return Ok(Profile::new(target, Some(user), attributes));
     }
-    let providers = super::components::enabled_user_storage(target).await?;
+    let providers = crate::stack::boxed(|| super::components::enabled_user_storage(target)).await?;
     Profile::decorated(target, user, attributes, storage_of(&providers, user))
 }
 
@@ -961,19 +957,20 @@ pub(crate) async fn members_json(
     brief: bool,
 ) -> Result<Vec<String>, String> {
     let disabled = if members.iter().any(|u| u.federation_link.is_some()) {
-        super::components::disabled_user_storage(target).await?
+        crate::stack::boxed(|| super::components::disabled_user_storage(target)).await?
     } else {
         Vec::new()
     };
     let mut out = Vec::with_capacity(members.len());
     for u in members {
-        let Some(mut u) = users::validate_user(u.clone()).await? else {
+        let Some(mut u) = crate::stack::boxed(|| users::validate_user(u.clone())).await? else {
             continue;
         };
         if u.federation_link
             .as_ref()
             .is_some_and(|l| disabled.contains(l))
-            || crate::oidc::organization::read_only_member(target, &u).await?
+            || crate::stack::boxed(|| crate::oidc::organization::read_only_member(target, &u))
+                .await?
         {
             u.enabled = false;
         }
@@ -1058,7 +1055,7 @@ pub(crate) async fn partially_evaluated(
     let Some(filter) = p.users_filter() else {
         return Ok(users);
     };
-    let groups = memberships(p.target()).await?;
+    let groups = crate::stack::boxed(|| memberships(p.target())).await?;
     Ok(users
         .into_iter()
         .filter(|u| filter.allows(&u.id, groups.get(&u.id).map_or(&[][..], Vec::as_slice)))
@@ -1225,7 +1222,7 @@ pub(crate) async fn search(
     let exact = get("exact").is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let include_service_accounts =
         get("includeServiceAccount").is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    let mut users = candidates(&target.id).await?;
+    let mut users = crate::stack::boxed(|| candidates(&target.id)).await?;
     let mut attribute_filters: Vec<(String, String)> = Vec::new();
     // `root.join("federatedIdentities")`: one join, so every identity provider predicate holds on the same link.
     let mut idp_filters: Vec<(&'static str, String)> = Vec::new();
@@ -1336,7 +1333,10 @@ pub(crate) async fn search(
         }
         users = kept;
     }
-    crate::storage::collation::sort_by_key(&mut users, |c| c.username.as_str()).await?;
+    crate::stack::boxed(|| {
+        crate::storage::collation::sort_by_key(&mut users, |c| c.username.as_str())
+    })
+    .await?;
     Ok(users)
 }
 
@@ -1349,9 +1349,13 @@ async fn ldap_listed(
     needed: Option<usize>,
     out: &mut Vec<custom_storage::Listed>,
 ) -> Result<(), String> {
-    for found in crate::ldap::searched(target, params, before, needed).await? {
+    for found in
+        crate::stack::boxed(|| crate::ldap::searched(target, params, before, needed)).await?
+    {
         let user = match found {
-            crate::ldap::Found::Local(id) => users::imported_uncached(&id).await?,
+            crate::ldap::Found::Local(id) => {
+                crate::stack::boxed(|| users::imported_uncached(&id)).await?
+            }
             crate::ldap::Found::Federated(u) => Some(*u),
         };
         if let Some(u) = user {
@@ -1377,11 +1381,12 @@ async fn search_with_storage(
     params: &[(String, String)],
     needed: Option<usize>,
 ) -> Result<Vec<Candidate>, String> {
-    let mut users = search(target, params).await?;
+    let mut users = crate::stack::boxed(|| search(target, params)).await?;
     // The storage providers in component priority order (`UserStorageManager.getEnabledStorageProviders`): the custom components each, the `ldap` ones as one block at their lowest priority, after the custom
     // ones on a tie (the order `registrar` uses). Boundary: `ldap` components interleaved with custom ones of
     // priorities between theirs are listed together.
-    let blocks = custom_storage::listed_by_component(&target.id, params).await?;
+    let blocks =
+        crate::stack::boxed(|| custom_storage::listed_by_component(&target.id, params)).await?;
     let ldap_priority = crate::ldap::providers(target)
         .iter()
         .map(|p| {
@@ -1395,6 +1400,21 @@ async fn search_with_storage(
     for (priority, listed) in blocks {
         if !ldap_done && ldap_priority.is_some_and(|l| l < priority) {
             ldap_done = true;
+            crate::stack::boxed(|| {
+                ldap_listed(
+                    target,
+                    params,
+                    users.len() + storage_users.len(),
+                    needed,
+                    &mut storage_users,
+                )
+            })
+            .await?;
+        }
+        storage_users.extend(listed);
+    }
+    if !ldap_done {
+        crate::stack::boxed(|| {
             ldap_listed(
                 target,
                 params,
@@ -1402,18 +1422,7 @@ async fn search_with_storage(
                 needed,
                 &mut storage_users,
             )
-            .await?;
-        }
-        storage_users.extend(listed);
-    }
-    if !ldap_done {
-        ldap_listed(
-            target,
-            params,
-            users.len() + storage_users.len(),
-            needed,
-            &mut storage_users,
-        )
+        })
         .await?;
     }
     for u in storage_users {
@@ -1544,16 +1553,16 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
                 (_, m) if m >= 0 => Some(m as usize),
                 _ => None,
             };
-            match search_with_storage(target, &params, needed).await {
+            match crate::stack::boxed(|| search_with_storage(target, &params, needed)).await {
                 Ok(users) => {
-                    let users = match partially_evaluated(&p, users).await {
+                    let users = match crate::stack::boxed(|| partially_evaluated(&p, users)).await {
                         Ok(u) => u,
                         Err(e) => return server_error(&e),
                     };
                     let users = if v1_groups.is_empty() {
                         users
                     } else {
-                        match v1_group_members(users, &v1_groups).await {
+                        match crate::stack::boxed(|| v1_group_members(users, &v1_groups)).await {
                             Ok(u) => u,
                             Err(e) => return server_error(&e),
                         }
@@ -1605,7 +1614,7 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
     let mut disabled: Option<Vec<String>> = None;
     let mut items = Vec::new();
     for id in found {
-        let mut user = match users::by_id_in(&target.id, &id).await {
+        let mut user = match crate::stack::boxed(|| users::by_id_in(&target.id, &id)).await {
             // `importValidation` of the query's users (`users::by_id_in` validates): a removed one drops out of the page.
             Ok(Some(u)) => u,
             Ok(_) => continue,
@@ -1621,11 +1630,11 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         }
         let kind = if brief { Kind::Brief } else { Kind::Listed };
         if user.federation_link.is_some() && storage.is_none() {
-            match super::components::enabled_user_storage(target).await {
+            match crate::stack::boxed(|| super::components::enabled_user_storage(target)).await {
                 Ok(s) => storage = Some(s),
                 Err(e) => return server_error(&e),
             }
-            match super::components::disabled_user_storage(target).await {
+            match crate::stack::boxed(|| super::components::disabled_user_storage(target)).await {
                 Ok(d) => disabled = Some(d),
                 Err(e) => return server_error(&e),
             }
@@ -1637,7 +1646,9 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
             user.enabled = false;
         }
         // A managed member of a disabled organization (`isReadOnlyOrganizationMember`).
-        match crate::oidc::organization::read_only_member(target, &user).await {
+        match crate::stack::boxed(|| crate::oidc::organization::read_only_member(target, &user))
+            .await
+        {
             Ok(true) => user.enabled = false,
             Ok(false) => {}
             Err(e) => return server_error(&e),
@@ -1669,7 +1680,7 @@ async fn count(request: &Request, auth: &AdminAuth, target: &Realm) -> Response 
     if let Some(s) = query_param(request, "search")
         && let Some(id) = s.strip_prefix("id:")
     {
-        let found = match users::by_id_in(&target.id, id.trim()).await {
+        let found = match crate::stack::boxed(|| users::by_id_in(&target.id, id.trim())).await {
             Ok(u) => u.is_some_and(|u| p.can_view_user(&u)),
             Err(e) => return server_error(&e),
         };
@@ -1688,13 +1699,13 @@ async fn count(request: &Request, auth: &AdminAuth, target: &Realm) -> Response 
     } else {
         None
     };
-    let users = match search(target, &params).await {
-        Ok(users) => partially_evaluated(&p, users).await,
+    let users = match crate::stack::boxed(|| search(target, &params)).await {
+        Ok(users) => crate::stack::boxed(|| partially_evaluated(&p, users)).await,
         Err(e) => Err(e),
     };
     let restricted = v1_groups.is_some();
     let users = match (users, v1_groups) {
-        (Ok(users), Some(groups)) => v1_group_members(users, &groups).await,
+        (Ok(users), Some(groups)) => crate::stack::boxed(|| v1_group_members(users, &groups)).await,
         (users, None) => users,
         (Err(e), _) => Err(e),
     };
@@ -1703,7 +1714,7 @@ async fn count(request: &Request, auth: &AdminAuth, target: &Realm) -> Response 
     let storage = if restricted {
         Ok(0)
     } else {
-        custom_storage::counted(&target.id, &params).await
+        crate::stack::boxed(|| custom_storage::counted(&target.id, &params)).await
     };
     match (users, storage) {
         (Ok(users), Ok(n)) => entity(Some(target), (users.len() + n).to_string()),
@@ -1732,7 +1743,7 @@ async fn get(request: &Request, auth: &AdminAuth, target: &Realm, user: &User) -
     let links = if target.identity_providers.is_empty() {
         None
     } else {
-        match federated_identities::listed(target, &user.id).await {
+        match crate::stack::boxed(|| federated_identities::listed(target, &user.id)).await {
             Ok(links) => {
                 let items: Vec<String> =
                     links.iter().map(federated_identities::Link::json).collect();
@@ -1741,10 +1752,11 @@ async fn get(request: &Request, auth: &AdminAuth, target: &Realm, user: &User) -
             Err(e) => return server_error(&e),
         }
     };
-    let profile = match decorated_profile(target, user, own_attributes(user)).await {
-        Ok(profile) => profile,
-        Err(e) => return server_error(&e),
-    };
+    let profile =
+        match crate::stack::boxed(|| decorated_profile(target, user, own_attributes(user))).await {
+            Ok(profile) => profile,
+            Err(e) => return server_error(&e),
+        };
     entity(
         Some(target),
         representation_with(&p, user, Kind::Single, metadata, links, &profile),
@@ -1808,7 +1820,7 @@ async fn lookup(target: &Realm, names: &[String]) -> Result<Lookup, String> {
     // `KerberosFederationProvider.getUserByUsername` asks the KDC (`isUserAvailable`); keyclaw has no Kerberos
     // client, so it answers as Keycloak does without a reachable KDC (`checkKerberosServerAvailable`).
     // `getUserByEmail` answers null without asking.
-    let kerberos = super::components::enabled_user_storage(target)
+    let kerberos = crate::stack::boxed(|| super::components::enabled_user_storage(target))
         .await?
         .iter()
         .any(|(_, factory)| factory == "kerberos");
@@ -1850,13 +1862,16 @@ async fn lookup(target: &Realm, names: &[String]) -> Result<Lookup, String> {
     // An enabled `dummy` component answers the names its factory's map holds past the local users,
     // whatever became of them (`DummyUserFederationProvider.getUserByUsername`; a gone user is
     // [`dummy_stale_lookup`]'s).
-    if custom_storage::enabled_user_storages(&target.id)
+    if crate::stack::boxed(|| custom_storage::enabled_user_storages(&target.id))
         .await?
         .iter()
         .any(|c| c.provider_id == custom_storage::DUMMY)
     {
         for (name, id) in custom_storage::dummy_entries() {
-            if crate::users::by_id(&id).await?.is_some() {
+            if crate::stack::boxed(|| crate::users::by_id(&id))
+                .await?
+                .is_some()
+            {
                 l.by_username.entry(name.to_lowercase()).or_insert(id);
             }
         }
@@ -1867,7 +1882,7 @@ async fn lookup(target: &Realm, names: &[String]) -> Result<Lookup, String> {
 /// The failure of `getUserByUsername(name)` when the local store lacks the name and an enabled `dummy` component's map
 /// holds it for a user gone from the store ([`custom_storage::dummy_stale`]).
 async fn dummy_stale_lookup(target: &Realm, name: &str) -> Result<Option<String>, String> {
-    if !custom_storage::enabled_user_storages(&target.id)
+    if !crate::stack::boxed(|| custom_storage::enabled_user_storages(&target.id))
         .await?
         .iter()
         .any(|c| c.provider_id == custom_storage::DUMMY)
@@ -1886,7 +1901,11 @@ async fn dummy_stale_lookup(target: &Realm, name: &str) -> Result<Option<String>
             ],
         )
         .await?;
-    if !local.is_empty() || crate::users::by_id(&id).await?.is_some() {
+    if !local.is_empty()
+        || crate::stack::boxed(|| crate::users::by_id(&id))
+            .await?
+            .is_some()
+    {
         return Ok(None);
     }
     Ok(Some(custom_storage::dummy_stale(&id)))
@@ -2664,7 +2683,7 @@ async fn ldap_register(
 /// , through [`crate::ldap::grant_default_role`] and [`crate::ldap::join_default_groups`].
 /// `Err` is the `ModelException` message.
 async fn ldap_proxy_defaults(target: &Realm, id: &str, state: &State) -> Result<(), String> {
-    let defaults = default_groups(target).await?;
+    let defaults = crate::stack::boxed(|| default_groups(target)).await?;
     let user = User {
         id: id.to_owned(),
         realm_id: target.id.clone(),
@@ -2673,8 +2692,8 @@ async fn ldap_proxy_defaults(target: &Realm, id: &str, state: &State) -> Result<
         attributes: state.attributes.clone(),
         ..User::default()
     };
-    crate::ldap::grant_default_role(target, &user).await?;
-    crate::ldap::join_default_groups(target, &user, &defaults).await
+    crate::stack::boxed(|| crate::ldap::grant_default_role(target, &user)).await?;
+    crate::stack::boxed(|| crate::ldap::join_default_groups(target, &user, &defaults)).await
 }
 
 /// The realm's default groups (`realm.getDefaultGroupsStream()`), for [`crate::ldap::join_default_groups`].
@@ -2686,7 +2705,9 @@ pub(crate) async fn default_groups(
         .await?;
     let mut groups = Vec::new();
     for row in rows.iter() {
-        if let Some(group) = super::groups::load_group(target, row.str("group_id")).await? {
+        if let Some(group) =
+            crate::stack::boxed(|| super::groups::load_group(target, row.str("group_id"))).await?
+        {
             groups.push(group);
         }
     }
@@ -2818,10 +2839,11 @@ async fn credential_updates(target: &Realm, link: Option<&str>) -> Result<ValueU
         crate::ldap::PasswordUpdate::Local => return Ok(ValueUpdate::Stored),
         crate::ldap::PasswordUpdate::NotLdap => {}
     }
-    let Some((_, provider)) = super::components::enabled_user_storage(target)
-        .await?
-        .into_iter()
-        .find(|(id, _)| id == link)
+    let Some((_, provider)) =
+        crate::stack::boxed(|| super::components::enabled_user_storage(target))
+            .await?
+            .into_iter()
+            .find(|(id, _)| id == link)
     else {
         return Ok(ValueUpdate::Refused);
     };
@@ -2830,7 +2852,7 @@ async fn credential_updates(target: &Realm, link: Option<&str>) -> Result<ValueU
     }
     // The provider is asked first when it supports the type (`supportsCredentialType`: Kerberos supports passwords
     // with `allowPasswordAuthentication`), and refuses under `READ_ONLY`; otherwise it answers `false`.
-    let read_only = super::components::enabled_kerberos(target)
+    let read_only = crate::stack::boxed(|| super::components::enabled_kerberos(target))
         .await?
         .iter()
         .any(|p| p.id == link && p.read_only && p.allow_password_authentication);
@@ -3142,12 +3164,14 @@ fn relative_path(request: &Request, target: &Realm) -> String {
 }
 
 async fn commit(writes: &[Write]) -> Result<(), Response> {
-    store::backend().execute(writes).await.map_err(|e| {
-        if super::unique_violation(&e) {
-            return error_message_in(None, 409, "User exists with same username or email");
-        }
-        server_error(&e)
-    })
+    crate::stack::boxed(|| store::backend().execute(writes))
+        .await
+        .map_err(|e| {
+            if super::unique_violation(&e) {
+                return error_message_in(None, 409, "User exists with same username or email");
+            }
+            server_error(&e)
+        })
 }
 
 /// `POST users`.
@@ -3169,7 +3193,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     if !p.can_manage_users() {
         let mut groups = Vec::new();
         for path in rep.strings("groups").unwrap_or_default() {
-            match group_by_path(target, &path).await {
+            match crate::stack::boxed(|| group_by_path(target, &path)).await {
                 Ok(Some(gid)) => groups.push(gid),
                 Ok(None) => {}
                 Err(e) => return server_error(&e),
@@ -3187,7 +3211,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     // `DuplicateUsernameValidator` through a `dummy` component whose map holds the name of a user gone from the
     // local store: the JPA adapter fails, uncaught (oracle-verified).
     if let Some(name) = profile.get(up::USERNAME).first() {
-        match dummy_stale_lookup(target, name).await {
+        match crate::stack::boxed(|| dummy_stale_lookup(target, name)).await {
             Ok(Some(e)) => return server_error(&e),
             Ok(None) => {}
             Err(e) => return server_error(&e),
@@ -3262,12 +3286,13 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     // `UserStorageManager.addUser`: a `user-password-map-arq` component takes the user; without import
     // it is a federated user `f:<component>:<username>` kept in the `fed_user_*` tables. A `dummy` component creates the local user linked to itself and keeps it in its factory's map.
     // the registration providers by priority (`custom` and `ldap` alike).
-    let (registering, ldap_link) = match crate::ldap::registrar(target, &username).await {
-        Ok(Some(crate::ldap::Registrar::Custom(c))) => (Some(c), None),
-        Ok(Some(crate::ldap::Registrar::Ldap(p))) => (None, Some(p.component.id.clone())),
-        Ok(None) => (None, None),
-        Err(e) => return server_error(&e),
-    };
+    let (registering, ldap_link) =
+        match crate::stack::boxed(|| crate::ldap::registrar(target, &username)).await {
+            Ok(Some(crate::ldap::Registrar::Custom(c))) => (Some(c), None),
+            Ok(Some(crate::ldap::Registrar::Ldap(p))) => (None, Some(p.component.id.clone())),
+            Ok(None) => (None, None),
+            Err(e) => return server_error(&e),
+        };
     let dummy = registering
         .as_ref()
         .is_some_and(|c| c.provider_id == custom_storage::DUMMY);
@@ -3275,14 +3300,20 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         .as_ref()
         .filter(|c| !dummy && !c.import_enabled())
     {
-        return create_federated(request, auth, target, &rep, &profile, c, &username).await;
+        return crate::stack::boxed(|| {
+            create_federated(request, auth, target, &rep, &profile, c, &username)
+        })
+        .await;
     }
     // `LDAPStorageProvider.addUser` without import: the `InMemoryUserAdapter` under
     // `f:<component>:<username>`, registered in the directory and kept nowhere else.
     if let Some(link) = ldap_link.as_deref()
         && crate::ldap::provider(target, link).is_some_and(|p| !p.import_enabled())
     {
-        return create_ldap_federated(request, auth, target, &rep, &profile, link, &username).await;
+        return crate::stack::boxed(|| {
+            create_ldap_federated(request, auth, target, &rep, &profile, link, &username)
+        })
+        .await;
     }
     // `LDAPStorageProvider.addUser`: an `ldap` component with `syncRegistrations` under `WRITABLE`
     // registers the user in the directory and links the local user to itself.
@@ -3321,7 +3352,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         }
         // The database's mapping and memberships are written below, as `JpaUserProvider.addUser` grants and joins
         // them as well.
-        if let Err(e) = ldap_proxy_defaults(target, &id, &state).await {
+        if let Err(e) = crate::stack::boxed(|| ldap_proxy_defaults(target, &id, &state)).await {
             return could_not_create(target, &e);
         }
     }
@@ -3365,7 +3396,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         Err(e) => return server_error(&e),
     };
     for path in rep.strings("groups").unwrap_or_default() {
-        match group_by_path(target, &path).await {
+        match crate::stack::boxed(|| group_by_path(target, &path)).await {
             Ok(Some(gid)) => {
                 if !group_ids.contains(&gid) {
                     group_ids.push(gid);
@@ -3387,10 +3418,13 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             ],
         });
     }
-    let values = match credential_updates(target, state.federation_link.as_deref()).await {
-        Ok(r) => r,
-        Err(e) => return server_error(&e),
-    };
+    let values =
+        match crate::stack::boxed(|| credential_updates(target, state.federation_link.as_deref()))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => return server_error(&e),
+        };
     match credential_writes(
         target,
         &id,
@@ -3421,11 +3455,14 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     // Workflows: the role and group events of `addUser`, then the admin event's `USER_CREATED`.
     let created =
         crate::workflows::ResourceEvent::new(crate::workflows::Operation::UserCreated, &id, None);
-    let workflow_events =
-        match crate::workflows::engine::prepare(target, &writes, vec![created]).await {
-            Ok(e) => e,
-            Err(r) => return r,
-        };
+    let workflow_events = match crate::stack::boxed(|| {
+        crate::workflows::engine::prepare(target, &writes, vec![created])
+    })
+    .await
+    {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
     let registered = User {
         id: id.clone(),
         realm_id: target.id.clone(),
@@ -3435,13 +3472,13 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         attributes: state.attributes.clone(),
         ..User::default()
     };
-    if let Err(e) = ldap_password(target, values, &rep, &registered).await {
+    if let Err(e) = crate::stack::boxed(|| ldap_password(target, values, &rep, &registered)).await {
         super::warn(&format!(
             "Could not create user: org.keycloak.models.ModelException: {e}"
         ));
         return error_message_in(Some(target), 400, "Could not create user");
     }
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     if dummy {
@@ -3471,7 +3508,8 @@ pub(crate) async fn import_writes(
     username: &str,
     link: &str,
 ) -> Result<Vec<Write>, String> {
-    import_profile_writes(target, id, username, link, [None, None, None]).await
+    crate::stack::boxed(|| import_profile_writes(target, id, username, link, [None, None, None]))
+        .await
 }
 
 /// [`import_writes`] for a provider that also sets the new user's `[first name, last name, email]` before the link
@@ -3626,10 +3664,10 @@ async fn create_ldap_federated(
     if let Err(e) = Box::pin(ldap_register(target, link, &mut state)).await {
         return ldap_register_failed(target, e);
     }
-    if let Err(e) = ldap_proxy_defaults(target, &id, &state).await {
+    if let Err(e) = crate::stack::boxed(|| ldap_proxy_defaults(target, &id, &state)).await {
         return could_not_create(target, &e);
     }
-    let values = match credential_updates(target, Some(link)).await {
+    let values = match crate::stack::boxed(|| credential_updates(target, Some(link))).await {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -3642,7 +3680,7 @@ async fn create_ldap_federated(
         attributes: state.attributes.clone(),
         ..User::default()
     };
-    if let Err(e) = ldap_password(target, values, rep, &registered).await {
+    if let Err(e) = crate::stack::boxed(|| ldap_password(target, values, rep, &registered)).await {
         super::warn(&format!(
             "Could not create user: org.keycloak.models.ModelException: {e}"
         ));
@@ -3666,12 +3704,15 @@ async fn create_ldap_federated(
     }
     let created =
         crate::workflows::ResourceEvent::new(crate::workflows::Operation::UserCreated, &id, None);
-    let workflow_events =
-        match crate::workflows::engine::prepare(target, &writes, vec![created]).await {
-            Ok(e) => e,
-            Err(r) => return r,
-        };
-    if let Err(r) = commit(&writes).await {
+    let workflow_events = match crate::stack::boxed(|| {
+        crate::workflows::engine::prepare(target, &writes, vec![created])
+    })
+    .await
+    {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     if let Err(r) = crate::workflows::engine::submit_or_timeout(&target.id, workflow_events).await {
@@ -3715,7 +3756,7 @@ async fn create_federated(
     apply_profile(profile, &mut state, false, &[]);
     apply_rep(rep, &mut state, false);
     let mut writes = Vec::new();
-    match custom_storage::index_write(&target.id, &id).await {
+    match crate::stack::boxed(|| custom_storage::index_write(&target.id, &id)).await {
         Ok(w) => writes.extend(w),
         Err(e) => return server_error(&e),
     }
@@ -3781,7 +3822,7 @@ async fn create_federated(
     {
         writes.push(w);
     }
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     custom_storage::map_add(&username);
@@ -3934,7 +3975,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         }
         attributes = map.into_vec();
     }
-    let profile = match decorated_profile(target, user, attributes).await {
+    let profile = match crate::stack::boxed(|| decorated_profile(target, user, attributes)).await {
         Ok(profile) => profile.with_request(request),
         // `catch (Exception me)`: "Could not update user!" (WARN).
         Err(_) => return could_not_update(target),
@@ -3989,7 +4030,8 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
             Err(crate::users::UserError::Failed(e)) => return server_error(&e),
         }
     }
-    match crate::oidc::organization::member_email_check(target, user).await {
+    match crate::stack::boxed(|| crate::oidc::organization::member_email_check(target, user)).await
+    {
         Ok(check) => lookup.organization = check,
         Err(e) => return server_error(&e),
     }
@@ -4021,7 +4063,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
             ),
         );
     }
-    match read_only(target, user).await {
+    match crate::stack::boxed(|| read_only(target, user)).await {
         Ok(true) => {
             if let Some(detail) = &state.touched {
                 return error_message_in(Some(target), 400, &read_only_message(detail, user));
@@ -4077,10 +4119,13 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
             format!(r#"{{"error":"{MESSAGE}","error_description":"{MESSAGE}"}}"#),
         );
     }
-    let values = match credential_updates(target, state.federation_link.as_deref()).await {
-        Ok(r) => r,
-        Err(e) => return server_error(&e),
-    };
+    let values =
+        match crate::stack::boxed(|| credential_updates(target, state.federation_link.as_deref()))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => return server_error(&e),
+        };
     match credential_writes(
         target,
         &user.id,
@@ -4118,13 +4163,13 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     {
         writes.push(w);
     }
-    if let Err(e) = ldap_password(target, values, &rep, user).await {
+    if let Err(e) = crate::stack::boxed(|| ldap_password(target, values, &rep, user)).await {
         super::warn(&format!(
             "Could not update user!: org.keycloak.models.ModelException: {e}"
         ));
         return could_not_update(target);
     }
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     // `FailableHardcodedStorageProvider.Delegate`: the setters also write the provider's static fields.
@@ -4132,7 +4177,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         .federation_link
         .as_deref()
         .is_some_and(|link| custom_storage::is_failable(target, link))
-        && let Ok(Some(written)) = crate::users::local_by_id(&user.id).await
+        && let Ok(Some(written)) = crate::stack::boxed(|| crate::users::local_by_id(&user.id)).await
     {
         custom_storage::failable_write_through(target, &written);
     }
@@ -4204,7 +4249,7 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     }
     // `UserStorageManager.removeUser`: a disabled provider has no `UserRegistrationProvider` instance, so the link
     // is not removed and the removal answers false (rolled back).
-    match read_only(target, user).await {
+    match crate::stack::boxed(|| read_only(target, user)).await {
         Ok(true) => return error_message_in(Some(target), 400, "User couldn't be deleted"),
         Ok(false) => {}
         Err(e) => return server_error(&e),
@@ -4220,7 +4265,7 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     // name from the factory's map at once, and a name the map lacks (renamed since, or dropped already) makes the
     // removal false, rolled back.
     if let Some(link) = user.federation_link.as_deref().filter(|_| !federated) {
-        match custom_storage::is_dummy(link).await {
+        match crate::stack::boxed(|| custom_storage::is_dummy(link)).await {
             Ok(true) if !custom_storage::dummy_remove(&user.username) => {
                 return error_message_in(Some(target), 400, "User couldn't be deleted");
             }
@@ -4244,9 +4289,9 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         }
     }
     let removal = if federated {
-        custom_storage::removal_writes(&user.id).await
+        crate::stack::boxed(|| custom_storage::removal_writes(&user.id)).await
     } else {
-        removal_writes(&user.id).await
+        crate::stack::boxed(|| removal_writes(&user.id)).await
     };
     let mut writes = match removal {
         Ok(w) => w,
@@ -4287,13 +4332,15 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     // An imported user linked to an enabled `user-password-map-arq` component is removed there too
     // (`UserStorageManager.removeUser` asks the linked provider first).
     let linked = match user.federation_link.as_deref() {
-        Some(link) if !federated => match custom_storage::is_user_map(link).await {
-            Ok(m) => m,
-            Err(e) => return server_error(&e),
-        },
+        Some(link) if !federated => {
+            match crate::stack::boxed(|| custom_storage::is_user_map(link)).await {
+                Ok(m) => m,
+                Err(e) => return server_error(&e),
+            }
+        }
         _ => false,
     };
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     // `UserMapStorage.removeUser`: the name leaves the (server-wide) map.
@@ -4340,13 +4387,16 @@ async fn reset_password(
         return bad_request(target, "Empty password not allowed");
     }
     // `updateCredential` asks a read-only Kerberos provider before the password policy runs.
-    let values = match credential_updates(target, user.federation_link.as_deref()).await {
-        Ok(ValueUpdate::ReadOnly(_)) => {
-            return bad_request(target, "Can't reset password as account is read only");
-        }
-        Ok(v) => v,
-        Err(e) => return server_error(&e),
-    };
+    let values =
+        match crate::stack::boxed(|| credential_updates(target, user.federation_link.as_deref()))
+            .await
+        {
+            Ok(ValueUpdate::ReadOnly(_)) => {
+                return bad_request(target, "Can't reset password as account is read only");
+            }
+            Ok(v) => v,
+            Err(e) => return server_error(&e),
+        };
     // A `WRITABLE` `ldap` user's password goes to the directory (its `validatePasswordPolicy` check a
     // `ModelException`); `false` there (the entry is gone) leaves it to the local password provider.
     let mut to_directory = false;
@@ -4404,7 +4454,7 @@ async fn reset_password(
     }
     // `UserMapStorage.updateCredential`: a map user's password goes to the map; nothing is stored.
     let to_map = match user.federation_link.as_deref() {
-        Some(link) => match custom_storage::is_user_map(link).await {
+        Some(link) => match crate::stack::boxed(|| custom_storage::is_user_map(link)).await {
             Ok(m) => m,
             Err(e) => return server_error(&e),
         },
@@ -4430,7 +4480,7 @@ async fn reset_password(
         state.remove_required_action("UPDATE_PASSWORD");
     }
     // A read-only user's `ReadOnlyException` is uncaught here.
-    match read_only(target, user).await {
+    match crate::stack::boxed(|| read_only(target, user)).await {
         Ok(true) => {
             let detail = state.touched.clone().unwrap_or_default();
             return read_only_uncaught(&detail, user);
@@ -4459,7 +4509,7 @@ async fn reset_password(
     {
         writes.push(w);
     }
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     if to_map {
@@ -4476,10 +4526,11 @@ async fn credentials(auth: &AdminAuth, target: &Realm, user: &User) -> Response 
     if let Err(r) = p.require(p.can_view_user(user)) {
         return r;
     }
-    let federated = match crate::ldap::federated_credentials(target, user).await {
-        Ok(f) => f,
-        Err(e) => return server_error(&e),
-    };
+    let federated =
+        match crate::stack::boxed(|| crate::ldap::federated_credentials(target, user)).await {
+            Ok(f) => f,
+            Err(e) => return server_error(&e),
+        };
     let mut items: Vec<String> = user
         .credentials
         .iter()
@@ -4562,7 +4613,7 @@ async fn remove_credential(
     {
         writes.push(w);
     }
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     super::no_content_with(request, Some(target), true)
@@ -4643,7 +4694,7 @@ async fn credential_label(
     if custom_storage::storage_id(&user.id).is_some() {
         writes = custom_storage::federate(&target.id, &user.id, writes);
     }
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     super::no_content_with(request, Some(target), false)
@@ -4702,7 +4753,7 @@ async fn move_credential(
             (c.priority != expected).then(|| credential_priority(c, expected))
         })
         .collect();
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     super::no_content_with(request, Some(target), false)
@@ -4814,11 +4865,11 @@ async fn groups(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         if !p.can_view_group(&g.id) {
             continue;
         }
-        let description = match group_row(target, &g.id).await {
+        let description = match crate::stack::boxed(|| group_row(target, &g.id)).await {
             Ok(r) => r.and_then(|r| r.description),
             Err(e) => return server_error(&e),
         };
-        match group_json(target, g, description.as_deref(), !brief).await {
+        match crate::stack::boxed(|| group_json(target, g, description.as_deref(), !brief)).await {
             Ok(j) => items.push(j),
             Err(e) => return server_error(&e),
         }
@@ -4875,21 +4926,11 @@ async fn membership(
     if let Err(r) = p.require(p.can_manage_group_membership(user)) {
         return r;
     }
-    let (group, organization) = match group_row(target, gid).await {
+    let (group, organization) = match crate::stack::boxed(|| group_row(target, gid)).await {
         Ok(Some(g)) => (g, false),
-        Ok(None) => match super::groups::load_organization_group(target, gid).await {
-            Ok(Some(g)) => (
-                GroupRow {
-                    id: g.id,
-                    name: g.name,
-                    parent: g.parent,
-                    description: g.description,
-                },
-                true,
-            ),
-            // With the `organization` feature disabled `Organizations.canManageOrganizationGroup` answers true: the
-            // group is served, and its membership events are no longer refused.
-            Ok(None) => match super::groups::load_group(target, gid).await {
+        Ok(None) => {
+            match crate::stack::boxed(|| super::groups::load_organization_group(target, gid)).await
+            {
                 Ok(Some(g)) => (
                     GroupRow {
                         id: g.id,
@@ -4899,11 +4940,28 @@ async fn membership(
                     },
                     true,
                 ),
-                Ok(None) => return error(Some(target), 404, r#"{"error":"Group not found"}"#),
+                // With the `organization` feature disabled `Organizations.canManageOrganizationGroup` answers true: the
+                // group is served, and its membership events are no longer refused.
+                Ok(None) => {
+                    match crate::stack::boxed(|| super::groups::load_group(target, gid)).await {
+                        Ok(Some(g)) => (
+                            GroupRow {
+                                id: g.id,
+                                name: g.name,
+                                parent: g.parent,
+                                description: g.description,
+                            },
+                            true,
+                        ),
+                        Ok(None) => {
+                            return error(Some(target), 404, r#"{"error":"Group not found"}"#);
+                        }
+                        Err(e) => return server_error(&e),
+                    }
+                }
                 Err(e) => return server_error(&e),
-            },
-            Err(e) => return server_error(&e),
-        },
+            }
+        }
         Err(e) => return server_error(&e),
     };
     let refused = organization && crate::realm::features::enabled("organization");
@@ -4962,7 +5020,9 @@ async fn membership(
             parent: group.parent.clone(),
             description: group.description.clone(),
         };
-        if let Some(routed) = crate::ldap::route_group(target, user, &data, join).await {
+        if let Some(routed) =
+            crate::stack::boxed(|| crate::ldap::route_group(target, user, &data, join)).await
+        {
             match routed {
                 Ok(crate::ldap::Routed::Database) => {}
                 Ok(crate::ldap::Routed::Done) => mapper_done = true,
@@ -4983,7 +5043,7 @@ async fn membership(
     // `joinGroup` / `leaveGroup` on a read-only user (a federated user of an `ldap` component without import among
     // them): an uncaught `ReadOnlyException`.
     // A write the mappers' proxy did not take (`mapper_done`) reaches the read-only delegate below them.
-    let refused = read_only(target, user)
+    let refused = crate::stack::boxed(|| read_only(target, user))
         .await
         .map(|r| r || crate::ldap::in_memory(target, user));
     match refused.map(|r| r && !mapper_done) {
@@ -4999,10 +5059,12 @@ async fn membership(
     // `UserMapStorage`'s federated adapter joins through the map (`userGroups`), after the commit below.
     let federated = custom_storage::storage_id(&user.id).is_some();
     let is_map = match user.federation_link.as_deref() {
-        Some(link) if federated => match custom_storage::is_user_map(link).await {
-            Ok(m) => m,
-            Err(e) => return server_error(&e),
-        },
+        Some(link) if federated => {
+            match crate::stack::boxed(|| custom_storage::is_user_map(link)).await {
+                Ok(m) => m,
+                Err(e) => return server_error(&e),
+            }
+        }
         _ => false,
     };
     let map_join = join && !organization && is_map;
@@ -5028,7 +5090,7 @@ async fn membership(
     if federated && !is_map {
         writes = custom_storage::federate(&target.id, &user.id, writes);
     }
-    let model = match users::by_id(&user.id).await {
+    let model = match crate::stack::boxed(|| users::by_id(&user.id)).await {
         Ok(_) => crate::users::Group {
             id: group.id.clone(),
             name: group.name.clone(),
@@ -5044,7 +5106,7 @@ async fn membership(
             path: if organization {
                 super::groups::build_path(std::slice::from_ref(&group.name))
             } else {
-                match group_path(target, &group.id).await {
+                match crate::stack::boxed(|| group_path(target, &group.id)).await {
                     Ok(p) => p,
                     Err(e) => return server_error(&e),
                 }
@@ -5052,7 +5114,10 @@ async fn membership(
         },
         Err(e) => return server_error(&e),
     };
-    let representation = match group_json(target, &model, group.description.as_deref(), true).await
+    let representation = match crate::stack::boxed(|| {
+        group_json(target, &model, group.description.as_deref(), true)
+    })
+    .await
     {
         Ok(j) => j,
         Err(e) => return server_error(&e),
@@ -5081,12 +5146,15 @@ async fn membership(
     {
         writes.push(w);
     }
-    let workflow_events = match crate::workflows::engine::prepare(target, &writes, Vec::new()).await
+    let workflow_events = match crate::stack::boxed(|| {
+        crate::workflows::engine::prepare(target, &writes, Vec::new())
+    })
+    .await
     {
         Ok(e) => e,
         Err(r) => return r,
     };
-    if let Err(r) = commit(&writes).await {
+    if let Err(r) = crate::stack::boxed(|| commit(&writes)).await {
         return r;
     }
     if map_join {
@@ -5102,7 +5170,7 @@ async fn group_path(target: &Realm, id: &str) -> Result<String, String> {
     let mut names = Vec::new();
     let mut next = Some(id.to_owned());
     while let Some(gid) = next.take() {
-        let Some(g) = group_row(target, &gid).await? else {
+        let Some(g) = crate::stack::boxed(|| group_row(target, &gid)).await? else {
             break;
         };
         names.push(g.name);
@@ -5268,7 +5336,7 @@ pub(crate) async fn profile_put(request: &Request, auth: &AdminAuth, target: &Re
     {
         writes.push(w);
     }
-    if let Err(e) = backend.execute(&writes).await {
+    if let Err(e) = crate::stack::boxed(|| backend.execute(&writes)).await {
         return server_error(&e);
     }
     if let Err(e) = crate::realm::reload_realms(&[&target.id]).await {

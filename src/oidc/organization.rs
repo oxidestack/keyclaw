@@ -74,7 +74,7 @@ pub async fn all(realm: &Realm) -> Result<Vec<Org>, String> {
 
 /// `Organizations.isEnabledAndOrganizationsPresent`.
 pub async fn enabled_and_present(realm: &Realm) -> Result<bool, String> {
-    Ok(enabled(realm) && !all(realm).await?.is_empty())
+    Ok(enabled(realm) && !crate::stack::boxed(|| all(realm)).await?.is_empty())
 }
 
 /// `OrganizationModel.getDomains` names.
@@ -103,9 +103,9 @@ async fn memberships(user_id: &str) -> Result<Vec<(String, bool)>, String> {
 
 /// `OrganizationProvider.getByMember`, each with `isManaged`.
 async fn by_member(realm: &Realm, user: &User) -> Result<Vec<(Org, bool)>, String> {
-    let orgs = all(realm).await?;
+    let orgs = crate::stack::boxed(|| all(realm)).await?;
     let mut out = Vec::new();
-    for (group, managed) in memberships(&user.id).await? {
+    for (group, managed) in crate::stack::boxed(|| memberships(&user.id)).await? {
         if let Some(org) = orgs.iter().find(|o| o.group_id == group) {
             out.push((org.clone(), managed));
         }
@@ -115,7 +115,7 @@ async fn by_member(realm: &Realm, user: &User) -> Result<Vec<(Org, bool)>, Strin
 
 /// `OrganizationModel.isMember`.
 pub async fn is_member(org: &Org, user: &User) -> Result<bool, String> {
-    Ok(memberships(&user.id)
+    Ok(crate::stack::boxed(|| memberships(&user.id))
         .await?
         .iter()
         .any(|(g, _)| *g == org.group_id))
@@ -124,8 +124,12 @@ pub async fn is_member(org: &Org, user: &User) -> Result<bool, String> {
 /// `OrganizationProvider.getByDomainName`: the domain lower-cased.
 async fn by_domain(realm: &Realm, domain: &str) -> Result<Option<Org>, String> {
     let domain = domain.to_lowercase();
-    for org in all(realm).await? {
-        if domains(&org).await?.iter().any(|d| *d == domain) {
+    for org in crate::stack::boxed(|| all(realm)).await? {
+        if crate::stack::boxed(|| domains(&org))
+            .await?
+            .iter()
+            .any(|d| *d == domain)
+        {
             return Ok(Some(org));
         }
     }
@@ -134,19 +138,25 @@ async fn by_domain(realm: &Realm, domain: &str) -> Result<Option<Org>, String> {
 
 /// `OrganizationProvider.getById`.
 pub async fn by_id(realm: &Realm, id: &str) -> Result<Option<Org>, String> {
-    Ok(all(realm).await?.into_iter().find(|o| o.id == id))
+    Ok(crate::stack::boxed(|| all(realm))
+        .await?
+        .into_iter()
+        .find(|o| o.id == id))
 }
 
 /// `OrganizationProvider.getByAlias`.
 pub async fn by_alias(realm: &Realm, alias: &str) -> Result<Option<Org>, String> {
-    Ok(all(realm).await?.into_iter().find(|o| o.alias == alias))
+    Ok(crate::stack::boxed(|| all(realm))
+        .await?
+        .into_iter()
+        .find(|o| o.alias == alias))
 }
 
 /// The organization of a first broker login (`LoginActionsService.configureOrganization`): the one the provider
 /// belongs to, which `Organizations.resolveOrganization` then returns as the context's current organization.
 pub async fn of_broker(realm: &Realm, idp: &IdentityProvider) -> Result<Option<Org>, String> {
     match idp.organization_id.as_deref() {
-        Some(id) if enabled(realm) => by_id(realm, id).await,
+        Some(id) if enabled(realm) => crate::stack::boxed(|| by_id(realm, id)).await,
         _ => Ok(None),
     }
 }
@@ -154,14 +164,14 @@ pub async fn of_broker(realm: &Realm, idp: &IdentityProvider) -> Result<Option<O
 /// `IdpAddOrganizationMemberAuthenticator.configuredFor`, past the organization's resolution: organizations are
 /// enabled and present, the organization is enabled and has a broker.
 pub async fn broker_flow_configured(realm: &Realm, org: Option<&Org>) -> Result<bool, String> {
-    Ok(enabled_and_present(realm).await?
+    Ok(crate::stack::boxed(|| enabled_and_present(realm)).await?
         && org.is_some_and(|o| o.enabled && !brokers(realm, o).is_empty()))
 }
 
 /// `OrganizationProvider.addManagedMember`: the user joins the organization's group as a `MANAGED` member; `false`
 /// when it is a member already.
 pub async fn add_managed_member(org: &Org, user: &User) -> Result<bool, String> {
-    if is_member(org, user).await? {
+    if crate::stack::boxed(|| is_member(org, user)).await? {
         return Ok(false);
     }
     store::backend()
@@ -180,11 +190,11 @@ pub async fn add_managed_member(org: &Org, user: &User) -> Result<bool, String> 
 /// `Organizations.isReadOnlyOrganizationMember` (`UserStorageManager.isReadOnlyOrganizationMember`): a managed member
 /// of a disabled organization, or of any organization while the realm's organizations are off.
 pub async fn read_only_member(realm: &Realm, user: &User) -> Result<bool, String> {
-    if all(realm).await?.is_empty() {
+    if crate::stack::boxed(|| all(realm)).await?.is_empty() {
         return Ok(false);
     }
     let on = enabled(realm);
-    Ok(by_member(realm, user)
+    Ok(crate::stack::boxed(|| by_member(realm, user))
         .await?
         .iter()
         .any(|(org, managed)| *managed && (!on || !org.enabled)))
@@ -209,7 +219,10 @@ async fn matches_domain(org: &Org, user: &User, domain: Option<&str>) -> Result<
     let Some(domain) = domain.or_else(|| email_domain(user.email.as_deref())) else {
         return Ok(false);
     };
-    Ok(domains(org).await?.iter().any(|d| d == domain))
+    Ok(crate::stack::boxed(|| domains(org))
+        .await?
+        .iter()
+        .any(|d| d == domain))
 }
 
 /// `resolveUserOrganization`: the first organization managing the user, else the last whose domain matches.
@@ -224,7 +237,7 @@ async fn resolve_user_organization(
             return Ok(Some(org.clone()));
         }
         if let Some(user) = user
-            && matches_domain(org, user, domain).await?
+            && crate::stack::boxed(|| matches_domain(org, user, domain)).await?
         {
             by_domain = Some(org.clone());
         }
@@ -277,7 +290,7 @@ pub async fn enabled_aliases(realm: &Realm) -> Result<Vec<String>, String> {
     if !enabled(realm) {
         return Ok(Vec::new());
     }
-    Ok(all(realm)
+    Ok(crate::stack::boxed(|| all(realm))
         .await?
         .into_iter()
         .filter(|o| o.enabled)
@@ -312,7 +325,7 @@ pub async fn is_valid_scope(
     client: &crate::realm::model::Client,
     scope: Option<&str>,
 ) -> Result<bool, String> {
-    let aliases = enabled_aliases(realm).await?;
+    let aliases = crate::stack::boxed(|| enabled_aliases(realm)).await?;
     let dynamic = |s: &str| valid_dynamic_scope(realm, client, s, &aliases);
     Ok(super::tokens::is_valid_scope_with(
         realm, client, scope, &dynamic,
@@ -332,14 +345,17 @@ pub async fn login_view(
         return Ok(None);
     }
     let current = match current {
-        Some(id) => by_id(realm, id).await?,
+        Some(id) => crate::stack::boxed(|| by_id(realm, id)).await?,
         None => None,
     };
-    let Some(org) = resolve_organization(realm, tab, current.as_ref(), user, None).await? else {
+    let Some(org) =
+        crate::stack::boxed(|| resolve_organization(realm, tab, current.as_ref(), user, None))
+            .await?
+    else {
         return Ok(None);
     };
     let member = match user {
-        Some(user) => is_member(&org, user).await?,
+        Some(user) => crate::stack::boxed(|| is_member(&org, user)).await?,
         None => false,
     };
     let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
@@ -360,7 +376,7 @@ pub async fn login_view(
     Ok(Some(crate::theme::login_forms::OrganizationView {
         name: org.name.clone(),
         alias: org.alias.clone(),
-        domains: domains(&org).await?,
+        domains: crate::stack::boxed(|| domains(&org)).await?,
         attributes,
         member,
     }))
@@ -565,7 +581,7 @@ async fn scope_organizations(
 ) -> Result<Vec<Org>, String> {
     let orgs = match scope {
         Scope::All => match user {
-            Some(u) => by_member(realm, u)
+            Some(u) => crate::stack::boxed(|| by_member(realm, u))
                 .await?
                 .into_iter()
                 .map(|(o, _)| o)
@@ -575,7 +591,7 @@ async fn scope_organizations(
         Scope::Single(values) => {
             let mut found = None;
             for alias in values {
-                if let Some(org) = by_alias(realm, alias).await? {
+                if let Some(org) = crate::stack::boxed(|| by_alias(realm, alias)).await? {
                     found = Some(org);
                     break;
                 }
@@ -584,7 +600,7 @@ async fn scope_organizations(
                 (None, _) => Vec::new(),
                 (Some(org), None) => vec![org],
                 (Some(org), Some(u)) => {
-                    if is_member(&org, u).await? {
+                    if crate::stack::boxed(|| is_member(&org, u)).await? {
                         vec![org]
                     } else {
                         Vec::new()
@@ -595,7 +611,7 @@ async fn scope_organizations(
         // Without a client session (`ClientSessionContext`), only a user of one organization resolves.
         Scope::Any => match user {
             Some(u) => {
-                let orgs: Vec<Org> = by_member(realm, u)
+                let orgs: Vec<Org> = crate::stack::boxed(|| by_member(realm, u))
                     .await?
                     .into_iter()
                     .map(|(o, _)| o)
@@ -622,14 +638,17 @@ pub async fn resolve_organization(
     if let Some(org) = current {
         return Ok(Some(org.clone()));
     }
-    if all(realm).await?.is_empty() {
+    if crate::stack::boxed(|| all(realm)).await?.is_empty() {
         return Ok(None);
     }
     let scope = scope_of(realm, &tab.tab);
     let orgs: Vec<Org> = match tab.state.note(ORGANIZATION_ATTRIBUTE) {
-        Some(id) => by_id(realm, id).await?.into_iter().collect(),
+        Some(id) => crate::stack::boxed(|| by_id(realm, id))
+            .await?
+            .into_iter()
+            .collect(),
         None => match &scope {
-            Some(scope) => scope_organizations(realm, scope, user).await?,
+            Some(scope) => crate::stack::boxed(|| scope_organizations(realm, scope, user)).await?,
             None => Vec::new(),
         },
     };
@@ -638,14 +657,16 @@ pub async fn resolve_organization(
         let Some(user) = user else {
             return Ok(Some(org));
         };
-        if is_member(&org, user).await? || matches_domain(&org, user, domain).await? {
+        if crate::stack::boxed(|| is_member(&org, user)).await?
+            || crate::stack::boxed(|| matches_domain(&org, user, domain)).await?
+        {
             return Ok(Some(org));
         }
         return Ok(None);
     } else if scope.is_some()
         && let Some(user) = user
     {
-        let memberships = memberships(&user.id).await?;
+        let memberships = crate::stack::boxed(|| memberships(&user.id)).await?;
         let flagged: Vec<(Org, bool)> = orgs
             .into_iter()
             .map(|o| {
@@ -653,15 +674,16 @@ pub async fn resolve_organization(
                 (o, managed)
             })
             .collect();
-        return resolve_user_organization(&flagged, Some(user), domain).await;
+        return crate::stack::boxed(|| resolve_user_organization(&flagged, Some(user), domain))
+            .await;
     }
     let Some(user) = user else {
         return Ok(match domain {
-            Some(d) => by_domain(realm, d).await?,
+            Some(d) => crate::stack::boxed(|| by_domain(realm, d)).await?,
             None => None,
         });
     };
-    let orgs: Vec<(Org, bool)> = by_member(realm, user)
+    let orgs: Vec<(Org, bool)> = crate::stack::boxed(|| by_member(realm, user))
         .await?
         .into_iter()
         .filter(|(o, _)| o.enabled)
@@ -669,32 +691,36 @@ pub async fn resolve_organization(
     if orgs.len() == 1 {
         return Ok(Some(orgs[0].0.clone()));
     }
-    if let Some(org) = resolve_user_organization(&orgs, Some(user), domain).await? {
+    if let Some(org) =
+        crate::stack::boxed(|| resolve_user_organization(&orgs, Some(user), domain)).await?
+    {
         return Ok(Some(org));
     }
     match domain.or_else(|| email_domain(user.email.as_deref())) {
-        Some(d) => by_domain(realm, d).await,
+        Some(d) => crate::stack::boxed(|| by_domain(realm, d)).await,
         None => Ok(None),
     }
 }
 
 /// The organization `Organizations.resolveOrganization(session, user)` finds without an authentication session.
 async fn resolve_for_user(realm: &Realm, user: &User) -> Result<Option<(Org, bool)>, String> {
-    if !enabled(realm) || all(realm).await?.is_empty() {
+    if !enabled(realm) || crate::stack::boxed(|| all(realm)).await?.is_empty() {
         return Ok(None);
     }
-    let orgs: Vec<(Org, bool)> = by_member(realm, user)
+    let orgs: Vec<(Org, bool)> = crate::stack::boxed(|| by_member(realm, user))
         .await?
         .into_iter()
         .filter(|(o, _)| o.enabled)
         .collect();
     let found = if orgs.len() == 1 {
         Some(orgs[0].0.clone())
-    } else if let Some(org) = resolve_user_organization(&orgs, Some(user), None).await? {
+    } else if let Some(org) =
+        crate::stack::boxed(|| resolve_user_organization(&orgs, Some(user), None)).await?
+    {
         Some(org)
     } else {
         match email_domain(user.email.as_deref()) {
-            Some(d) => by_domain(realm, d).await?,
+            Some(d) => crate::stack::boxed(|| by_domain(realm, d)).await?,
             None => None,
         }
     };
@@ -709,7 +735,7 @@ async fn broker_domains(org: &Org, brokers: &[&IdentityProvider]) -> Result<Vec<
     let mut out = Vec::new();
     for b in brokers {
         match b.config(DOMAIN_ATTRIBUTE) {
-            Some(ANY_DOMAIN) => out.extend(domains(org).await?),
+            Some(ANY_DOMAIN) => out.extend(crate::stack::boxed(|| domains(org)).await?),
             Some(d) => out.push(d.to_owned()),
             None => {}
         }
@@ -723,15 +749,15 @@ pub async fn member_email_check(
     realm: &Realm,
     user: &User,
 ) -> Result<Option<crate::user_profile::OrganizationMember>, String> {
-    let Some((org, managed)) = resolve_for_user(realm, user).await? else {
+    let Some((org, managed)) = crate::stack::boxed(|| resolve_for_user(realm, user)).await? else {
         return Ok(None);
     };
-    if !is_member(&org, user).await? {
+    if !crate::stack::boxed(|| is_member(&org, user)).await? {
         return Ok(None);
     }
     let mut expected = Vec::new();
-    if managed && !domains(&org).await?.is_empty() {
-        let aliases = home_brokers(realm, user).await?;
+    if managed && !crate::stack::boxed(|| domains(&org)).await?.is_empty() {
+        let aliases = crate::stack::boxed(|| home_brokers(realm, user)).await?;
         let linked: Vec<&IdentityProvider> = brokers(realm, &org)
             .into_iter()
             .filter(|b| {
@@ -740,7 +766,7 @@ pub async fn member_email_check(
                     .is_some_and(|a| aliases.iter().any(|x| x == a))
             })
             .collect();
-        expected = broker_domains(&org, &linked).await?;
+        expected = crate::stack::boxed(|| broker_domains(&org, &linked)).await?;
     }
     Ok(Some(crate::user_profile::OrganizationMember {
         expected_domains: expected,
@@ -753,10 +779,10 @@ pub async fn review_email_check(
     realm: &Realm,
     broker: &IdentityProvider,
 ) -> Result<Option<crate::user_profile::OrganizationMember>, String> {
-    let Some(org) = of_broker(realm, broker).await? else {
+    let Some(org) = crate::stack::boxed(|| of_broker(realm, broker)).await? else {
         return Ok(None);
     };
-    if !domains(&org).await?.is_empty() {
+    if !crate::stack::boxed(|| domains(&org)).await?.is_empty() {
         let expected = broker_domains(&org, &[broker]).await?;
         return Ok(Some(crate::user_profile::OrganizationMember {
             expected_domains: expected,
@@ -767,7 +793,7 @@ pub async fn review_email_check(
 
 /// `resolveHomeBroker`: the brokers of the enabled organizations managing the user that the user is linked to.
 async fn home_brokers(realm: &Realm, user: &User) -> Result<Vec<String>, String> {
-    let managed: Vec<Org> = by_member(realm, user)
+    let managed: Vec<Org> = crate::stack::boxed(|| by_member(realm, user))
         .await?
         .into_iter()
         .filter(|(o, managed)| o.enabled && *managed)
@@ -855,13 +881,14 @@ pub async fn authenticate(
     tab: &mut Tab,
     inputs: &Inputs<'_>,
 ) -> Result<Outcome, String> {
-    if !enabled_and_present(realm).await? {
+    if !crate::stack::boxed(|| enabled_and_present(realm)).await? {
         return Ok(Outcome::Attempted);
     }
     let login_hint = tab.tab.note("login_hint").map(str::to_owned);
-    let organization = resolve_organization(realm, tab, None, None, None).await?;
+    let organization =
+        crate::stack::boxed(|| resolve_organization(realm, tab, None, None, None)).await?;
     if login_hint.is_none() && organization.is_none() {
-        return initial_challenge(realm, tab, None).await;
+        return crate::stack::boxed(|| initial_challenge(realm, tab, None)).await;
     }
     if let Some(org) = &organization {
         tab.state.set_note(ORGANIZATION_ATTRIBUTE, &org.id);
@@ -877,14 +904,16 @@ pub async fn action(
     username: Option<&str>,
 ) -> Result<Outcome, String> {
     if tab.state.user_id.is_none() && username.is_none_or(|u| u.trim().is_empty()) {
-        return initial_challenge(
-            realm,
-            tab,
-            Some(("username".to_owned(), "invalidUsernameMessage".to_owned())),
-        )
+        return crate::stack::boxed(|| {
+            initial_challenge(
+                realm,
+                tab,
+                Some(("username".to_owned(), "invalidUsernameMessage".to_owned())),
+            )
+        })
         .await;
     }
-    action_with(realm, tab, inputs, username).await
+    crate::stack::boxed(|| action_with(realm, tab, inputs, username)).await
 }
 
 /// `initialChallenge`: the identity-first page without a user; with one, an SSO re-authentication selects an
@@ -901,9 +930,11 @@ async fn initial_challenge(
             login_hint: tab.tab.note("login_hint").map(str::to_owned),
         }));
     };
-    let user = crate::users::by_id(&id).await?;
+    let user = crate::stack::boxed(|| crate::users::by_id(&id)).await?;
     if is_sso_authentication(tab) {
-        if let Some(outcome) = select_organization(realm, tab, user.as_ref()).await? {
+        if let Some(outcome) =
+            crate::stack::boxed(|| select_organization(realm, tab, user.as_ref())).await?
+        {
             return Ok(outcome);
         }
         return Ok(Outcome::Success);
@@ -921,7 +952,7 @@ fn is_sso_authentication(tab: &Tab) -> bool {
 /// `CookieAuthenticator.isOrganizationContext`: organizations enabled and present, and an organization scope
 /// requested (`OrganizationScope.valueOfScope`).
 pub async fn is_organization_context(realm: &Realm, tab: &AuthSession) -> Result<bool, String> {
-    Ok(enabled_and_present(realm).await? && scope_of(realm, tab).is_some())
+    Ok(crate::stack::boxed(|| enabled_and_present(realm)).await? && scope_of(realm, tab).is_some())
 }
 
 /// `shouldUserSelectOrganization`: `organization` requested by a member of several organizations, none selected yet.
@@ -938,7 +969,7 @@ async fn select_organization(
     {
         return Ok(None);
     }
-    let orgs = by_member(realm, user).await?;
+    let orgs = crate::stack::boxed(|| by_member(realm, user)).await?;
     if orgs.len() <= 1 {
         return Ok(None);
     }
@@ -978,7 +1009,7 @@ async fn action_with(
     let domain = email_domain(username);
     let organization = match inputs.selected {
         Some(alias) => {
-            let org = by_alias(realm, alias).await?;
+            let org = crate::stack::boxed(|| by_alias(realm, alias)).await?;
             if let Some(org) = &org {
                 // The selection is the client session's organization (mappers, tokens).
                 tab.tab.set_note(ORGANIZATION_ATTRIBUTE, &org.id);
@@ -986,7 +1017,10 @@ async fn action_with(
             org
         }
         None => {
-            let org = resolve_organization(realm, tab, None, user.as_ref(), domain).await?;
+            let org = crate::stack::boxed(|| {
+                resolve_organization(realm, tab, None, user.as_ref(), domain)
+            })
+            .await?;
             if let Some(org) = &org
                 && is_sso_authentication(tab)
             {
@@ -997,10 +1031,15 @@ async fn action_with(
         }
     };
     let Some(org) = organization else {
-        if let Some(outcome) = select_organization(realm, tab, user.as_ref()).await? {
+        if let Some(outcome) =
+            crate::stack::boxed(|| select_organization(realm, tab, user.as_ref())).await?
+        {
             return Ok(outcome);
         }
-        if let Some(outcome) = membership_required(realm, tab, inputs, None, user.as_ref()).await? {
+        if let Some(outcome) =
+            crate::stack::boxed(|| membership_required(realm, tab, inputs, None, user.as_ref()))
+                .await?
+        {
             return Ok(outcome);
         }
         tab.state.remove_note(ORGANIZATION_ATTRIBUTE);
@@ -1011,11 +1050,14 @@ async fn action_with(
     // `session.getContext().setOrganization(organization)` (`OrganizationAuthenticator.java:161`).
     crate::logging::mdc_request_put("org", Some(&org.alias));
     if let Some(outcome) =
-        membership_required(realm, tab, inputs, Some(&org), user.as_ref()).await?
+        crate::stack::boxed(|| membership_required(realm, tab, inputs, Some(&org), user.as_ref()))
+            .await?
     {
         return Ok(outcome);
     }
-    if let Some(outcome) = try_redirect_broker(realm, &org, user.as_ref(), username, domain).await?
+    if let Some(outcome) =
+        crate::stack::boxed(|| try_redirect_broker(realm, &org, user.as_ref(), username, domain))
+            .await?
     {
         return Ok(outcome);
     }
@@ -1057,7 +1099,7 @@ async fn resolve_user(
     username: Option<&str>,
 ) -> Result<Option<User>, crate::users::UserError> {
     if let Some(id) = tab.state.user_id.clone() {
-        return Ok(crate::users::by_id(&id).await?);
+        return Ok(crate::stack::boxed(|| crate::users::by_id(&id)).await?);
     }
     let Some(username) = username else {
         return Ok(None);
@@ -1084,7 +1126,7 @@ async fn try_redirect_broker(
         return Ok(None);
     }
     if let Some(user) = user {
-        let home = home_brokers(realm, user).await?;
+        let home = crate::stack::boxed(|| home_brokers(realm, user)).await?;
         if home.len() == 1 {
             return Ok(Some(Outcome::Redirect {
                 alias: home[0].clone(),
@@ -1108,7 +1150,7 @@ async fn try_redirect_broker(
     let found = match exact {
         Some(b) => Some(*b),
         None => {
-            let org_domains = domains(org).await?;
+            let org_domains = crate::stack::boxed(|| domains(org)).await?;
             org_brokers
                 .iter()
                 .filter(matching)
@@ -1143,15 +1185,17 @@ async fn membership_required(
     }
     // Without an organization, the one `organization:<alias>` names.
     let scoped = match (org, scope_of(realm, &tab.tab)) {
-        (None, Some(scope @ Scope::Single(_))) => scope_organizations(realm, &scope, None)
-            .await?
-            .into_iter()
-            .next(),
+        (None, Some(scope @ Scope::Single(_))) => {
+            crate::stack::boxed(|| scope_organizations(realm, &scope, None))
+                .await?
+                .into_iter()
+                .next()
+        }
         _ => None,
     };
     let org = org.or(scoped.as_ref());
     if let Some(org) = org
-        && is_member(org, user).await?
+        && crate::stack::boxed(|| is_member(org, user)).await?
     {
         return Ok(None);
     }
@@ -1263,7 +1307,7 @@ pub async fn step(
     let Some(e) = super::browser::find_execution(flow, "organization") else {
         return Ok(None);
     };
-    let configs = super::browser::execution_configs(realm).await?;
+    let configs = crate::stack::boxed(|| super::browser::execution_configs(realm)).await?;
     let requires_membership = configs
         .get(&e.id)
         .and_then(|c| c.get(REQUIRES_USER_MEMBERSHIP))
@@ -1284,14 +1328,14 @@ pub async fn step(
                 requires_membership,
                 selected: None,
             };
-            authenticate(realm, &mut copy, &inputs).await?
+            crate::stack::boxed(|| authenticate(realm, &mut copy, &inputs)).await?
         }
         Some((username, selected)) => {
             let inputs = Inputs {
                 requires_membership,
                 selected,
             };
-            action(realm, &mut copy, &inputs, username).await?
+            crate::stack::boxed(|| action(realm, &mut copy, &inputs, username)).await?
         }
     };
     Ok(Some(super::browser::OrgStep::new(outcome, copy)))
@@ -1332,7 +1376,7 @@ pub async fn commit(
     required_actions::put_state(root_id, &tab.tab_id, state);
     if next == Some(super::browser::Form::UsernamePassword)
         && let Some(id) = &step.tab.state.user_id
-        && let Some(user) = crate::users::by_id(id).await?
+        && let Some(user) = crate::stack::boxed(|| crate::users::by_id(id)).await?
     {
         super::browser::set_user_before_password_form(root_id, &tab.tab_id, &user);
     }
@@ -1369,16 +1413,18 @@ pub async fn respond(
                 ..FormState::default()
             };
             event.rollback();
-            browser::form_page(
-                request,
-                realm,
-                client,
-                root_id,
-                tab,
-                Form::Organization,
-                state,
-                headers,
-            )
+            crate::stack::boxed(|| {
+                browser::form_page(
+                    request,
+                    realm,
+                    client,
+                    root_id,
+                    tab,
+                    Form::Organization,
+                    state,
+                    headers,
+                )
+            })
             .await
         }
         Outcome::Redirect { alias, login_hint } => {
@@ -1390,32 +1436,36 @@ pub async fn respond(
         }
         Outcome::InvalidUser => {
             event.error("user_not_found");
-            browser::tab_error_page(
-                request,
-                realm,
-                client,
-                root_id,
-                tab,
-                headers,
-                replace_history,
-                400,
-                "invalidUserMessage",
-                &[],
-            )
+            crate::stack::boxed(|| {
+                browser::tab_error_page(
+                    request,
+                    realm,
+                    client,
+                    root_id,
+                    tab,
+                    headers,
+                    replace_history,
+                    400,
+                    "invalidUserMessage",
+                    &[],
+                )
+            })
             .await
         }
         Outcome::Thrown(exception) => {
-            browser::thrown_page(
-                request,
-                realm,
-                client,
-                root_id,
-                tab,
-                headers,
-                replace_history,
-                event,
-                exception,
-            )
+            crate::stack::boxed(|| {
+                browser::thrown_page(
+                    request,
+                    realm,
+                    client,
+                    root_id,
+                    tab,
+                    headers,
+                    replace_history,
+                    event,
+                    exception,
+                )
+            })
             .await
         }
         Outcome::NotMember {
@@ -1437,26 +1487,29 @@ pub async fn respond(
             // flow's user for brute-force detection.
             let _ = detail;
             event.rollback();
-            if let Err(e) =
+            if let Err(e) = crate::stack::boxed(|| {
                 crate::admin::attack_detection::failed_login_after(realm, request, user_id, event)
-                    .await
+            })
+            .await
             {
                 super::log_uncaught(&e);
                 return crate::theme::resources::server_error(realm, "unknown_error");
             }
             let parameters: Vec<&str> = organization.iter().map(|o| o.name.as_str()).collect();
-            browser::tab_error_page(
-                request,
-                realm,
-                client,
-                root_id,
-                tab,
-                headers,
-                replace_history,
-                403,
-                message,
-                &parameters,
-            )
+            crate::stack::boxed(|| {
+                browser::tab_error_page(
+                    request,
+                    realm,
+                    client,
+                    root_id,
+                    tab,
+                    headers,
+                    replace_history,
+                    403,
+                    message,
+                    &parameters,
+                )
+            })
             .await
         }
         Outcome::SelectOrganization {
@@ -1471,16 +1524,18 @@ pub async fn respond(
                 ..FormState::default()
             };
             event.rollback();
-            browser::form_page(
-                request,
-                realm,
-                client,
-                root_id,
-                tab,
-                Form::Organization,
-                state,
-                headers,
-            )
+            crate::stack::boxed(|| {
+                browser::form_page(
+                    request,
+                    realm,
+                    client,
+                    root_id,
+                    tab,
+                    Form::Organization,
+                    state,
+                    headers,
+                )
+            })
             .await
         }
         Outcome::Attempted | Outcome::Success => {

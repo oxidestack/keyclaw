@@ -72,7 +72,7 @@ pub(super) async fn perform_account_linking(
     event.event("FEDERATED_IDENTITY_LINK");
     let mut state = required_actions::state(&root.id, &tab.tab_id);
     let user = match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     let Some(user) = user else {
@@ -99,38 +99,46 @@ pub(super) async fn perform_account_linking(
             "identityProviderAlreadyLinkedMessage",
             &[&shown],
         );
-        return redirect_after_linking(
-            request, realm, client, root, tab, state, user, cookies, event,
-        )
+        return crate::stack::boxed(|| {
+            redirect_after_linking(
+                request, realm, client, root, tab, state, user, cookies, event,
+            )
+        })
         .await;
     }
-    if !holds_account_role(realm, &user).await? {
+    if !crate::stack::boxed(|| holds_account_role(realm, &user)).await? {
         // `redirectToErrorPage(authSession, FORBIDDEN, INSUFFICIENT_PERMISSION)`.
         required_actions::put_state(&root.id, &tab.tab_id, state);
-        return Ok(super::browser::tab_error_page(
-            request,
-            realm,
-            client,
-            &root.id,
-            &tab,
-            Headers::default(),
-            false,
-            403,
-            "insufficientPermissionMessage",
-            &[],
-        )
+        return Ok(crate::stack::boxed(|| {
+            super::browser::tab_error_page(
+                request,
+                realm,
+                client,
+                &root.id,
+                &tab,
+                Headers::default(),
+                false,
+                403,
+                "insufficientPermissionMessage",
+                &[],
+            )
+        })
         .await);
     }
     if !user.enabled {
         failed(&mut state, "accountDisabledMessage", &[]);
-        return redirect_after_linking(
-            request, realm, client, root, tab, state, user, cookies, event,
-        )
+        return crate::stack::boxed(|| {
+            redirect_after_linking(
+                request, realm, client, root, tab, state, user, cookies, event,
+            )
+        })
         .await;
     }
     if federated.is_none()
-        && let Some(response) =
-            super::broker::add_federated_identity(realm, idp, &user, &identity).await?
+        && let Some(response) = crate::stack::boxed(|| {
+            super::broker::add_federated_identity(realm, idp, &user, &identity)
+        })
+        .await?
     {
         return Ok(response);
     }
@@ -159,9 +167,11 @@ pub(super) async fn perform_account_linking(
             .detail("identity_provider_identity", Some(&identity.username));
         event.success();
     }
-    redirect_after_linking(
-        request, realm, client, root, tab, state, user, cookies, event,
-    )
+    crate::stack::boxed(|| {
+        redirect_after_linking(
+            request, realm, client, root, tab, state, user, cookies, event,
+        )
+    })
     .await
 }
 
@@ -188,7 +198,7 @@ pub(super) async fn finish_without_link(
         }
     }
     let user = match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     let Some(user) = user else {
@@ -196,7 +206,10 @@ pub(super) async fn finish_without_link(
             "java.lang.NullPointerException: the authentication session has no user".into(),
         );
     };
-    redirect_after_linking(request, realm, client, root, tab, state, user, None, event).await
+    crate::stack::boxed(|| {
+        redirect_after_linking(request, realm, client, root, tab, state, user, None, event)
+    })
+    .await
 }
 
 /// `redirectAfterIDPLinking`: the `idp_link` action goes on with the status, a legacy client-initiated linking goes
@@ -220,9 +233,11 @@ async fn redirect_after_linking(
             *t = tab.clone();
         }
         super::auth_session::store(root.clone());
-        return required_actions::resume_idp_link(
-            request, realm, client, root, tab, state, user, cookies, event,
-        )
+        return crate::stack::boxed(|| {
+            required_actions::resume_idp_link(
+                request, realm, client, root, tab, state, user, cookies, event,
+            )
+        })
         .await;
     }
     required_actions::put_state(&root.id, &tab.tab_id, state);
@@ -242,7 +257,7 @@ async fn holds_account_role(realm: &Realm, user: &User) -> Result<bool, String> 
     };
     let user_roles = crate::realm::client_policies::expand_role_ids(
         realm,
-        crate::oidc::verify::user_role_ids(user).await?,
+        crate::stack::boxed(|| crate::oidc::verify::user_role_ids(user)).await?,
     );
     Ok(["manage-account", "manage-account-links"]
         .iter()
@@ -277,8 +292,9 @@ pub(super) async fn client_initiated_link(
 ) -> Result<Response, String> {
     let mut event = EventBuilder::new(realm, request);
     event.event("CLIENT_INITIATED_ACCOUNT_LINKING");
-    let answer = client_initiated_link_in(request, realm, alias, &mut event).await;
-    event.flush().await;
+    let answer =
+        crate::stack::boxed(|| client_initiated_link_in(request, realm, alias, &mut event)).await;
+    crate::stack::boxed(|| event.flush()).await;
     answer
 }
 
@@ -331,7 +347,9 @@ async fn client_initiated_link_in(
         headers.redirect(realm, &location, false)
     };
     let mut cookies = Cookies::new(request, realm);
-    let Some(sso) = super::identity::authenticate(request, realm, &mut cookies).await? else {
+    let Some(sso) =
+        crate::stack::boxed(|| super::identity::authenticate(request, realm, &mut cookies)).await?
+    else {
         event.error("not_logged_in");
         return Ok(with_error("not_logged_in"));
     };
@@ -342,7 +360,8 @@ async fn client_initiated_link_in(
     let expected = crate::crypto::b64url(&crate::crypto::sha256(
         format!("{nonce}{}{}{alias}", sso.session.id, client.client_id).as_bytes(),
     ));
-    let sessions = super::session::client_sessions(&sso.session.id, false).await?;
+    let sessions =
+        crate::stack::boxed(|| super::session::client_sessions(&sso.session.id, false)).await?;
     let client_session = sessions.iter().any(|c| c.client_id == client.id);
     let decoded = crate::crypto::b64url_decode(hash);
     let matches = decoded.as_deref() == crate::crypto::b64url_decode(&expected).as_deref();
@@ -352,7 +371,7 @@ async fn client_initiated_link_in(
     event.detail("identity_provider", Some(alias));
     let account_client = realm.clients.iter().find(|c| c.client_id == "account");
     if account_client.is_some_and(|a| a.id != client.id)
-        && !account_role_in_scope(realm, &sso.user, &client).await?
+        && !crate::stack::boxed(|| account_role_in_scope(realm, &sso.user, &client)).await?
     {
         event.error("not_allowed");
         return Ok(with_error("not_allowed"));
@@ -395,7 +414,8 @@ async fn client_initiated_link_in(
     tab.set_note("state", &state_param);
     tab.client_data =
         super::auth_session::client_data(Some(&redirect_uri), None, None, Some(&state_param));
-    let value = super::auth_session::signed_cookie_value(realm, &root.id).await?;
+    let value =
+        crate::stack::boxed(|| super::auth_session::signed_cookie_value(realm, &root.id)).await?;
     cookies.set("AUTH_SESSION_ID", &value);
     let mut state = required_actions::state(&root.id, &tab.tab_id);
     state.user_id = Some(sso.user.id.clone());
@@ -427,7 +447,7 @@ async fn account_role_in_scope(
     };
     let user_roles = crate::realm::client_policies::expand_role_ids(
         realm,
-        crate::oidc::verify::user_role_ids(user).await?,
+        crate::stack::boxed(|| crate::oidc::verify::user_role_ids(user)).await?,
     );
     let scope = if client.full_scope_allowed {
         Vec::new()

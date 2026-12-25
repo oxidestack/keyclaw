@@ -73,14 +73,18 @@ pub(crate) async fn verified_access_token(
         return Ok(None);
     }
     let lookup = verify::access_lookup(&token);
-    let Ok(session) = verify::find_valid_session(realm, &token, client, lookup, now_ms).await?
+    let Ok(session) =
+        crate::stack::boxed(|| verify::find_valid_session(realm, &token, client, lookup, now_ms))
+            .await?
     else {
         return Ok(None);
     };
-    let Some(user) = users::by_id(&session.user_id).await? else {
+    let Some(user) = crate::stack::boxed(|| users::by_id(&session.user_id)).await? else {
         return Ok(None);
     };
-    if !verify::user_enabled(realm, &user).await? || token.iat() < user.not_before {
+    if !crate::stack::boxed(|| verify::user_enabled(realm, &user)).await?
+        || token.iat() < user.not_before
+    {
         return Ok(None);
     }
     Ok(Some(Verified {
@@ -128,7 +132,7 @@ pub async fn grant<'a>(
     params: &Params,
     event: &mut EventBuilder,
 ) -> Answer<'a> {
-    match process(request, realm, params, event).await {
+    match crate::stack::boxed(|| process(request, realm, params, event)).await {
         Ok(answer) => answer,
         Err(e) => {
             super::log_uncaught(&e);
@@ -152,7 +156,7 @@ async fn process<'a>(
     let mut context_client: Option<&'a Client> = None;
     let mut subject: Option<String> = bearer(request).map(str::to_owned);
     if let Some(encoded) = &subject {
-        match verified_access_token(request, realm, encoded, false).await? {
+        match crate::stack::boxed(|| verified_access_token(request, realm, encoded, false)).await? {
             Some(v) => {
                 let client = v
                     .token
@@ -208,8 +212,10 @@ async fn process<'a>(
             subject = Some(t.to_owned());
         } else {
             // A temporary client-credentials token for a client obtaining permissions on its own behalf.
-            let answer =
-                super::client_credentials::grant(request, realm, client, params, event).await;
+            let answer = crate::stack::boxed(|| {
+                super::client_credentials::grant(request, realm, client, params, event)
+            })
+            .await;
             if answer.status != 200 {
                 return Ok(answer);
             }
@@ -264,9 +270,10 @@ async fn process<'a>(
     let early_server = match early_target {
         Some(t)
             if !permissions.is_empty()
-                && crate::authz::stored::has_resource_server(&t.id).await? =>
+                && crate::stack::boxed(|| crate::authz::stored::has_resource_server(&t.id))
+                    .await? =>
         {
-            Some(Server::load(realm, &t.id).await?)
+            Some(crate::stack::boxed(|| Server::load(realm, &t.id)).await?)
         }
         _ => None,
     };
@@ -367,7 +374,9 @@ async fn process<'a>(
                 }
             }
             let verified = match &subject {
-                Some(s) => verified_access_token(request, realm, s, false).await?,
+                Some(s) => {
+                    crate::stack::boxed(|| verified_access_token(request, realm, s, false)).await?
+                }
                 None => None,
             };
             match verified {
@@ -402,7 +411,7 @@ async fn process<'a>(
                 );
                 return Ok(error_answer(&f, cors, event));
             };
-            match id_token_identity(request, realm, token).await? {
+            match crate::stack::boxed(|| id_token_identity(request, realm, token)).await? {
                 Some(v) => v,
                 None => {
                     let f = fail(
@@ -453,7 +462,7 @@ async fn process<'a>(
         );
         return Ok(error_answer(&f, cors, event));
     };
-    if !crate::authz::stored::has_resource_server(&target.id).await? {
+    if !crate::stack::boxed(|| crate::authz::stored::has_resource_server(&target.id)).await? {
         let f = fail(
             400,
             "invalid_request",
@@ -464,10 +473,12 @@ async fn process<'a>(
     }
     let server = match early_server {
         Some(s) if s.snapshot.server == target.id => s,
-        _ => Server::load(realm, &target.id).await?,
+        _ => crate::stack::boxed(|| Server::load(realm, &target.id)).await?,
     };
-    let mut identity: Identity =
-        entitlement::identity(realm, &claims_json, &verified.user, Some(target)).await?;
+    let mut identity: Identity = crate::stack::boxed(|| {
+        entitlement::identity(realm, &claims_json, &verified.user, Some(target))
+    })
+    .await?;
     identity.script.remote_addr = request.peer.map(crate::java::ip::java_ip);
     identity.script.remote_host = request.remote_host();
     identity.script.user_agent = request
@@ -513,7 +524,7 @@ async fn process<'a>(
         let left = entitlement::remaining_after(&t.permissions, &granted);
         let writes = entitlement::submit_requests(server, &identity.id, &left);
         if !writes.is_empty() {
-            crate::store::backend().execute(&writes).await?;
+            crate::stack::boxed(|| crate::store::backend().execute(&writes)).await?;
         }
     }
     if granted.is_empty() {
@@ -551,16 +562,18 @@ async fn process<'a>(
                     })
                 })
             });
-            rpt_response(
-                request,
-                realm,
-                &claims_json,
-                verified,
-                target,
-                &granted,
-                upgraded,
-                event,
-            )
+            crate::stack::boxed(|| {
+                rpt_response(
+                    request,
+                    realm,
+                    &claims_json,
+                    verified,
+                    target,
+                    &granted,
+                    upgraded,
+                    event,
+                )
+            })
             .await?
         }
     };
@@ -604,14 +617,14 @@ async fn id_token_identity(
     let Some(sid) = token.text("sid").map(str::to_owned) else {
         return Ok(None);
     };
-    let mut stored = session::load(&sid, false, &client.id).await?;
+    let mut stored = crate::stack::boxed(|| session::load(&sid, false, &client.id)).await?;
     if stored.is_none() {
-        stored = session::load(&sid, true, &client.id).await?;
+        stored = crate::stack::boxed(|| session::load(&sid, true, &client.id)).await?;
     }
     let Some(stored) = stored else {
         return Ok(None);
     };
-    let Some(user) = users::by_id(&stored.user_id).await? else {
+    let Some(user) = crate::stack::boxed(|| users::by_id(&stored.user_id)).await? else {
         return Ok(None);
     };
     let scope = stored
@@ -619,13 +632,13 @@ async fn id_token_identity(
         .as_ref()
         .and_then(|c| c.note("scope"))
         .map(str::to_owned);
-    let role_ids = verify::user_role_ids(&user).await?;
+    let role_ids = crate::stack::boxed(|| verify::user_role_ids(&user)).await?;
     let mut ctx = Context::new(realm, client, &user, &role_ids, scope.as_deref(), "na");
     ctx.user_session_notes = stored.note_strings();
     if let Some(c) = &stored.client {
         ctx.client_session_notes = c.note_strings();
     }
-    super::tokens::load_mapper_inputs(&mut ctx).await?;
+    crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let now = crate::clock::current_time();
     let issuer = verify::realm_url(request, realm);
     let (access, _, _) =
@@ -687,7 +700,7 @@ async fn rpt_response(
     let existing = if transient {
         None
     } else {
-        session::load(&stored.id, stored.offline, &target.id)
+        crate::stack::boxed(|| session::load(&stored.id, stored.offline, &target.id))
             .await?
             .and_then(|s| s.client)
     };
@@ -702,7 +715,7 @@ async fn rpt_response(
         .as_ref()
         .and_then(|c| c.note("scope"))
         .map(str::to_owned);
-    let role_ids = verify::user_role_ids(user).await?;
+    let role_ids = crate::stack::boxed(|| verify::user_role_ids(user)).await?;
     let mut ctx = Context::new(realm, target, user, &role_ids, scope_param.as_deref(), "na");
     ctx.user_session_notes = stored.note_strings();
     let mut client_notes: std::collections::HashMap<String, String> = existing
@@ -713,7 +726,7 @@ async fn rpt_response(
         .entry("iss".to_owned())
         .or_insert_with(|| issuer.clone());
     ctx.client_session_notes = client_notes;
-    super::tokens::load_mapper_inputs(&mut ctx).await?;
+    crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline = stored.offline;
     let client_started = existing.as_ref().map_or(now, |c| c.started());
     let exp = password::access_expiration(

@@ -116,7 +116,8 @@ impl<'a> Answer<'a> {
 /// The answer for the token endpoint, or `None` when the path is not one of its paths.
 pub async fn handle(request: &Request) -> Option<Response> {
     // The browser login: the authorization endpoint and the login form's post.
-    let (browser, workflow_timed_out) = event::within_request(boxed(|| browser(request))).await;
+    let (browser, workflow_timed_out) =
+        crate::stack::boxed(|| event::within_request(boxed(|| browser(request)))).await;
     if let Some(response) = browser {
         return Some(if workflow_timed_out {
             commit_failure(request, response)
@@ -204,7 +205,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             }
             let mut event = event::EventBuilder::new(realm, request);
             let mut answer = boxed(|| token(request, realm, &mut event)).await;
-            event.flush().await;
+            crate::stack::boxed(|| event.flush()).await;
             if event.workflow_timed_out() {
                 log_uncaught(crate::workflows::engine::TIMEOUT_EXCEPTION);
                 answer = Answer::error(
@@ -347,19 +348,25 @@ async fn other_endpoint(request: &Request, realm: &Realm, endpoint: &str) -> Res
         return refused;
     }
     let result = match (endpoint, method) {
-        ("revoke", "POST") => revoke::handle(request, realm).await,
+        ("revoke", "POST") => crate::stack::boxed(|| revoke::handle(request, realm)).await,
         ("revoke", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "POST, OPTIONS")),
-        ("token/introspect", "POST") => introspect::handle(request, realm).await,
+        ("token/introspect", "POST") => {
+            crate::stack::boxed(|| introspect::handle(request, realm)).await
+        }
         // No `@OPTIONS` resource: RESTEasy's automatic answer.
         ("token/introspect", "OPTIONS") => Ok(crate::admin::automatic_options(
             request,
             Some(realm),
             "HEAD, POST, OPTIONS",
         )),
-        ("userinfo", "GET" | "POST") => userinfo::handle(request, realm).await,
+        ("userinfo", "GET" | "POST") => {
+            crate::stack::boxed(|| userinfo::handle(request, realm)).await
+        }
         ("userinfo", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "GET, HEAD, OPTIONS")),
-        ("logout", "POST") => logout::handle(request, realm).await,
-        ("logout/backchannel-logout", "POST") => logout::incoming::handle(request, realm).await,
+        ("logout", "POST") => crate::stack::boxed(|| logout::handle(request, realm)).await,
+        ("logout/backchannel-logout", "POST") => {
+            crate::stack::boxed(|| logout::incoming::handle(request, realm)).await
+        }
         ("logout", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "GET, HEAD, OPTIONS")),
         _ => Ok(json(Some(realm), 405, METHOD_NOT_ALLOWED)),
     };
@@ -650,11 +657,11 @@ async fn token<'a>(
         .detail(event::details::GRANT_TYPE, Some(&grant_type));
     // `processGrantRequest` authenticates no client and checks no duplicate for the UMA grant.
     if grant_type == uma_grant::GRANT_TYPE {
-        return uma_grant::grant(request, realm, &params, event).await;
+        return crate::stack::boxed(|| uma_grant::grant(request, realm, &params, event)).await;
     }
     // Nor is a client authenticated, or a parameter checked for duplicates, for the pre-authorized code grant.
     if grant_type == pre_authorized::GRANT_TYPE {
-        return pre_authorized::grant(request, realm, &params, event).await;
+        return crate::stack::boxed(|| pre_authorized::grant(request, realm, &params, event)).await;
     }
     let client = match client_auth::authenticate_client(request, realm, &params, event) {
         Ok(c) => c,
@@ -689,29 +696,34 @@ async fn token<'a>(
     };
     // The proof is the request's `DPOP_SESSION_ATTRIBUTE` for the grant: it binds the tokens (`DpopProtocolMapper`)
     // and is checked against a DPoP-bound refresh token.
-    dpop::with_proof(
-        proof.clone(),
-        crate::main_plane::boxed(|| async {
-            match grant_type.as_str() {
-                "refresh_token" => refresh::grant(request, realm, client, &params, event).await,
-                "client_credentials" => {
-                    client_credentials::grant(request, realm, client, &params, event).await
+    crate::stack::boxed(|| {
+        dpop::with_proof(
+            proof.clone(),
+            crate::stack::boxed(|| async {
+                match grant_type.as_str() {
+                    "refresh_token" => refresh::grant(request, realm, client, &params, event).await,
+                    "client_credentials" => {
+                        client_credentials::grant(request, realm, client, &params, event).await
+                    }
+                    "authorization_code" => {
+                        code_grant::grant(request, realm, client, &params, event, proof.as_ref())
+                            .await
+                    }
+                    jwt_grant::GRANT_TYPE => {
+                        jwt_grant::grant(request, realm, client, &params, event).await
+                    }
+                    token_exchange::GRANT_TYPE => {
+                        token_exchange::grant(request, realm, client, &params, event).await
+                    }
+                    ciba::GRANT_TYPE => ciba::grant(request, realm, client, &params, event).await,
+                    device::GRANT_TYPE => {
+                        device::grant(request, realm, client, &params, event).await
+                    }
+                    _ => password::grant(request, realm, client, &params, event).await,
                 }
-                "authorization_code" => {
-                    code_grant::grant(request, realm, client, &params, event, proof.as_ref()).await
-                }
-                jwt_grant::GRANT_TYPE => {
-                    jwt_grant::grant(request, realm, client, &params, event).await
-                }
-                token_exchange::GRANT_TYPE => {
-                    token_exchange::grant(request, realm, client, &params, event).await
-                }
-                ciba::GRANT_TYPE => ciba::grant(request, realm, client, &params, event).await,
-                device::GRANT_TYPE => device::grant(request, realm, client, &params, event).await,
-                _ => password::grant(request, realm, client, &params, event).await,
-            }
-        }),
-    )
+            }),
+        )
+    })
     .await
 }
 

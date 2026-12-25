@@ -22,14 +22,14 @@ const INVALID_PASSWORD: &str = "invalidPasswordMessage";
 /// `DefaultAuthenticationFlow.processSingleFlowExecutionModel` for an authenticator that `requiresUser`: the flow's
 /// user, `UNKNOWN_USER` without one.
 async fn user(run: &Run<'_>) -> Result<User, String> {
-    existing::flow_user(run)
+    crate::stack::boxed(|| existing::flow_user(run))
         .await?
         .ok_or_else(|| "AuthenticationFlowException: UNKNOWN_USER".to_owned())
 }
 
 /// `PasswordForm.authenticate`.
 pub(super) async fn authenticate(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
-    let user = user(run).await?;
+    let user = crate::stack::boxed(|| user(run)).await?;
     if !user.credentials.iter().any(|c| c.kind == "password") && !existing::passkeys_enabled(run) {
         // `configuredFor` false and the factory allows no setup: `CREDENTIAL_SETUP_REQUIRED`.
         return Err(super::flow_exception(
@@ -37,7 +37,7 @@ pub(super) async fn authenticate(run: &mut Run<'_>, e: &Execution) -> Result<Wal
             "",
         ));
     }
-    let response = page(run, e, &user, None).await?;
+    let response = crate::stack::boxed(|| page(run, e, &user, None)).await?;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -56,7 +56,7 @@ async fn page(
     error: Option<(&str, &str)>,
 ) -> Result<Response, String> {
     // `isConditionalPasskeysEnabled(context.getUser())`.
-    let passkeys = existing::conditional_ui(run, Some(user)).await?;
+    let passkeys = crate::stack::boxed(|| existing::conditional_ui(run, Some(user))).await?;
     let login = e.authenticator.as_deref() == Some("auth-username-password-form");
     let providers = if login {
         // `IdentityProviderBean.getExistingIDP`: the provider the user came with is left out.
@@ -69,39 +69,41 @@ async fn page(
         Vec::new()
     };
     let username = user.username.clone();
-    Ok(super::form_page(
-        run,
-        &e.id,
-        if login {
-            Page::Login
-        } else {
-            Page::LoginPassword
-        },
-        |forms| {
+    Ok(crate::stack::boxed(|| {
+        super::form_page(
+            run,
+            &e.id,
             if login {
-                forms.attributes.push((
-                    "usernameHidden".into(),
-                    crate::theme::login_forms::AttributeValue::Bool(true),
-                ));
-                forms.attributes.push((
-                    "registrationDisabled".into(),
-                    crate::theme::login_forms::AttributeValue::Bool(true),
-                ));
-                forms.auth.show_username = true;
-                forms.auth.attempted_username = Some(username);
-                forms.identity_providers = providers;
-            }
-            forms.attributes.extend(passkeys);
-            if let Some((field, message)) = error {
-                forms.messages = vec![FormMessage {
-                    field: Some(field.to_owned()),
-                    message: message.to_owned(),
-                    parameters: Vec::new(),
-                }];
-                forms.message_type = MessageType::Error;
-            }
-        },
-    )
+                Page::Login
+            } else {
+                Page::LoginPassword
+            },
+            |forms| {
+                if login {
+                    forms.attributes.push((
+                        "usernameHidden".into(),
+                        crate::theme::login_forms::AttributeValue::Bool(true),
+                    ));
+                    forms.attributes.push((
+                        "registrationDisabled".into(),
+                        crate::theme::login_forms::AttributeValue::Bool(true),
+                    ));
+                    forms.auth.show_username = true;
+                    forms.auth.attempted_username = Some(username);
+                    forms.identity_providers = providers;
+                }
+                forms.attributes.extend(passkeys);
+                if let Some((field, message)) = error {
+                    forms.messages = vec![FormMessage {
+                        field: Some(field.to_owned()),
+                        message: message.to_owned(),
+                        parameters: Vec::new(),
+                    }];
+                    forms.message_type = MessageType::Error;
+                }
+            },
+        )
+    })
     .await)
 }
 
@@ -109,20 +111,22 @@ async fn page(
 /// false)`): `Some` page for a failed validation; otherwise the execution succeeded. The caller handles `cancel`.
 pub(super) async fn action(run: &mut Run<'_>, e: &Execution) -> Result<Option<Challenge>, String> {
     if e.authenticator.as_deref() == Some("auth-username-password-form")
-        && existing::flow_user(run).await?.is_none()
+        && crate::stack::boxed(|| existing::flow_user(run))
+            .await?
+            .is_none()
     {
-        return action_without_user(run, e).await;
+        return crate::stack::boxed(|| action_without_user(run, e)).await;
     }
-    let user = user(run).await?;
+    let user = crate::stack::boxed(|| user(run)).await?;
     let posted = Params(crate::oidc::form(run.request));
-    let failed = match validate(run, &user, &posted).await? {
+    let failed = match crate::stack::boxed(|| validate(run, &user, &posted)).await? {
         None => {
             mark_completed(run.state, &e.id);
             return Ok(None);
         }
         Some(failed) => failed,
     };
-    let response = page(run, e, &user, Some(failed)).await?;
+    let response = crate::stack::boxed(|| page(run, e, &user, Some(failed))).await?;
     Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
@@ -155,13 +159,15 @@ async fn validate(
         };
         return Ok(Some(("username", message)));
     }
-    let (valid, rehash) = crate::oidc::password::validate_password(realm, user, Some(pass)).await?;
+    let (valid, rehash) =
+        crate::stack::boxed(|| crate::oidc::password::validate_password(realm, user, Some(pass)))
+            .await?;
     if !valid {
         // `badPasswordHandler`: `failureChallenge(INVALID_CREDENTIALS)`, whose `logFailure` counts it.
         run.event
             .user(Some(&user.id))
             .error("invalid_user_credentials");
-        existing::log_failure(run, &user.id).await?;
+        crate::stack::boxed(|| existing::log_failure(run, &user.id)).await?;
         return Ok(Some(("password", INVALID_PASSWORD)));
     }
     if let Some(w) = rehash {
@@ -178,7 +184,7 @@ pub(super) async fn authenticate_without_user(
     e: &Execution,
 ) -> Result<Walked, String> {
     run.state.remove_note(USER_SET_BEFORE);
-    let response = page_without_user(run, e, None).await?;
+    let response = crate::stack::boxed(|| page_without_user(run, e, None)).await?;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -193,7 +199,7 @@ async fn page_without_user(
     e: &Execution,
     error: Option<(&str, &str)>,
 ) -> Result<Response, String> {
-    let passkeys = existing::conditional_ui(run, None).await?;
+    let passkeys = crate::stack::boxed(|| existing::conditional_ui(run, None)).await?;
     let alias = run.context.alias();
     let first = run.path != super::post_broker::PATH;
     let providers: Vec<_> = crate::oidc::browser::login_providers(run.realm)
@@ -206,20 +212,22 @@ async fn page_without_user(
             typed.push((k, v));
         }
     }
-    Ok(super::form_page(run, &e.id, Page::Login, |forms| {
-        forms.attributes.extend(passkeys);
-        forms.identity_providers = providers;
-        if error.is_some() {
-            forms.form_data.extend(typed);
-        }
-        if let Some((field, message)) = error {
-            forms.messages = vec![FormMessage {
-                field: Some(field.to_owned()),
-                message: message.to_owned(),
-                parameters: Vec::new(),
-            }];
-            forms.message_type = MessageType::Error;
-        }
+    Ok(crate::stack::boxed(|| {
+        super::form_page(run, &e.id, Page::Login, |forms| {
+            forms.attributes.extend(passkeys);
+            forms.identity_providers = providers;
+            if error.is_some() {
+                forms.form_data.extend(typed);
+            }
+            if let Some((field, message)) = error {
+                forms.messages = vec![FormMessage {
+                    field: Some(field.to_owned()),
+                    message: message.to_owned(),
+                    parameters: Vec::new(),
+                }];
+                forms.message_type = MessageType::Error;
+            }
+        })
     })
     .await)
 }
@@ -231,7 +239,7 @@ async fn action_without_user(
     e: &Execution,
 ) -> Result<Option<Challenge>, String> {
     let posted = Params(crate::oidc::form(run.request));
-    let (field, message) = match existing::validate(run, &posted).await? {
+    let (field, message) = match crate::stack::boxed(|| existing::validate(run, &posted)).await? {
         Ok(user) => {
             run.state.user_id = Some(user.id);
             mark_completed(run.state, &e.id);
@@ -240,7 +248,8 @@ async fn action_without_user(
         Err(failed) => failed,
     };
     run.challenge_once = field == "global" && message.ends_with("ExistsMessage");
-    let response = page_without_user(run, e, Some((field, message))).await?;
+    let response =
+        crate::stack::boxed(|| page_without_user(run, e, Some((field, message)))).await?;
     Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
