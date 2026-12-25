@@ -3169,8 +3169,11 @@ async fn validate_user_password(
     mut user: User,
     invalid: &'static str,
 ) -> Result<Outcome, String> {
+    // A user of a disabled user storage provider validates no credential (`UserCredentialManager.isValid`).
+    let mut storage_disabled = false;
     if crate::admin::users::read_only(realm, &user).await? {
         user.enabled = false;
+        storage_disabled = user.federation_link.is_some();
     }
     // `validatePassword`. A service-account user is found like any other; its password never validates
     // (`UserCredentialManager.isValid`, see `password::validate_password`).
@@ -3197,7 +3200,11 @@ async fn validate_user_password(
         });
     }
     password::kerberos_password_check(realm, &user).await?;
-    let (valid, rehash) = password::validate_password(realm, &user, Some(pass)).await?;
+    let (valid, rehash) = if storage_disabled {
+        (false, None)
+    } else {
+        password::validate_password(realm, &user, Some(pass)).await?
+    };
     if !valid {
         event.user(Some(&user.id));
         event.error("invalid_user_credentials");

@@ -1,0 +1,175 @@
+{
+  "note": "Browser form login of a user of a user storage provider (a Kerberos component, no KDC; the user has a local password): the right password with the provider enabled, then, with the provider disabled, a wrong and the right password. The browser flow's Kerberos execution is set DISABLED before the second login so the form is served without a Negotiate challenge (UserCredentialManager.isValid: a user of a disabled provider validates no credential, so the right password is refused as an invalid one). Masked: cookie values, ids, session codes, tab ids, codes, times.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId|id)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"dpl\",\"enabled\":true,\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"aaaaaaaa-0000-4000-8000-000000000001\",\"name\":\"krb\",\"providerId\":\"kerberos\",\"config\":{\"kerberosRealm\":[\"EX.COM\"],\"serverPrincipal\":[\"HTTP/h@EX.COM\"],\"keyTab\":[\"/tmp/k\"],\"editMode\":[\"UNSYNCED\"],\"allowPasswordAuthentication\":[\"false\"],\"enabled\":[\"true\"]}}]},\"users\":[{\"id\":\"bbbbbbbb-0000-4000-8000-000000000001\",\"username\":\"fed1\",\"enabled\":true,\"federationLink\":\"aaaaaaaa-0000-4000-8000-000000000001\",\"email\":\"fed1@ex.com\",\"firstName\":\"F\",\"lastName\":\"One\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw1\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpl/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "kx": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"Kerberos\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dpl/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "codee0": "session_code=([A-Za-z0-9_-]+)",
+        "executione0": "execution=([0-9a-f-]+)",
+        "tabe0": "tab_id=([A-Za-z0-9_-]+)",
+        "datae0": "client_data=([A-Za-z0-9_-]+)",
+        "esession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ehash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "erestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dpl/login-actions/authenticate?session_code={{codee0}}&execution={{executione0}}&client_id=test-app&tab_id={{tabe0}}&client_data={{datae0}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{esession}}; KC_AUTH_SESSION_HASH={{ehash}}; KC_RESTART={{erestart}}"
+      },
+      "body": "username=fed1&password=pw1&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dpl/components/aaaaaaaa-0000-4000-8000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"aaaaaaaa-0000-4000-8000-000000000001\",\"name\":\"krb\",\"providerId\":\"kerberos\",\"providerType\":\"org.keycloak.storage.UserStorageProvider\",\"config\":{\"kerberosRealm\":[\"EX.COM\"],\"serverPrincipal\":[\"HTTP/h@EX.COM\"],\"keyTab\":[\"/tmp/k\"],\"editMode\":[\"UNSYNCED\"],\"allowPasswordAuthentication\":[\"false\"],\"enabled\":[\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dpl/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{kx}}\",\"requirement\":\"DISABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpl/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dpl/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "coded0": "session_code=([A-Za-z0-9_-]+)",
+        "executiond0": "execution=([0-9a-f-]+)",
+        "tabd0": "tab_id=([A-Za-z0-9_-]+)",
+        "datad0": "client_data=([A-Za-z0-9_-]+)",
+        "dsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "dhash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "drestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dpl/login-actions/authenticate?session_code={{coded0}}&execution={{executiond0}}&client_id=test-app&tab_id={{tabd0}}&client_data={{datad0}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{dsession}}; KC_AUTH_SESSION_HASH={{dhash}}; KC_RESTART={{drestart}}"
+      },
+      "body": "username=fed1&password=wrong&credentialId=",
+      "capture": {
+        "coded1": "session_code=([A-Za-z0-9_-]+)",
+        "executiond1": "execution=([0-9a-f-]+)",
+        "tabd1": "tab_id=([A-Za-z0-9_-]+)",
+        "datad1": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dpl/login-actions/authenticate?session_code={{coded1}}&execution={{executiond1}}&client_id=test-app&tab_id={{tabd1}}&client_data={{datad1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{dsession}}; KC_AUTH_SESSION_HASH={{dhash}}; KC_RESTART={{drestart}}"
+      },
+      "body": "username=fed1&password=pw1&credentialId="
+    }
+  ]
+}
