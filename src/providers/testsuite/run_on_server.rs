@@ -88,6 +88,12 @@ mod oid4vc_lambdas;
 // And `signing.OID4VCIssuerWellKnownProviderTest`'s.
 #[path = "oid4vc_issuer_lambdas.rs"]
 mod oid4vc_issuer_lambdas;
+// And `signing.OID4VCIssuerEndpointEncryptionTest`'s.
+#[path = "oid4vc_encryption_lambdas.rs"]
+mod oid4vc_encryption_lambdas;
+// And `signing.OID4VCAttestationProofTest`'s and `OID4VCKeyAttestationTest`'s.
+#[path = "oid4vc_attestation_lambdas.rs"]
+mod oid4vc_attestation_lambdas;
 use super::organization_cache::{self, Step};
 use crate::http1::{Request, Response};
 use crate::realm::Realm;
@@ -890,6 +896,16 @@ async fn run_known(
     }
     if let Some(outcome) =
         boxed(|| oid4vc_issuer_lambdas::run(request, realm, capturing, method, args)).await
+    {
+        return Some(outcome);
+    }
+    if let Some(outcome) =
+        boxed(|| oid4vc_encryption_lambdas::run(request, realm, capturing, method, args)).await
+    {
+        return Some(outcome);
+    }
+    if let Some(outcome) =
+        boxed(|| oid4vc_attestation_lambdas::run(request, realm, capturing, method, args)).await
     {
         return Some(outcome);
     }
