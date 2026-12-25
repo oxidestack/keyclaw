@@ -161,7 +161,7 @@
 //!   answers `{"http_capture": [{"request_line": "POST /bc HTTP/1.1", "headers": [[name, value]...], "body": "..."}]}`:
 //!   each request's request line, header names (as sent, in order) with their values, and body (`Content-Length` or
 //!   chunked framing decoded). Masks apply as to answers (a `User-Agent`, a logout token's `jti`), and the listener's
-//!   `<host>:<port>` reads back as `{{capture-host}}:{{capture-port}}`. The step's `capture` works over the answer's
+//!   `<host>:<port>` reads back as `{{capture-host}}:{{capture-port}}` (in answers of every step too). The step's `capture` works over the answer's
 //!   JSON text, so a body's value can be replayed.
 //! - `infinispan` (scenario): `true` starts a remote Infinispan Server (`common::infinispan`, upstream's test image
 //!   `quay.io/infinispan/server:15.0.19.Final`, user `keycloak` / `Password1!`, the eight clustered caches Keycloak
@@ -1713,6 +1713,9 @@ async fn run(
         }
         if let Some(address) = &files_address {
             readback(&mut result, address, "{{files-host}}:{{files-port}}");
+        }
+        if let Some(address) = &capture_address {
+            readback(&mut result, address, "{{capture-host}}:{{capture-port}}");
         }
         if let Some(url) = &own_url {
             self_url_readback(&mut result, url);
