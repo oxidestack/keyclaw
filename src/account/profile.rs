@@ -256,6 +256,11 @@ pub(super) async fn update(request: &Request, auth: &Auth<'_>) -> Result<Respons
         .select("user_entity", &[("realm_id", json!(auth.realm.id))])
         .await?;
     let mut lookup = up::Lookup::of_users(&users);
+    // `KerberosFederationProvider.getUserByUsername` asks the KDC on a local miss; without a reachable KDC it throws.
+    lookup.user_storage_failure = crate::admin::components::enabled_kerberos(auth.realm)
+        .await?
+        .first()
+        .map(|_| "Kerberos unreachable".to_owned());
     // `OrganizationMemberValidator` (ACCOUNT context): a managed member's email stays within its home brokers' domains.
     lookup.organization =
         crate::oidc::organization::member_email_check(auth.realm, &auth.user).await?;
