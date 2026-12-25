@@ -403,7 +403,7 @@ pub enum Form {
 }
 
 /// `SpnegoAuthenticatorFactory.PROVIDER_ID`.
-const SPNEGO: &str = "auth-spnego";
+pub const SPNEGO: &str = "auth-spnego";
 
 /// `X509ClientCertificateAuthenticatorFactory.PROVIDER_ID`.
 pub const X509_BROWSER: &str = "auth-x509-client-username-form";
@@ -1070,10 +1070,14 @@ fn walk_level<'a>(
     }
     let alternatives: Vec<&Execution> =
         enabled.into_iter().filter(|e| e.requirement == 2).collect();
-    if alternatives
+    if let Some(done) = alternatives
         .iter()
-        .any(|e| ctx.completed.contains(&e.id.as_str()))
+        .find(|e| ctx.completed.contains(&e.id.as_str()))
     {
+        // A Kerberos login ahead of the walk sets the user like the pass-through (see `run`).
+        if matches!(done.authenticator.as_deref(), Some(PASSTHROUGH | SPNEGO)) {
+            reach_pass_through(ctx);
+        }
         return Some(Walked::Successful);
     }
     let resumed = alternatives.iter().position(|e| holds_completed(e, ctx));
@@ -1175,7 +1179,8 @@ pub const ATTEMPTED: &str = "attempted:";
 
 fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> {
     if ctx.completed.contains(&e.id.as_str()) {
-        if e.authenticator.as_deref() == Some(PASSTHROUGH) {
+        // A Kerberos login ahead of the walk ([`crate::kerberos::federation`]) sets the user like the pass-through.
+        if matches!(e.authenticator.as_deref(), Some(PASSTHROUGH | SPNEGO)) {
             reach_pass_through(ctx);
         }
         return Some(Walked::Successful);
@@ -1211,7 +1216,7 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
         // `SpnegoAuthenticator.authenticate` without an `Authorization` header forces the optional challenge (a
         // required execution answers the error page instead, not walked); with one the token is validated.
         Some(SPNEGO)
-            if e.requirement == 2
+            if matches!(e.requirement, 0 | 2)
                 && ctx.headers.is_some_and(|h| {
                     !h.iter()
                         .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
@@ -1219,6 +1224,9 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
         {
             Some(Walked::Challenge(e, Form::Negotiate))
         }
+        // With an `Authorization` header the token was validated ahead of the walk (`completed` holds the execution
+        // when it authenticated a user): any other outcome is `attempted()`.
+        Some(SPNEGO) if ctx.headers.is_some() => Some(Walked::NotSuccessful),
         // `X509ClientCertificateAuthenticator.authenticate`: no client certificate is attempted; with one the
         // callers decide ahead of the walk ([`crate::oidc::password::x509::browser`]): an attempted one is among
         // `completed` as `ATTEMPTED`, any other shows the confirmation page.
@@ -1748,6 +1756,12 @@ pub async fn execution_configs(
         out.insert(e.str("id").to_owned(), config);
     }
     Ok(out)
+}
+
+/// Whether the execution `id` of the flow is `REQUIRED`.
+fn flow_execution_required(flow: &[Execution], id: &str) -> bool {
+    flow.iter()
+        .any(|e| (e.id == id && e.requirement == 0) || flow_execution_required(&e.children, id))
 }
 
 /// The form of the flow's execution `id`, when the walk knows it.
@@ -2545,6 +2559,41 @@ pub async fn form_page(
         .await;
     }
     if form == Form::Negotiate {
+        // `SpnegoAuthenticator.challengeNegotiation`: a `REQUIRED` execution answers the error page instead of the
+        // optional challenge, with the same header.
+        let required = match tab.execution.as_deref() {
+            Some(id) => match browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await {
+                Ok(flow) => flow_execution_required(&flow, id),
+                Err(_) => false,
+            },
+            None => false,
+        };
+        if required {
+            let mut response = tab_error_page(
+                request,
+                realm,
+                client,
+                root_id,
+                tab,
+                headers,
+                false,
+                401,
+                "kerberosNotSetUp",
+                &[],
+            )
+            .await;
+            let at = response
+                .headers
+                .iter()
+                .position(|(k, _)| {
+                    *k > "WWW-Authenticate" && k.starts_with(|c: char| c.is_ascii_uppercase())
+                })
+                .unwrap_or(response.headers.len());
+            response
+                .headers
+                .insert(at, ("WWW-Authenticate", "Negotiate".to_owned()));
+            return response;
+        }
         return negotiate_page(request, realm, tab, headers);
     }
     // `createSuccessResponse`: the confirmation page's `formData` for the tab's user (`context.getUser()`).
