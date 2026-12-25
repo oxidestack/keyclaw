@@ -830,6 +830,9 @@ async fn accept<F, Fut>(
         let Ok((mut stream, peer)) = listener.accept().await else {
             continue;
         };
+        // Vert.x opens every socket with `TCP_NODELAY` (`HttpServerOptions.DEFAULT_TCP_NO_DELAY`). Without it a
+        // response longer than one segment leaves its tail waiting for the client's delayed ACK (~40 ms).
+        let _ = stream.set_nodelay(true);
         let tls = tls.clone();
         // `HttpServerRequest.localAddress`: the socket's address, with the listener's configured port.
         let local = crate::logging::access_log::Local {
