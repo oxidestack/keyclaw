@@ -1547,6 +1547,11 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
             create.push("--add-host=host.docker.internal:host-gateway".into());
         }
         for (k, v) in env_of(invocation) {
+            // The binary harness's port seam: in a container it would move the listeners off the published ports
+            // (the steps are refused, no request reaches the server, no access line is written).
+            if k == "KEYCLOAK_RS_BIND_PORTS" {
+                continue;
+            }
             create.push("-e".into());
             create.push(format!("{k}={}", endpoint(&v)));
         }
