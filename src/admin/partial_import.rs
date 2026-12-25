@@ -1006,6 +1006,9 @@ fn mapper_constraint(rep: &Value, client_id: &str) -> Option<Stop> {
                     m, index, column, client_id, INSERT,
                 )));
             }
+            if let Some(text) = mssql_mapper_constraint(column, INSERT) {
+                return Some(Stop::Server(text));
+            }
             let cause = format!(
                 "NULL not allowed for column \"{column}\"; SQL statement:\n{INSERT} [23502-230]"
             );
@@ -1015,6 +1018,23 @@ fn mapper_constraint(rep: &Value, client_id: &str) -> Option<Stop> {
         }
     }
     None
+}
+
+/// [`mapper_constraint`]'s text on SQL Server (recorded from 26.5.3): error 515 names the column and the table
+/// qualified by the database; Hibernate's batch exception carries the driver's message and the statement, the
+/// driver's `BatchUpdateException` the message alone. `None` on any other store.
+fn mssql_mapper_constraint(column: &str, insert: &str) -> Option<String> {
+    let crate::store::Backend::Database(crate::store::Database::MsSql(db)) = store::installed()?
+    else {
+        return None;
+    };
+    let database = db.database_name()?;
+    let cause = format!(
+        "Cannot insert the value NULL into column '{column}', table '{database}.dbo.PROTOCOL_MAPPER'; column does not allow nulls. INSERT fails."
+    );
+    Some(format!(
+        "org.hibernate.exception.ConstraintViolationException: could not execute batch [{cause}] [{insert}]\nCaused by: java.sql.BatchUpdateException: {cause}"
+    ))
 }
 
 /// [`mapper_constraint`]'s text on PostgreSQL: Hibernate's `ConstraintViolationException` over the driver's

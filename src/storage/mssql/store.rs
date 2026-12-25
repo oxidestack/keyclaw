@@ -97,6 +97,13 @@ pub struct Store {
     boot: tokio::sync::Mutex<Boot>,
 }
 
+impl Store {
+    /// `databaseName` of the connection, as the driver prints it in `table 'db.dbo.T'` of a NOT NULL refusal.
+    pub(crate) fn database_name(&self) -> Option<&str> {
+        self.ds.database.as_deref()
+    }
+}
+
 /// What a request runs on.
 enum Lease<'a> {
     Boot(tokio::sync::MutexGuard<'a, Boot>),

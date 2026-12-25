@@ -23,6 +23,14 @@ const ADMIN: [&str; 2] = [
     "--bootstrap-admin-password=admin",
 ];
 
+/// The throwaway database's name, which SQL Server's NOT NULL message qualifies the table with (`db.dbo.T`).
+fn mask_database(text: &str) -> String {
+    regex::Regex::new(r"kc1299_\d+_\d+")
+        .unwrap()
+        .replace_all(text, "{{database}}")
+        .into_owned()
+}
+
 #[test]
 fn swap_partial_import_store_errors_equal_the_oracles() {
     if std::env::var_os("KEYCLOAK_RS_SWAP").is_none() {
@@ -41,7 +49,7 @@ fn swap_partial_import_store_errors_equal_the_oracles() {
         answers = flow(p);
         log = oracle_log_lines();
     });
-    let oracle_text = render(&answers, &log);
+    let oracle_text = mask_database(&render(&answers, &log));
 
     let db = Db::new(port);
     let mut args = db.args();
@@ -53,7 +61,7 @@ fn swap_partial_import_store_errors_equal_the_oracles() {
         "keyclaw did not start:\n{}\n{}",
         run.stdout, run.stderr
     );
-    let rs_text = render(&answers, &run.lines());
+    let rs_text = mask_database(&render(&answers, &run.lines()));
     if let Some(dir) = std::env::var_os("KEYCLOAK_RS_DUMP") {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(std::path::Path::new(&dir).join("oracle.txt"), &oracle_text).unwrap();
