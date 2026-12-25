@@ -95,7 +95,10 @@ pub fn indexable(table: &str, column: &str) -> bool {
         || (table == "keycloak_role" && column == "name")
         // `UK_RU8TT6T700S9V50BU18WS5HA6` / `IDX_USER_EMAIL`: `getUserByUsername` and `getUserByEmail` read the users of
         // that name or email, not every user of the realm.
-        || (table == "user_entity" && matches!(column, "username" | "email"))
+        // `getServiceAccount` (every `client_credentials` token): the user linked to a client, not a scan of the realm's
+        // users.
+        || (table == "user_entity"
+            && matches!(column, "username" | "email" | "service_account_client_link"))
 }
 
 /// The positions of `table`'s rows whose `column` equals `value`, ascending; `None` when `tables` are not the live
