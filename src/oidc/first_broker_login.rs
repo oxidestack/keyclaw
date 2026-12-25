@@ -993,6 +993,20 @@ async fn drive(
                         return Ok(page);
                     }
                 }
+                Some("webauthn-authenticator") => {
+                    if let Some(page) = boxed(|| existing::webauthn_action(run, e)).await? {
+                        let page = finish_challenge(run, page);
+                        save_tab(root, run.tab.clone());
+                        return Ok(page);
+                    }
+                }
+                Some("auth-recovery-authn-code-form") => {
+                    if let Some(page) = boxed(|| existing::recovery_action(run, e)).await? {
+                        let page = finish_challenge(run, page);
+                        save_tab(root, run.tab.clone());
+                        return Ok(page);
+                    }
+                }
                 Some("auth-password-form" | "auth-username-password-form") => {
                     if existing::cancelled(run) {
                         // `UsernamePasswordForm.action`'s `cancelLogin`: the tab is gone.
@@ -1707,6 +1721,7 @@ async fn execute_unprocessed(run: &mut Run<'_>, e: &Execution) -> Result<Walked,
         Some("idp-email-verification") => boxed(|| existing::email_verification(run, e)).await,
         Some("idp-username-password-form") => boxed(|| existing::password_form(run, e)).await,
         Some("auth-otp-form") => boxed(|| existing::otp_form(run, e)).await,
+        Some("auth-recovery-authn-code-form") => boxed(|| existing::recovery_form(run, e)).await,
         // The post broker login flow's authenticators: `AllowAccessAuthenticator` succeeds,
         // `user-session-limits` runs once (a denial leaves through [`post_broker::DENIED`]).
         Some("allow-access-authenticator") if run.path == post_broker::PATH => {

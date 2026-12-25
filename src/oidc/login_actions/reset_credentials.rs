@@ -875,8 +875,8 @@ pub(super) fn webauthn_authenticator_view(
     }
 }
 
-/// `DateFormat.getDateTimeInstance(DEFAULT, DEFAULT, Locale.ENGLISH)` (the JVM's zone is GMT, the CLDR 42 pattern
-/// `MMM d, y, h:mm:ss a` with a narrow no-break space before the day period).
+/// `DateTimeFormatterUtil.getDefaultDateFormat(Locale.ENGLISH)`: `DateFormat.getDateTimeInstance(MEDIUM, SHORT)` (the
+/// JVM's zone is GMT, the CLDR 42 pattern `MMM d, y, h:mm a` with a narrow no-break space before the day period).
 fn java_medium_date_time(millis: i64) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -889,13 +889,12 @@ fn java_medium_date_time(millis: i64) -> String {
         h => (h - 12, "PM"),
     };
     format!(
-        "{} {}, {}, {}:{:02}:{:02}\u{202f}{}",
+        "{} {}, {}, {}:{:02}\u{202f}{}",
         MONTHS[(c.month - 1) as usize],
         c.day,
         c.year,
         hour,
         c.minute,
-        c.second,
         period
     )
 }
