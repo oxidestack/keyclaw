@@ -977,7 +977,16 @@ impl Session {
         for (i, (c, v)) in key.iter().enumerate() {
             sql.push_str(if i == 0 { " WHERE " } else { " AND " });
             let operand = self.operand(table, c, v, binds)?;
-            sql.push_str(&format!("{} = {operand}", column_ref(c)));
+            if table == "offline_client_session" && *c == "client_id" {
+                // The row is named by its whole primary key, but the engine's planner costs the index on
+                // `(client_id, offline_flag)` as equal to the primary key and takes the first it meets: a range
+                // over every session of the client, which grows with the table (30 ms for 5 000 sessions per
+                // refresh). An expression over the column cannot use that index, so the primary key's
+                // `user_session_id` prefix does.
+                sql.push_str(&format!("CONCAT({}, '') = {operand}", column_ref(c)));
+            } else {
+                sql.push_str(&format!("{} = {operand}", column_ref(c)));
+            }
         }
         Ok(())
     }
