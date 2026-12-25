@@ -183,7 +183,7 @@ pub(super) async fn run(
     })
 }
 
-enum Stop {
+pub(super) enum Stop {
     Thrown(Thrown),
     Server(String),
 }
@@ -225,7 +225,7 @@ fn assert_equals(
 }
 
 /// `RealmModel.setAttribute(name, value)` for each pair, committed, the realm cache reloaded.
-async fn set_attributes(realm: &Realm, attrs: &[(&str, &str)]) -> Result<(), Stop> {
+pub(super) async fn set_attributes(realm: &Realm, attrs: &[(&str, &str)]) -> Result<(), Stop> {
     let mut writes = Vec::new();
     for (name, value) in attrs {
         writes.push(Write::Delete {
