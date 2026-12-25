@@ -497,7 +497,11 @@ async fn after(
     let (root, tab) =
         match crate::oidc::broker::parse_session_code(request, realm, &q, event).await? {
             crate::oidc::broker::Parsed::Found(root, tab) => (root, tab),
-            crate::oidc::broker::Parsed::Answer(r) => return Ok(r),
+            // The resource method has no `@NoCache`: the checks' error pages go out without the header.
+            crate::oidc::broker::Parsed::Answer(mut r) => {
+                r.headers.retain(|(k, _)| *k != "Cache-Control");
+                return Ok(r);
+            }
         };
     let client = realm
         .any_client_by_id(&tab.client_uuid)

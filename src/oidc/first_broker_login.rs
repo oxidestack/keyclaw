@@ -2721,7 +2721,14 @@ async fn after_with(
         Ok(events) => events,
         Err(response) => return Ok(response),
     };
-    store::backend().execute(&writes).await?;
+    // The link of a user the provider alias already links to another identity violates the table's key: the commit
+    // throws and `afterFirstBrokerLogin` ends in the unexpected-error page.
+    if let Err(e) = store::backend().execute(&writes).await {
+        if link_conflict(&e) {
+            return Ok(mapper_failure(request, realm, &client, &root, &tab, event, &e).await);
+        }
+        return Err(e);
+    }
     // The grant changes the user the login goes on with (`grantRole` on the model).
     let user = if let Some(light) = &transient {
         light.user.clone()
@@ -2873,7 +2880,16 @@ async fn after_with(
     .map(no_cache)
 }
 
-/// A mapper threw in `afterFirstBrokerLogin`: `redirectToErrorPage(INTERNAL_SERVER_ERROR, identityProviderUnexpectedErrorMessage)`
+/// A commit the store refused for a key already held.
+fn link_conflict(error: &str) -> bool {
+    error.contains("duplicate key")
+        || crate::storage::h2::is_unique_violation(error)
+        || crate::storage::mysql::is_unique_violation(error)
+        || crate::storage::mssql::is_unique_violation(error)
+        || crate::storage::oracle::is_unique_violation(error)
+}
+
+/// A mapper threw, or the link's commit failed, in `afterFirstBrokerLogin`: `redirectToErrorPage(INTERNAL_SERVER_ERROR, identityProviderUnexpectedErrorMessage)`
 /// with the tab's restart link, the error event and the uncaught-exception log.
 async fn mapper_failure(
     request: &Request,
