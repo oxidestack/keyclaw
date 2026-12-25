@@ -503,7 +503,9 @@ pub async fn run(settings: Settings, began: Instant) -> std::io::Result<i32> {
             settings.ip_stack,
         )
         .await?;
-        bound.push(("http", http.local_addr()?.port()));
+        let own = http.local_addr()?.port();
+        http1::note_own_port(own);
+        bound.push(("http", own));
         crate::metrics::register_server(settings.http_port, "http");
         tokio::spawn(accept(
             http,
@@ -525,7 +527,9 @@ pub async fn run(settings: Settings, began: Instant) -> std::io::Result<i32> {
             settings.ip_stack,
         )
         .await?;
-        bound.push(("https", https.local_addr()?.port()));
+        let own = https.local_addr()?.port();
+        http1::note_own_port(own);
+        bound.push(("https", own));
         crate::metrics::register_server(settings.https_port, "https");
         tokio::spawn(accept(
             https,
@@ -544,7 +548,9 @@ pub async fn run(settings: Settings, began: Instant) -> std::io::Result<i32> {
     let mut listening = format!("Listening on: {}", urls.join(" and "));
     if let Some((host, port)) = &settings.management {
         let mgmt = bind(host, bind_port(*port), settings.ip_stack).await?;
-        bound.push(("management", mgmt.local_addr()?.port()));
+        let own = mgmt.local_addr()?.port();
+        http1::note_own_port(own);
+        bound.push(("management", own));
         let checks: &'static management::Health = Box::leak(Box::new(management::Health {
             enabled: settings.health && settings.management_health,
             database_check: settings.metrics,

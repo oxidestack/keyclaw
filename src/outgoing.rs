@@ -212,6 +212,12 @@ pub fn post_bytes(url: &str, content_type: &str, body: Vec<u8>) -> Result<Respon
         .map_err(|e| e.trace())
 }
 
+/// [`post_bytes`] handing back the exception itself, for a caller that reports its `getMessage()` (the SAML artifact
+/// resolution's `ArtifactResolutionRunnable`).
+pub fn post_bytes_raw(url: &str, content_type: &str, body: Vec<u8>) -> Result<Response, JavaError> {
+    Outgoing::new("POST", url, &[], Some((content_type, body))).run()
+}
+
 /// `Soap.SoapMessageBuilder.call(url, session)` (`SamlProtocol.backchannelLogout`): an `HttpPost` of the SOAP 1.1
 /// envelope as `text/xml; charset=utf-8` with the `SOAPAction` header on the shared client. `Err` is the exception's
 /// trace.
