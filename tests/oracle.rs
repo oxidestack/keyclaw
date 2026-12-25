@@ -676,8 +676,8 @@ async fn mapped_port(container: &str, port: u16) -> u16 {
         .expect("mapped port")
 }
 
-/// The thread stack keyclaw runs with under the scenarios: three quarters of the 2 MiB a real start gets.
-const WORKER_STACK_BYTES: usize = 1536 * 1024;
+/// The thread stack keyclaw runs with under the scenarios: half the 2 MiB a real start gets.
+const WORKER_STACK_BYTES: usize = 1024 * 1024;
 
 /// How many times a keyclaw whose port another process also listens on is restarted on fresh ports.
 const PORT_ATTEMPTS: usize = 5;
@@ -744,9 +744,9 @@ async fn start_rs_once(name: &str, scenario: &Value, http_bind: Option<u16>) -> 
     cmd.args(&args)
         .env_clear()
         .env("KC_RUN_IN_CONTAINER", "true")
-        // Tokio's workers take std's default thread stack, which this sets: 1.5 MiB instead of 2 MiB, so a request
+        // Tokio's workers take std's default thread stack, which this sets: 1 MiB instead of 2 MiB, so a request
         // path whose debug-build frames creep towards the 2 MiB a real start gives fails here first, with headroom
-        // left (`login-actions/required-action` overflowed at 2 MiB; it needs about 1.25 MiB now).
+        // left (`login-actions/required-action` overflowed at 2 MiB; the whole suite passes at 1 MiB now).
         .env("RUST_MIN_STACK", WORKER_STACK_BYTES.to_string())
         .env(
             "KEYCLOAK_RS_BIND_PORTS",

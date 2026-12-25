@@ -84,7 +84,7 @@ pub async fn auth_session(
         root,
         from_param,
         from_cookie,
-    } = tabs(request, realm, q, client).await?;
+    } = crate::stack::boxed(|| tabs(request, realm, q, client)).await?;
     if let (Some((param, _)), Some((cookie, _))) = (&from_param, &from_cookie)
         && param.id != cookie.id
     {
@@ -129,18 +129,24 @@ pub async fn auth_session(
         return Ok(Lookup::Found(root, tab));
     }
     // `restartAuthenticationSessionFromCookie`.
-    let restarted = restart_from_cookie(request, realm, root, q, event).await?;
+    let restarted =
+        crate::stack::boxed(|| restart_from_cookie(request, realm, root, q, event)).await?;
     if let Some(response) = restarted {
         return Ok(Lookup::Answer(response));
     }
     // `authenticateIdentityCookie(session, realm, false)` (`SessionCodeChecks.java:207`): the token's expiry and the
     // realm's not-before are not checked; a cookie that does not authenticate is expired.
     let mut cookies = Cookies::new(request, realm);
-    let mut answer = if crate::oidc::identity::authenticate_inactive(request, realm, &mut cookies)
-        .await?
-        .is_some()
+    let mut answer = if crate::stack::boxed(|| {
+        crate::oidc::identity::authenticate_inactive(request, realm, &mut cookies)
+    })
+    .await?
+    .is_some()
     {
-        already_logged_in(request, realm, client, client_data, &mut cookies, event).await?
+        crate::stack::boxed(|| {
+            already_logged_in(request, realm, client, client_data, &mut cookies, event)
+        })
+        .await?
     } else {
         event.error("cookie_not_found");
         let message =
@@ -189,7 +195,7 @@ async fn tabs(
         auth_session::set_context(&root, &tab);
         Some((root, tab))
     };
-    let root = crate::oidc::authorize::current_root(request, realm).await?;
+    let root = crate::stack::boxed(|| crate::oidc::authorize::current_root(request, realm)).await?;
     let from_param = q
         .first(AUTH_SESSION_ID_PARAM)
         .and_then(|v| auth_session::verify_cookie_value(realm, v))
@@ -213,7 +219,7 @@ pub async fn found_tab(
     let client = q
         .first("client_id")
         .and_then(|id| realm.any_client_by_client_id(&id));
-    let found = tabs(request, realm, q, client).await?;
+    let found = crate::stack::boxed(|| tabs(request, realm, q, client)).await?;
     Ok(found.from_param.or(found.from_cookie))
 }
 
@@ -230,7 +236,10 @@ async fn already_logged_in(
 ) -> Result<Response, String> {
     if let (Some(client), Some(data)) = (client, client_data) {
         if client.protocol.as_deref() == Some("saml") {
-            return send_saml_already_logged_in(request, realm, client, &data, event).await;
+            return crate::stack::boxed(|| {
+                send_saml_already_logged_in(request, realm, client, &data, event)
+            })
+            .await;
         }
         return Ok(
             match send_already_logged_in(request, realm, client, &data, event) {
@@ -299,21 +308,23 @@ async fn send_saml_already_logged_in(
             .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
         return Ok(r);
     };
-    let mut r = crate::saml::already_logged_in(
-        request,
-        realm,
-        client,
-        &verified,
-        data.response_mode.as_deref(),
-        data.state.as_deref(),
-        // `restartAuthenticationSessionFromCookie`: the invalid-code page when a restart cookie was there, else
-        // the cookie-not-found page.
-        if crate::oidc::identity::request_cookie(request, cookies::AUTH_RESTART).is_some() {
-            "invalidCodeMessage"
-        } else {
-            "cookieNotFoundMessage"
-        },
-    )
+    let mut r = crate::stack::boxed(|| {
+        crate::saml::already_logged_in(
+            request,
+            realm,
+            client,
+            &verified,
+            data.response_mode.as_deref(),
+            data.state.as_deref(),
+            // `restartAuthenticationSessionFromCookie`: the invalid-code page when a restart cookie was there, else
+            // the cookie-not-found page.
+            if crate::oidc::identity::request_cookie(request, cookies::AUTH_RESTART).is_some() {
+                "invalidCodeMessage"
+            } else {
+                "cookieNotFoundMessage"
+            },
+        )
+    })
     .await?;
     r.headers
         .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
@@ -443,7 +454,7 @@ pub async fn request_root(request: &Request, realm: &Realm) -> Result<Option<Roo
         });
     match from_param {
         Some(root) => Ok(Some(root)),
-        None => crate::oidc::authorize::current_root(request, realm).await,
+        None => crate::stack::boxed(|| crate::oidc::authorize::current_root(request, realm)).await,
     }
 }
 
@@ -509,8 +520,11 @@ fn secret(key: &crate::realm::Key) -> Option<&[u8]> {
 /// `RestartLoginCookie.decryptAndDecode`: the direct JWE under the realm's active AES and `HS512` keys, else (an older
 /// cookie) the signed token itself; `None` when neither verifies.
 async fn decode_restart(realm: &Realm, value: &str) -> Result<Option<RestartCookie>, String> {
-    let sign = crate::realm::keys::active_or_fallback(realm, "SIG", "HS512").await?;
-    let enc = crate::realm::keys::active_or_fallback(realm, "ENC", "AES").await?;
+    let sign =
+        crate::stack::boxed(|| crate::realm::keys::active_or_fallback(realm, "SIG", "HS512"))
+            .await?;
+    let enc =
+        crate::stack::boxed(|| crate::realm::keys::active_or_fallback(realm, "ENC", "AES")).await?;
     let jws = match (secret(&enc), secret(&sign)) {
         (Some(aes), Some(hmac)) => auth_session::jwe_direct_decode(aes, hmac, value)
             .and_then(|b| String::from_utf8(b).ok()),
@@ -553,7 +567,7 @@ async fn restart_from_cookie(
     let Some(value) = crate::oidc::identity::request_cookie(request, cookies::AUTH_RESTART) else {
         return Ok(None);
     };
-    let restart = decode_restart(realm, &value).await?;
+    let restart = crate::stack::boxed(|| decode_restart(realm, &value)).await?;
     let client = restart.as_ref().and_then(|r| {
         realm
             .clients
@@ -571,7 +585,8 @@ async fn restart_from_cookie(
         None => {
             // `createAuthenticationSession(realm, true)`: the session and its hash cookies.
             let root = auth_session::create_root(realm);
-            let value = auth_session::signed_cookie_value(realm, &root.id).await?;
+            let value =
+                crate::stack::boxed(|| auth_session::signed_cookie_value(realm, &root.id)).await?;
             cookies.set("AUTH_SESSION_ID", &value);
             cookies.set_with(
                 "KC_AUTH_SESSION_HASH",
@@ -775,7 +790,7 @@ pub async fn page_expired(
 ) -> Response {
     let state = required_actions::state(root_id, &tab.tab_id);
     let mut forms = LoginForms::new(RealmView::of(realm));
-    match crate::email::templates::localization_texts(&realm.id).await {
+    match crate::stack::boxed(|| crate::email::templates::localization_texts(&realm.id)).await {
         Ok(texts) => forms.realm.localization_texts = texts,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -846,7 +861,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
     let q = super::query(request);
     let mut event = EventBuilder::new(&realm, request);
     event.event(event_type);
-    let answer = match auth_session(request, &realm, &q, &mut event).await {
+    let answer = match crate::stack::boxed(|| auth_session(request, &realm, &q, &mut event)).await {
         Ok(Lookup::Answer(r)) => {
             if broker {
                 // `parseSessionCode` failed: `brokerLoginFlow`'s own error after the checks'.
@@ -855,8 +870,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             r
         }
         Ok(Lookup::Found(root, tab)) if path == "restart" => {
-            match crate::main_plane::boxed(|| restart(request, &realm, &q, root, tab, &mut event))
-                .await
+            match crate::stack::boxed(|| restart(request, &realm, &q, root, tab, &mut event)).await
             {
                 Ok(r) => r,
                 Err(e) => {
@@ -873,7 +887,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             crate::theme::resources::server_error(&realm, "unknown_error")
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -900,12 +914,15 @@ async fn restart(
         .to_owned();
     let mut cookies = Cookies::new(request, realm);
     if q.first("skip_logout") != Some("true") {
-        let user_session = crate::oidc::session::load(&root.id, false, "").await?;
+        let user_session =
+            crate::stack::boxed(|| crate::oidc::session::load(&root.id, false, "")).await?;
         if let Some(us) = user_session {
-            logout_user_session(request, realm, &us, &mut cookies).await?;
+            crate::stack::boxed(|| logout_user_session(request, realm, &us, &mut cookies)).await?;
             // `recreate`.
             let mut new_root = auth_session::create_root(realm);
-            let value = auth_session::signed_cookie_value(realm, &new_root.id).await?;
+            let value =
+                crate::stack::boxed(|| auth_session::signed_cookie_value(realm, &new_root.id))
+                    .await?;
             cookies.set("AUTH_SESSION_ID", &value);
             cookies.set_with(
                 "KC_AUTH_SESSION_HASH",
@@ -921,7 +938,7 @@ async fn restart(
             // `removeAuthenticationSession(.., true)`: the old tab's root session goes, its restart cookie expires.
             auth_session::remove_tab(&root.id, &tab.tab_id);
             cookies.expire(cookies::AUTH_RESTART);
-            let restart = auth_session::restart_cookie(realm, &tab).await?;
+            let restart = crate::stack::boxed(|| auth_session::restart_cookie(realm, &tab)).await?;
             cookies.set(cookies::AUTH_RESTART, &restart);
             root = new_root;
             tab = new_tab;
@@ -954,7 +971,11 @@ async fn logout_user_session(
         cookies.expire(crate::oidc::identity::SESSION);
     }
     let now = crate::clock::current_time();
-    for out in crate::oidc::logout::backchannel_logout_requests(request, realm, us, now).await? {
+    for out in crate::stack::boxed(|| {
+        crate::oidc::logout::backchannel_logout_requests(request, realm, us, now)
+    })
+    .await?
+    {
         out.send();
     }
     crate::store::backend()

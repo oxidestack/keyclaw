@@ -45,9 +45,9 @@ pub(super) async fn username_authenticate(
     run: &mut Run<'_>,
     e: &Execution,
 ) -> Result<Walked, String> {
-    let user = existing::flow_user(run).await?;
+    let user = crate::stack::boxed(|| existing::flow_user(run)).await?;
     if let Some(user) = &user {
-        if !has_linked_brokers(run, user).await? {
+        if !crate::stack::boxed(|| has_linked_brokers(run, user)).await? {
             mark_completed(run.state, &e.id);
             return Ok(Walked::Successful);
         }
@@ -55,7 +55,7 @@ pub(super) async fn username_authenticate(
     } else {
         run.state.remove_note(USER_SET_BEFORE);
     }
-    let response = username_page(run, e, None).await?;
+    let response = crate::stack::boxed(|| username_page(run, e, None)).await?;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -87,30 +87,32 @@ async fn username_page(
             typed.push((k, v));
         }
     }
-    Ok(super::form_page(run, &e.id, Page::LoginUsername, |forms| {
-        if hidden {
-            forms
-                .attributes
-                .push(("usernameHidden".into(), AttributeValue::Bool(true)));
-            forms
-                .attributes
-                .push(("registrationDisabled".into(), AttributeValue::Bool(true)));
-        } else if let Some(hint) = login_hint {
-            forms.form_data.insert("username".into(), hint);
-        }
-        if error.is_some() {
-            forms.form_data.clear();
-            forms.form_data.extend(typed);
-        }
-        forms.identity_providers = providers;
-        if let Some((field, message)) = error {
-            forms.messages = vec![FormMessage {
-                field: Some(field.to_owned()),
-                message: message.to_owned(),
-                parameters: Vec::new(),
-            }];
-            forms.message_type = MessageType::Error;
-        }
+    Ok(crate::stack::boxed(|| {
+        super::form_page(run, &e.id, Page::LoginUsername, |forms| {
+            if hidden {
+                forms
+                    .attributes
+                    .push(("usernameHidden".into(), AttributeValue::Bool(true)));
+                forms
+                    .attributes
+                    .push(("registrationDisabled".into(), AttributeValue::Bool(true)));
+            } else if let Some(hint) = login_hint {
+                forms.form_data.insert("username".into(), hint);
+            }
+            if error.is_some() {
+                forms.form_data.clear();
+                forms.form_data.extend(typed);
+            }
+            forms.identity_providers = providers;
+            if let Some((field, message)) = error {
+                forms.messages = vec![FormMessage {
+                    field: Some(field.to_owned()),
+                    message: message.to_owned(),
+                    parameters: Vec::new(),
+                }];
+                forms.message_type = MessageType::Error;
+            }
+        })
     })
     .await)
 }
@@ -122,7 +124,7 @@ pub(super) async fn username_action(
     e: &Execution,
 ) -> Result<Option<Challenge>, String> {
     let posted = Params(crate::oidc::form(run.request));
-    let failed = match validate_user(run, &posted).await? {
+    let failed = match crate::stack::boxed(|| validate_user(run, &posted)).await? {
         Ok(user) => {
             run.state.user_id = Some(user.id);
             mark_completed(run.state, &e.id);
@@ -130,7 +132,7 @@ pub(super) async fn username_action(
         }
         Err(failed) => failed,
     };
-    let response = username_page(run, e, Some(failed)).await?;
+    let response = crate::stack::boxed(|| username_page(run, e, Some(failed))).await?;
     Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
@@ -150,7 +152,7 @@ async fn validate_user(
         "invalidUsernameMessage"
     };
     let user = if run.state.note(USER_SET_BEFORE) == Some("true") {
-        match existing::flow_user(run).await? {
+        match crate::stack::boxed(|| existing::flow_user(run)).await? {
             Some(user) => user,
             None => {
                 // `testInvalidUser`.
@@ -160,7 +162,7 @@ async fn validate_user(
             }
         }
     } else {
-        match existing::lookup_user(run, posted, invalid).await? {
+        match crate::stack::boxed(|| existing::lookup_user(run, posted, invalid)).await? {
             Ok(user) => user,
             Err(failed) => return Ok(Err(failed)),
         }
@@ -199,12 +201,12 @@ pub(super) async fn choose_authenticate(
 ) -> Result<Walked, String> {
     if run.state.note(EXISTING_USER_INFO).is_some() {
         // The re-authentication after a first broker login: the existing user, the page prefilled with it.
-        let user = match existing::existing_user(run).await? {
+        let user = match crate::stack::boxed(|| existing::existing_user(run)).await? {
             Ok(user) => user,
             Err(failure) => return Err(failure),
         };
         run.state.user_id = Some(user.id);
-        let response = choose_page(run, e, None).await?;
+        let response = crate::stack::boxed(|| choose_page(run, e, None)).await?;
         return Ok(Walked::Challenge(Challenge {
             execution: e.id.clone(),
             response,
@@ -212,7 +214,10 @@ pub(super) async fn choose_authenticate(
     }
     // `authenticateIdentityCookie(session, realm, true)`: an SSO session skips the user choice.
     let mut cookies = crate::oidc::cookies::Cookies::new(run.request, run.realm);
-    let sso = crate::oidc::identity::authenticate(run.request, run.realm, &mut cookies).await?;
+    let sso = crate::stack::boxed(|| {
+        crate::oidc::identity::authenticate(run.request, run.realm, &mut cookies)
+    })
+    .await?;
     run.set_cookies.extend(cookies.into_headers());
     if let Some(sso) = sso {
         run.tab.attempted_username = Some(sso.user.username.clone());
@@ -220,7 +225,7 @@ pub(super) async fn choose_authenticate(
         mark_completed(run.state, &e.id);
         return Ok(Walked::Successful);
     }
-    let response = choose_page(run, e, None).await?;
+    let response = crate::stack::boxed(|| choose_page(run, e, None)).await?;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -246,7 +251,7 @@ async fn choose_page(
     if let Some(hint) = run.tab.note("login_hint").filter(|h| !h.is_empty()) {
         run.tab.attempted_username = Some(hint.to_owned());
     }
-    Ok(
+    Ok(crate::stack::boxed(|| {
         super::form_page(run, &e.id, Page::LoginResetPassword, |forms| {
             forms.auth.show_username = false;
             if let Some((field, message)) = error {
@@ -258,8 +263,8 @@ async fn choose_page(
                 forms.message_type = MessageType::Error;
             }
         })
-        .await,
-    )
+    })
+    .await)
 }
 
 /// `ResetCredentialChooseUser.action`: `Some` page for a missing username, `None` when the execution succeeded (with
@@ -271,7 +276,10 @@ pub(super) async fn choose_action(
     let posted = Params(crate::oidc::form(run.request));
     let Some(username) = posted.first("username").filter(|u| !u.is_empty()) else {
         run.event.error("username_missing");
-        let response = choose_page(run, e, Some(("username", "missingUsernameMessage"))).await?;
+        let response = crate::stack::boxed(|| {
+            choose_page(run, e, Some(("username", "missingUsernameMessage")))
+        })
+        .await?;
         return Ok(Some(Challenge {
             execution: e.id.clone(),
             response,
@@ -279,16 +287,20 @@ pub(super) async fn choose_action(
     };
     let username = username.trim().to_owned();
     // `getUserByUsername`, then `getUserByEmail`; a `ModelDuplicateException` is not caught.
-    let mut user = match crate::users::lookup_username(&run.realm.id, &username).await {
-        Ok(user) => user,
-        Err(crate::users::UserError::Duplicate(d)) => {
-            return Err(super::plain_exception(&d.to_string()));
-        }
-        Err(crate::users::UserError::Failed(e)) => return Err(e),
-    };
+    let mut user =
+        match crate::stack::boxed(|| crate::users::lookup_username(&run.realm.id, &username)).await
+        {
+            Ok(user) => user,
+            Err(crate::users::UserError::Duplicate(d)) => {
+                return Err(super::plain_exception(&d.to_string()));
+            }
+            Err(crate::users::UserError::Failed(e)) => return Err(e),
+        };
     if user.is_none() && run.realm.column_bool("login_with_email_allowed") && username.contains('@')
     {
-        user = match crate::users::lookup_email(&run.realm.id, &username).await {
+        user = match crate::stack::boxed(|| crate::users::lookup_email(&run.realm.id, &username))
+            .await
+        {
             Ok(Ok(u)) => u,
             Ok(Err(())) => {
                 return Err(super::plain_exception(&format!(

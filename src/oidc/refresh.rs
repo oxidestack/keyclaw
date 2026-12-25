@@ -176,7 +176,7 @@ pub async fn grant<'a>(
     params: &Params,
     event: &mut EventBuilder,
 ) -> Answer<'a> {
-    match process(request, realm, client, params, event).await {
+    match crate::stack::boxed(|| process(request, realm, client, params, event)).await {
         Ok(answer) => answer,
         Err(e) => {
             crate::logging::log(&crate::logging::Record {
@@ -253,7 +253,9 @@ async fn process<'a>(
             }
         }
     }
-    if !super::organization::is_valid_scope(realm, client, scope_param).await? {
+    if !crate::stack::boxed(|| super::organization::is_valid_scope(realm, client, scope_param))
+        .await?
+    {
         let description = format!("Invalid scopes: {}", scope_param.unwrap_or_default());
         event.detail(details::REASON, Some(&description));
         event.error("invalid_request");
@@ -299,7 +301,7 @@ async fn process<'a>(
     let Some(sid) = token.sid.clone() else {
         return Err("Session id is null".into());
     };
-    let stored = session::load(&sid, offline, &client.id).await?;
+    let stored = crate::stack::boxed(|| session::load(&sid, offline, &client.id)).await?;
     // `UserSessionProvider.getUserSession` / `getOfflineUserSession` read through the sessions cache: a miss loads the
     // row into it. The row itself is what the rest of the grant works on; a session past its timeouts
     // is not imported and falls to the expiry handling below.
@@ -318,7 +320,7 @@ async fn process<'a>(
     };
     // The session loader resolves the user (`PersistentUserSessionProvider.wrap`): a user that can no longer be
     // loaded (removed, or dropped by its storage's validation) removes the session, which then reads as absent.
-    let Some(user) = users::by_id(&stored.user_id).await? else {
+    let Some(user) = crate::stack::boxed(|| users::by_id(&stored.user_id)).await? else {
         store::backend()
             .execute(&session::remove_user_session_writes(&stored.id, offline))
             .await?;
@@ -347,7 +349,7 @@ async fn process<'a>(
             },
         );
     }
-    if !verify::user_enabled(realm, &user).await? {
+    if !crate::stack::boxed(|| verify::user_enabled(realm, &user)).await? {
         return invalid_grant(event, "User disabled");
     }
     if issued_before(&token, stored.started) {
@@ -375,7 +377,7 @@ async fn process<'a>(
     if token.iat < verify::client_not_before(realm, client) || token.iat < user.not_before {
         return invalid_grant(event, "Stale token");
     }
-    let role_ids = verify::user_role_ids(&user).await?;
+    let role_ids = crate::stack::boxed(|| verify::user_role_ids(&user)).await?;
     if stored.offline && !verify::offline_access_granted(realm, client, &user, &role_ids) {
         return invalid_grant(
             event,
@@ -408,7 +410,11 @@ async fn process<'a>(
     ctx.lightweight |= policy_lightweight;
     // "Check user didn't revoke granted consent" (`TokenManager.java:242`), still inside `validateToken`: the event
     // has no user yet.
-    if !super::login_actions::consent::still_available(client, &user, &ctx.allowed).await? {
+    if !crate::stack::boxed(|| {
+        super::login_actions::consent::still_available(client, &user, &ctx.allowed)
+    })
+    .await?
+    {
         let description = "Client no longer has requested consent from user";
         event.detail(details::REASON, Some(description));
         event.error("invalid_token");
@@ -450,7 +456,7 @@ async fn process<'a>(
     // `createClientAccessToken` from the client session context of the old token's scope.
     ctx.user_session_notes = stored.note_strings();
     ctx.client_session_notes = client_session.note_strings();
-    super::tokens::load_mapper_inputs(&mut ctx).await?;
+    crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline_requested = ctx.offline_requested();
     let issuer = client_session.note("iss").unwrap_or_default().to_owned();
     let client_started = client_session.started();
@@ -536,7 +542,7 @@ async fn process<'a>(
             whole.lightweight = ctx.lightweight;
             whole.user_session_notes = ctx.user_session_notes.clone();
             whole.client_session_notes = ctx.client_session_notes.clone();
-            super::tokens::load_mapper_inputs(&mut whole).await?;
+            crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut whole)).await?;
             let whole = offline_ctx.insert(whole);
             if !whole
                 .roles

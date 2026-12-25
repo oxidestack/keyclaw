@@ -53,7 +53,9 @@ pub(super) async fn username_form(
     mut headers: Headers,
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
-    match validate_user(request, realm, &root.id, &mut tab, posted, event).await? {
+    match crate::stack::boxed(|| validate_user(request, realm, &root.id, &mut tab, posted, event))
+        .await?
+    {
         Ok(user) => {
             let mut state = required_actions::state(&root.id, &tab.tab_id);
             state.user_id = Some(user.id.clone());
@@ -74,9 +76,12 @@ pub(super) async fn username_form(
                 Rejected::Duplicate(message) => (Form::UsernamePassword, None, message),
                 Rejected::Thrown(exception) => {
                     headers.cookies(cookies);
-                    let response = browser::thrown_page(
-                        request, realm, client, &root.id, &tab, headers, true, event, &exception,
-                    )
+                    let response = crate::stack::boxed(|| {
+                        browser::thrown_page(
+                            request, realm, client, &root.id, &tab, headers, true, event,
+                            &exception,
+                        )
+                    })
                     .await;
                     save(&mut root, tab);
                     return Ok(response);
@@ -98,9 +103,11 @@ pub(super) async fn username_form(
                 ..FormState::default()
             };
             headers.cookies(cookies);
-            let response = browser::form_page(
-                request, realm, client, &root.id, &mut tab, form, state, headers,
-            )
+            let response = crate::stack::boxed(|| {
+                browser::form_page(
+                    request, realm, client, &root.id, &mut tab, form, state, headers,
+                )
+            })
             .await;
             save(&mut root, tab);
             Ok(response)
@@ -124,13 +131,17 @@ pub(super) async fn password_form(
 ) -> Result<Response, String> {
     let state = required_actions::state(&root.id, &tab.tab_id);
     let user = match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     let Some(user) = user else {
         return Err("the password form's tab has no authenticated user".into());
     };
-    match validate_password(request, realm, &root.id, &tab, &user, posted, event).await? {
+    match crate::stack::boxed(|| {
+        validate_password(request, realm, &root.id, &tab, &user, posted, event)
+    })
+    .await?
+    {
         None => {
             let mut executions = super::script_authenticator::scripts_done(&root.id, &tab.tab_id);
             executions.extend(super::completed_executions(&root.id, &tab.tab_id));
@@ -149,16 +160,18 @@ pub(super) async fn password_form(
                 ..FormState::default()
             };
             headers.cookies(cookies);
-            let response = browser::form_page(
-                request,
-                realm,
-                client,
-                &root.id,
-                &mut tab,
-                Form::Password,
-                state,
-                headers,
-            )
+            let response = crate::stack::boxed(|| {
+                browser::form_page(
+                    request,
+                    realm,
+                    client,
+                    &root.id,
+                    &mut tab,
+                    Form::Password,
+                    state,
+                    headers,
+                )
+            })
             .await;
             save(&mut root, tab);
             Ok(response)
@@ -184,13 +197,14 @@ async fn validate_user(
     };
     // `getUser`: the user set before this form (a re-authentication of a user with a linked identity provider).
     if let Some(id) = browser::user_set_before_password_form(root_id, &tab.tab_id) {
-        let Some(mut user) = crate::users::by_id_in(&realm.id, &id).await? else {
+        let Some(mut user) = crate::stack::boxed(|| crate::users::by_id_in(&realm.id, &id)).await?
+        else {
             // `testInvalidUser`.
             password::dummy_hash(realm);
             event.error("user_not_found");
             return Ok(Err((Some("username"), invalid).into()));
         };
-        if crate::admin::users::read_only(realm, &user).await? {
+        if crate::stack::boxed(|| crate::admin::users::read_only(realm, &user)).await? {
             user.enabled = false;
         }
         return Ok(enabled_user(realm, root_id, tab, user, posted, event).map_err(Rejected::from));
@@ -199,7 +213,7 @@ async fn validate_user(
     if username.is_empty() {
         event.error("user_not_found");
         // `failureChallenge`: `logFailure` counts it against the username of an earlier attempt.
-        super::log_failure(request, realm, root_id, tab, event).await?;
+        crate::stack::boxed(|| super::log_failure(request, realm, root_id, tab, event)).await?;
         return Ok(Err((Some("username"), invalid).into()));
     }
     let username = username.trim();
@@ -207,7 +221,7 @@ async fn validate_user(
     tab.attempted_username = Some(username.to_owned());
     // `getUser`'s `catch (ModelDuplicateException)`: two local users with the email, or an `ldap` import's duplicate
     // , logged, then `setDuplicateUserChallenge` by the exception's field.
-    let found = match password::find_user(realm, username).await {
+    let found = match crate::stack::boxed(|| password::find_user(realm, username)).await {
         Ok(found) => found.map_err(|()| Duplicate::Email),
         Err(UserError::Duplicate(d)) => {
             crate::ldap::log_model_duplicate(&d);
@@ -234,7 +248,11 @@ async fn validate_user(
             event.error("username_in_use");
             // `failureChallenge`: `logFailure` looks the attempted username up again.
             return Ok(Err(
-                match super::log_failure(request, realm, root_id, tab, event).await {
+                match crate::stack::boxed(|| {
+                    super::log_failure(request, realm, root_id, tab, event)
+                })
+                .await
+                {
                     Err(UserError::Duplicate(d)) => Rejected::Thrown(d.to_string()),
                     Err(UserError::Failed(e)) => return Err(e),
                     Ok(()) => Rejected::Duplicate("usernameExistsMessage"),
@@ -242,7 +260,7 @@ async fn validate_user(
             ));
         }
     };
-    if crate::admin::users::read_only(realm, &user).await? {
+    if crate::stack::boxed(|| crate::admin::users::read_only(realm, &user)).await? {
         user.enabled = false;
     }
     Ok(enabled_user(realm, root_id, tab, user, posted, event).map_err(Rejected::from))
@@ -298,13 +316,17 @@ async fn validate_password(
     if let Some(failure) = brute_force(realm, user, event) {
         return Ok(Some(failure));
     }
-    password::kerberos_password_check(realm, user).await?;
-    let (valid, rehash) = password::validate_password(realm, user, Some(pass)).await?;
+    crate::stack::boxed(|| password::kerberos_password_check(realm, user)).await?;
+    let (valid, rehash) =
+        crate::stack::boxed(|| password::validate_password(realm, user, Some(pass))).await?;
     if !valid {
         event.user(Some(&user.id));
         event.error("invalid_user_credentials");
         // `failureChallenge`: `logFailure`.
-        attack_detection::failed_login_after(realm, request, &user.id, event).await?;
+        crate::stack::boxed(|| {
+            attack_detection::failed_login_after(realm, request, &user.id, event)
+        })
+        .await?;
         return Ok(Some((Some("password"), INVALID)));
     }
     if let Some(w) = rehash {
@@ -362,7 +384,7 @@ pub(super) async fn set_attributes(
     }
     let _ = realm;
     if !writes.is_empty() {
-        store::backend().execute(&writes).await?;
+        crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     }
     Ok(())
 }

@@ -109,7 +109,11 @@ pub async fn grant<'a>(
                 if let Err(answer) = trigger_policy(realm, client, params, event) {
                     return answer;
                 }
-                return match standard_exchange(request, realm, client, params, event).await {
+                return match crate::stack::boxed(|| {
+                    standard_exchange(request, realm, client, params, event)
+                })
+                .await
+                {
                     Ok(answer) | Err(Stop::Answer(answer)) => answer,
                     Err(Stop::Unsupported) => unsupported(),
                 };
@@ -132,7 +136,7 @@ pub async fn grant<'a>(
     if let Err(answer) = trigger_policy(realm, client, params, event) {
         return answer;
     }
-    match exchange(request, realm, client, params, event).await {
+    match crate::stack::boxed(|| exchange(request, realm, client, params, event)).await {
         Ok(answer) | Err(Stop::Answer(answer)) => answer,
         Err(Stop::Unsupported) => unsupported(),
     }
@@ -178,9 +182,10 @@ async fn standard_exchange<'a>(
 ) -> Result<Answer<'a>, Stop<'a>> {
     event.detail("requested_token_type", params.first("requested_token_type"));
     let subject_token = params.first("subject_token").unwrap_or_default();
-    let Some(subject) = verify_identity_token(request, realm, subject_token)
-        .await
-        .map_err(|e| server_error(&e))?
+    let Some(subject) =
+        crate::stack::boxed(|| verify_identity_token(request, realm, subject_token))
+            .await
+            .map_err(|e| server_error(&e))?
     else {
         return Err(refuse(
             event,
@@ -262,16 +267,18 @@ async fn standard_exchange<'a>(
     }
     // `getRequestedScope`: the `scope` parameter as is.
     let scope = params.first("scope").unwrap_or_default().to_owned();
-    issue(
-        request,
-        realm,
-        client,
-        client,
-        event,
-        subject,
-        requested_token_type,
-        &scope,
-    )
+    crate::stack::boxed(|| {
+        issue(
+            request,
+            realm,
+            client,
+            client,
+            event,
+            subject,
+            requested_token_type,
+            &scope,
+        )
+    })
     .await
     .map_err(|e| server_error(&e))
 }
@@ -384,18 +391,22 @@ async fn exchange<'a>(
                 return Err(Stop::Unsupported);
             }
             event.detail("subject_issuer", Some(&issuer));
-            let subject = external::exchange(
-                request,
-                realm,
-                client,
-                params,
-                event,
-                &issuer,
-                subject_token,
-            )
+            let subject = crate::stack::boxed(|| {
+                external::exchange(
+                    request,
+                    realm,
+                    client,
+                    params,
+                    event,
+                    &issuer,
+                    subject_token,
+                )
+            })
             .await?;
-            return exchange_client_to_client(request, realm, client, params, event, Some(subject))
-                .await;
+            return crate::stack::boxed(|| {
+                exchange_client_to_client(request, realm, client, params, event, Some(subject))
+            })
+            .await;
         }
         if subject_token_type.is_some_and(|t| t != ACCESS_TOKEN_TYPE) {
             return Err(refuse(
@@ -409,7 +420,7 @@ async fn exchange<'a>(
             )
             .into());
         }
-        match verify_identity_token(request, realm, subject_token)
+        match crate::stack::boxed(|| verify_identity_token(request, realm, subject_token))
             .await
             .map_err(|e| server_error(&e))?
         {
@@ -431,7 +442,10 @@ async fn exchange<'a>(
     if params.first("requested_subject").is_some() || params.first("requested_issuer").is_some() {
         return Err(Stop::Unsupported);
     }
-    exchange_client_to_client(request, realm, client, params, event, subject).await
+    crate::stack::boxed(|| {
+        exchange_client_to_client(request, realm, client, params, event, subject)
+    })
+    .await
 }
 
 /// `getSubjectIssuer` for a JWT subject token: its `iss`, unverified (`JWSInput.readJsonContent`).
@@ -475,13 +489,9 @@ async fn verify_identity_token(
     else {
         return Ok(None);
     };
-    let stored = match verify::find_valid_session(
-        realm,
-        &token,
-        holder,
-        verify::access_lookup(&token),
-        now_ms,
-    )
+    let stored = match crate::stack::boxed(|| {
+        verify::find_valid_session(realm, &token, holder, verify::access_lookup(&token), now_ms)
+    })
     .await?
     {
         Ok(s) => s,
@@ -490,10 +500,12 @@ async fn verify_identity_token(
     if !holder.enabled || token.iat() < verify::client_not_before(realm, holder) {
         return Ok(None);
     }
-    let Some(user) = users::by_id(&stored.user_id).await? else {
+    let Some(user) = crate::stack::boxed(|| users::by_id(&stored.user_id)).await? else {
         return Ok(None);
     };
-    if !verify::user_enabled(realm, &user).await? || token.iat() < user.not_before {
+    if !crate::stack::boxed(|| verify::user_enabled(realm, &user)).await?
+        || token.iat() < user.not_before
+    {
         return Ok(None);
     }
     Ok(Some(Exchanged {
@@ -560,7 +572,8 @@ async fn exchange_client_to_client<'a>(
     // An external subject has no token: no holder to match (`disallowOnHolderOfTokenMismatch` false) or audience.
     let external = subject.as_ref().is_some_and(|s| s.external);
     let token = subject.as_ref().filter(|s| !s.external).map(|s| &s.claims);
-    validate_audience(realm, client, event, token, &targets, !external).await?;
+    crate::stack::boxed(|| validate_audience(realm, client, event, token, &targets, !external))
+        .await?;
     let target = targets[0];
     let scope = requested_scope(realm, params, token, target);
     if requested_token_type == SAML2_TOKEN_TYPE {
@@ -572,16 +585,18 @@ async fn exchange_client_to_client<'a>(
             "java.lang.NullPointerException: no user session to exchange",
         ));
     };
-    issue(
-        request,
-        realm,
-        client,
-        target,
-        event,
-        subject,
-        requested_token_type,
-        &scope,
-    )
+    crate::stack::boxed(|| {
+        issue(
+            request,
+            realm,
+            client,
+            target,
+            event,
+            subject,
+            requested_token_type,
+            &scope,
+        )
+    })
     .await
     .map_err(|e| server_error(&e))
 }
@@ -662,7 +677,7 @@ async fn validate_audience<'a>(
             if client.public_client && disallow_on_holder_mismatch && !is_holder {
                 return Err(not_holder(event));
             }
-            if !can_exchange_to(realm, client, target)
+            if !crate::stack::boxed(|| can_exchange_to(realm, client, target))
                 .await
                 .map_err(|e| server_error(&e))?
             {
@@ -704,12 +719,14 @@ async fn can_exchange_to(realm: &Realm, client: &Client, target: &Client) -> Res
     if ap::v2_enabled() && realm.attribute(ap::ENABLED_ATTRIBUTE) == Some("true") {
         return Err("java.lang.UnsupportedOperationException: Not supported in V2".into());
     }
-    permission_of_client(realm, client, |v1| {
-        v1.client_permission(
-            &target.id,
-            "token-exchange.permission.client.",
-            "token-exchange",
-        )
+    crate::stack::boxed(|| {
+        permission_of_client(realm, client, |v1| {
+            v1.client_permission(
+                &target.id,
+                "token-exchange.permission.client.",
+                "token-exchange",
+            )
+        })
     })
     .await
 }
@@ -722,14 +739,18 @@ async fn can_exchange_to_idp(
     client: &Client,
     idp: &crate::realm::idps::IdentityProvider,
 ) -> Result<bool, String> {
-    let writes = crate::authz::admin_permissions_v1::initialize_server(realm).await?;
-    store::backend().execute(&writes).await?;
-    permission_of_client(realm, client, |v1| {
-        v1.idp_permission(
-            &idp.internal_id,
-            "token-exchange.permission.idp.",
-            "token-exchange",
-        )
+    let writes =
+        crate::stack::boxed(|| crate::authz::admin_permissions_v1::initialize_server(realm))
+            .await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
+    crate::stack::boxed(|| {
+        permission_of_client(realm, client, |v1| {
+            v1.idp_permission(
+                &idp.internal_id,
+                "token-exchange.permission.idp.",
+                "token-exchange",
+            )
+        })
     })
     .await
 }
@@ -745,7 +766,8 @@ async fn permission_of_client(
     let Some(server) = v1::permissions_client(realm) else {
         return Ok(false);
     };
-    let mut tables = crate::authz::stored::resource_server_rows(&server).await?;
+    let mut tables =
+        crate::stack::boxed(|| crate::authz::stored::resource_server_rows(&server)).await?;
     if tables.rows("resource_server").is_empty() {
         return Ok(false);
     }
@@ -758,8 +780,8 @@ async fn permission_of_client(
     let snapshot = Snapshot::from_tables(&server, &tables);
     // `ClientModelIdentity`: roles through the service account (`UserModel.hasRole`), none without one.
     let mut effective_roles = std::collections::HashSet::new();
-    if let Some(sa) = users::service_account(&realm.id, &client.id).await? {
-        let mut queue = verify::user_role_ids(&sa).await?;
+    if let Some(sa) = crate::stack::boxed(|| users::service_account(&realm.id, &client.id)).await? {
+        let mut queue = crate::stack::boxed(|| verify::user_role_ids(&sa)).await?;
         while let Some(id) = queue.pop() {
             if !effective_roles.insert(id.clone()) {
                 continue;
@@ -869,7 +891,7 @@ async fn issue<'a>(
         attached.push(client);
     }
     for (i, c) in attached.into_iter().enumerate() {
-        let existing = session::load(&stored.id, offline, &c.id)
+        let existing = crate::stack::boxed(|| session::load(&stored.id, offline, &c.id))
             .await?
             .and_then(|s| s.client);
         if i > 0 && existing.is_some() {
@@ -942,11 +964,11 @@ async fn issue<'a>(
         });
     }
 
-    let role_ids = verify::user_role_ids(&user).await?;
+    let role_ids = crate::stack::boxed(|| verify::user_role_ids(&user)).await?;
     let mut ctx = Context::new(realm, target, &user, &role_ids, Some(scope), SHORTCUT);
     ctx.user_session_notes = stored.note_strings();
     ctx.client_session_notes = target_notes;
-    super::tokens::load_mapper_inputs(&mut ctx).await?;
+    crate::stack::boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline_requested = ctx.offline_requested();
     let exp = password::access_expiration(
         realm,
@@ -1035,7 +1057,7 @@ async fn issue<'a>(
         None
     };
 
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
 
     // The session of an external subject is the exchange's own: the event does not name it.
     event.session((!external).then_some(stored.id.as_str()));

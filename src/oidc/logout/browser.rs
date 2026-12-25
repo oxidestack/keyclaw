@@ -73,8 +73,8 @@ const REMEMBER_ME: &str = "KEYCLOAK_REMEMBER_ME";
 /// `LogoutEndpoint.logout(...)` for a GET or a POST without `refresh_token`; `None` for what is not ported.
 pub async fn handle(request: &Request, realm: &Realm) -> Option<Response> {
     let mut event = EventBuilder::new(realm, request);
-    let answer = logout(request, realm, &mut event).await;
-    event.flush().await;
+    let answer = crate::stack::boxed(|| logout(request, realm, &mut event)).await;
+    crate::stack::boxed(|| event.flush()).await;
     match answer {
         Ok(r) => r,
         Err(e) => {
@@ -138,14 +138,16 @@ async fn logout(
         event.error("invalid_request");
         warn(message);
         return Ok(Some(
-            error_page(
-                request,
-                realm,
-                cookies,
-                None,
-                "missingParameterMessage",
-                &["id_token_hint"],
-            )
+            crate::stack::boxed(|| {
+                error_page(
+                    request,
+                    realm,
+                    cookies,
+                    None,
+                    "missingParameterMessage",
+                    &["id_token_hint"],
+                )
+            })
             .await,
         ));
     }
@@ -180,14 +182,16 @@ async fn logout(
                 event.event("LOGOUT").detail(details::REASON, Some(&reason));
                 event.error("invalid_token");
                 return Ok(Some(
-                    error_page(
-                        request,
-                        realm,
-                        cookies,
-                        None,
-                        "invalidParameterMessage",
-                        &["id_token_hint"],
-                    )
+                    crate::stack::boxed(|| {
+                        error_page(
+                            request,
+                            realm,
+                            cookies,
+                            None,
+                            "invalidParameterMessage",
+                            &["id_token_hint"],
+                        )
+                    })
                     .await,
                 ));
             }
@@ -225,14 +229,16 @@ async fn logout(
                         "{message} Parameter client_id: '{client_id}', ID Token issued for: '{azp}'."
                     ));
                     return Ok(Some(
-                        error_page(
-                            request,
-                            realm,
-                            cookies,
-                            None,
-                            "invalidParameterMessage",
-                            &["id_token_hint"],
-                        )
+                        crate::stack::boxed(|| {
+                            error_page(
+                                request,
+                                realm,
+                                cookies,
+                                None,
+                                "invalidParameterMessage",
+                                &["id_token_hint"],
+                            )
+                        })
                         .await,
                     ));
                 }
@@ -259,14 +265,16 @@ async fn logout(
                 event.event("LOGOUT").detail(REDIRECT_URI, Some(uri));
                 event.error("invalid_redirect_uri");
                 return Ok(Some(
-                    error_page(
-                        request,
-                        realm,
-                        cookies,
-                        client,
-                        "invalidRedirectUriMessage",
-                        &[],
-                    )
+                    crate::stack::boxed(|| {
+                        error_page(
+                            request,
+                            realm,
+                            cookies,
+                            client,
+                            "invalidRedirectUriMessage",
+                            &[],
+                        )
+                    })
                     .await,
                 ));
             }
@@ -275,7 +283,9 @@ async fn logout(
     };
 
     // A session in the browser that is not the hint's asks for confirmation.
-    let auth = identity::authenticate_inactive(request, realm, &mut cookies).await?;
+    let auth =
+        crate::stack::boxed(|| identity::authenticate_inactive(request, realm, &mut cookies))
+            .await?;
     let mut user_session: Option<StoredSession> = None;
     match &auth {
         Some(a) => {
@@ -294,11 +304,11 @@ async fn logout(
     if user_session.is_none()
         && let Some(sid) = hint_sid.as_deref()
     {
-        user_session = session::load(sid, false, "").await?;
+        user_session = crate::stack::boxed(|| session::load(sid, false, "")).await?;
     }
     // "Try to figure user because of localization": `setAuthenticatedUser` and `loginForm.setUser`.
     let user = match &user_session {
-        Some(us) => crate::users::by_id(&us.user_id).await?,
+        Some(us) => crate::stack::boxed(|| crate::users::by_id(&us.user_id)).await?,
         None => None,
     };
     let user_locale = user.as_ref().and_then(|u| u.first_attribute("locale"));
@@ -309,19 +319,24 @@ async fn logout(
     // `SystemClientUtil.getSystemClient` creates the `_system` client when `account` is missing or disabled and the
     // realm has none: persisted, then the logout goes on against the realm as it is afterwards.
     if client.is_none() && system_client(realm).is_none() {
-        let created =
-            super::super::login_actions::reset_credentials::create_system_client(realm).await?;
+        let created = crate::stack::boxed(|| {
+            super::super::login_actions::reset_credentials::create_system_client(realm)
+        })
+        .await?;
         return Box::pin(logout(request, &created, event)).await;
     }
     let logout_client = client.or_else(|| system_client(realm));
-    let cookie_root = super::super::authorize::current_root(request, realm).await?;
-    let (mut root, tab_id) = create_or_join_logout_session(
-        realm,
-        &mut cookies,
-        cookie_root.clone(),
-        user_session.as_ref(),
-        logout_client,
-    )
+    let cookie_root =
+        crate::stack::boxed(|| super::super::authorize::current_root(request, realm)).await?;
+    let (mut root, tab_id) = crate::stack::boxed(|| {
+        create_or_join_logout_session(
+            realm,
+            &mut cookies,
+            cookie_root.clone(),
+            user_session.as_ref(),
+            logout_client,
+        )
+    })
     .await?;
     crate::logging::mdc_request_put("authenticationSessionId", Some(&root.id));
     crate::logging::mdc_request_put("authenticationTabId", Some(&tab_id));
@@ -361,20 +376,22 @@ async fn logout(
         tab.active_code = Some(code.clone());
         auth_session::store(root);
         return Ok(Some(
-            confirmation_page(request, realm, cookies, &logout, code).await,
+            crate::stack::boxed(|| confirmation_page(request, realm, cookies, &logout, code)).await,
         ));
     }
-    do_browser_logout(
-        request,
-        realm,
-        cookies,
-        event,
-        auth,
-        logout,
-        hint,
-        cookie_root,
-        asked.initiating_idp,
-    )
+    crate::stack::boxed(|| {
+        do_browser_logout(
+            request,
+            realm,
+            cookies,
+            event,
+            auth,
+            logout,
+            hint,
+            cookie_root,
+            asked.initiating_idp,
+        )
+    })
     .await
 }
 
@@ -384,8 +401,8 @@ async fn logout(
 /// for what `doBrowserLogout` does not port (as [`handle`]).
 pub async fn confirm(request: &Request, realm: &Realm) -> Option<Response> {
     let mut event = EventBuilder::new(realm, request);
-    let answer = confirm_inner(request, realm, &mut event).await;
-    event.flush().await;
+    let answer = crate::stack::boxed(|| confirm_inner(request, realm, &mut event)).await;
+    crate::stack::boxed(|| event.flush()).await;
     answer.unwrap_or_else(|e| Some(uncaught(request, realm, &e)))
 }
 
@@ -447,7 +464,8 @@ async fn confirm_inner(
     // `initialVerifyAuthSession`: the client of `client_id` for the error page's link, the cookie's root and its tab of
     // that client.
     let context_client = client_id.and_then(|id| realm.any_client_by_client_id(id));
-    let cookie_root = super::super::authorize::current_root(request, realm).await?;
+    let cookie_root =
+        crate::stack::boxed(|| super::super::authorize::current_root(request, realm)).await?;
     let found = cookie_root.and_then(|root| {
         let tab = root
             .tabs
@@ -502,7 +520,9 @@ async fn confirm_inner(
                 &[],
             )?;
         }
-        let auth = identity::authenticate_inactive(request, realm, &mut cookies).await?;
+        let auth =
+            crate::stack::boxed(|| identity::authenticate_inactive(request, realm, &mut cookies))
+                .await?;
         // `initialVerifyAuthSession`'s identity check (no `client_data`, so no redirect to the client).
         event.error(if auth.is_some() {
             "already_logged_in"
@@ -525,7 +545,7 @@ async fn confirm_inner(
         } else {
             failed(Page::Error, "failedLogout")
         };
-        let mut r = render(request, realm, cookies, &page).await;
+        let mut r = crate::stack::boxed(|| render(request, realm, cookies, &page)).await;
         for (i, c) in first.into_headers().into_iter().enumerate() {
             r.headers.insert(i, ("Set-Cookie", c));
         }
@@ -550,7 +570,7 @@ async fn confirm_inner(
         let mut logout = logout_session_of(&root, &tab, client);
         // `setUser(logoutSession.getAuthenticatedUser())`.
         if let Some(id) = tab.note(LOGOUT_AUTHENTICATED_USER) {
-            logout.user_locale = crate::users::by_id(id)
+            logout.user_locale = crate::stack::boxed(|| crate::users::by_id(id))
                 .await?
                 .and_then(|u| u.first_attribute("locale"));
         }
@@ -562,7 +582,7 @@ async fn confirm_inner(
         }
         auth_session::store(root);
         return Ok(Some(
-            confirmation_page(request, realm, cookies, &logout, code).await,
+            crate::stack::boxed(|| confirmation_page(request, realm, cookies, &logout, code)).await,
         ));
     }
     // `initialVerify`: without a code, the flow path check fails (`LogoutSessionCodeChecks` has none); a code is used
@@ -601,7 +621,9 @@ async fn confirm_inner(
             logout_confirm: None,
             user_locale: None,
         };
-        return Ok(Some(render(request, realm, cookies, &page).await));
+        return Ok(Some(
+            crate::stack::boxed(|| render(request, realm, cookies, &page)).await,
+        ));
     }
     if let Some(c) = client {
         crate::logging::mdc_request_put("clientId", Some(&c.client_id));
@@ -617,18 +639,22 @@ async fn confirm_inner(
         .zip(tab.note(LOGOUT_ID_TOKEN_ISSUED_AT))
         .and_then(|(sid, iat)| Some((sid.to_owned(), iat.parse::<i64>().ok()?)));
     let initiating_idp = tab.note(LOGOUT_INITIATING_IDP).map(str::to_owned);
-    let auth = identity::authenticate_inactive(request, realm, &mut cookies).await?;
-    do_browser_logout(
-        request,
-        realm,
-        cookies,
-        event,
-        auth,
-        logout,
-        hint,
-        Some(root),
-        initiating_idp.as_deref(),
-    )
+    let auth =
+        crate::stack::boxed(|| identity::authenticate_inactive(request, realm, &mut cookies))
+            .await?;
+    crate::stack::boxed(|| {
+        do_browser_logout(
+            request,
+            realm,
+            cookies,
+            event,
+            auth,
+            logout,
+            hint,
+            Some(root),
+            initiating_idp.as_deref(),
+        )
+    })
     .await
 }
 
@@ -676,7 +702,8 @@ async fn create_or_join_logout_session(
                 Some(s) => s.id.clone(),
                 None => crate::crypto::secure_uuid(),
             };
-            let value = auth_session::signed_cookie_value(realm, &id).await?;
+            let value =
+                crate::stack::boxed(|| auth_session::signed_cookie_value(realm, &id)).await?;
             cookies.set("AUTH_SESSION_ID", &value);
             auth_session::root(realm, &id).unwrap_or_else(|| auth_session::RootSession {
                 id,
@@ -764,7 +791,7 @@ async fn confirmation_page(
         logout_confirm: Some((code, skip_link)),
         user_locale: logout.user_locale.clone(),
     };
-    render(request, realm, cookies, &page).await
+    crate::stack::boxed(|| render(request, realm, cookies, &page)).await
 }
 
 /// `LogoutEndpoint.doBrowserLogout`: the hint's session checked, then the browser logout of the identity cookie's
@@ -785,9 +812,9 @@ async fn do_browser_logout(
     let hint_sid = hint.as_ref().map(|(sid, _)| sid.as_str());
     let mut hinted_session: Option<StoredSession> = None;
     if let Some((sid, iat)) = &hint {
-        hinted_session = match session::load(sid, false, "").await? {
+        hinted_session = match crate::stack::boxed(|| session::load(sid, false, "")).await? {
             Some(s) => Some(s),
-            None => session::load(sid, true, "").await?,
+            None => crate::stack::boxed(|| session::load(sid, true, "")).await?,
         };
         match &hinted_session {
             None => {
@@ -819,7 +846,9 @@ async fn do_browser_logout(
                         logout_confirm: None,
                         user_locale: logout.user_locale.clone(),
                     };
-                    return Ok(Some(render(request, realm, cookies, &page).await));
+                    return Ok(Some(
+                        crate::stack::boxed(|| render(request, realm, cookies, &page)).await,
+                    ));
                 }
             }
         }
@@ -862,7 +891,7 @@ async fn do_browser_logout(
                 let tab = auth_session::root(realm, &logout.root_id)
                     .and_then(|r| r.tabs.into_iter().find(|t| t.tab_id == logout.tab_id))
                     .ok_or("the logout session's tab is gone")?;
-                let mut r = pending.answer(request, realm, &tab).await?;
+                let mut r = crate::stack::boxed(|| pending.answer(request, realm, &tab)).await?;
                 prepend_cookies(&mut r, cookies);
                 return Ok(Some(r));
             }
@@ -871,7 +900,10 @@ async fn do_browser_logout(
         }
         if template_state {
             let now = crate::clock::current_time();
-            for request_out in backchannel_logout_requests(request, realm, &us, now).await? {
+            for request_out in
+                crate::stack::boxed(|| backchannel_logout_requests(request, realm, &us, now))
+                    .await?
+            {
                 request_out.send();
             }
             cookies.expire(identity::IDENTITY);
@@ -879,14 +911,18 @@ async fn do_browser_logout(
             cookies.expire(REMEMBER_ME);
             return Ok(Some(template_failure(request, realm, cookies)));
         }
-        return finish_browser_logout(request, realm, cookies, event, &us, &logout, logout.client)
-            .await
-            .map(Some);
+        return crate::stack::boxed(|| {
+            finish_browser_logout(request, realm, cookies, event, &us, &logout, logout.client)
+        })
+        .await
+        .map(Some);
     }
     if template_state {
         if let Some(us) = &hinted_session {
             let now = crate::clock::current_time();
-            for request_out in backchannel_logout_requests(request, realm, us, now).await? {
+            for request_out in
+                crate::stack::boxed(|| backchannel_logout_requests(request, realm, us, now)).await?
+            {
                 request_out.send();
             }
         }
@@ -896,7 +932,10 @@ async fn do_browser_logout(
         // The hint's session without the browser's: `backchannelLogout(..., logoutBroker = true)`.
         let now_ms = crate::clock::current_time_millis();
         event.event("LOGOUT");
-        backchannel_logout_at(request, realm, &us, crate::clock::seconds(now_ms), true).await?;
+        crate::stack::boxed(|| {
+            backchannel_logout_at(request, realm, &us, crate::clock::seconds(now_ms), true)
+        })
+        .await?;
         event
             .detail(REDIRECT_URI, logout.redirect.as_deref())
             .user(Some(&us.user_id))
@@ -905,7 +944,9 @@ async fn do_browser_logout(
     }
     // `removeAuthenticationSessionByTabId`.
     auth_session::remove_tab(&logout.root_id, &logout.tab_id);
-    Ok(Some(after_logout(request, realm, cookies, &logout).await))
+    Ok(Some(
+        crate::stack::boxed(|| after_logout(request, realm, cookies, &logout)).await,
+    ))
 }
 
 /// `AuthenticationManager.backchannelLogout(..., logoutBroker = true)` of a user session: the clients' backchannel
@@ -916,7 +957,10 @@ pub(crate) async fn backchannel_logout_session(
     realm: &Realm,
     us: &StoredSession,
 ) -> Result<(), String> {
-    backchannel_logout_at(request, realm, us, crate::clock::current_time(), true).await
+    crate::stack::boxed(|| {
+        backchannel_logout_at(request, realm, us, crate::clock::current_time(), true)
+    })
+    .await
 }
 
 /// [`backchannel_logout_session`] with `logoutBroker = false`: the brokering provider is not asked to log out (the
@@ -926,7 +970,10 @@ pub(crate) async fn backchannel_logout_session_local(
     realm: &Realm,
     us: &StoredSession,
 ) -> Result<(), String> {
-    backchannel_logout_at(request, realm, us, crate::clock::current_time(), false).await
+    crate::stack::boxed(|| {
+        backchannel_logout_at(request, realm, us, crate::clock::current_time(), false)
+    })
+    .await
 }
 
 async fn backchannel_logout_at(
@@ -936,7 +983,9 @@ async fn backchannel_logout_at(
     now: i64,
     logout_broker: bool,
 ) -> Result<(), String> {
-    for logout in backchannel_logout_requests(request, realm, us, now).await? {
+    for logout in
+        crate::stack::boxed(|| backchannel_logout_requests(request, realm, us, now)).await?
+    {
         logout.send();
     }
     if logout_broker {
@@ -947,7 +996,7 @@ async fn backchannel_logout_at(
         // The online session of the same id goes too.
         writes.extend(session::remove_user_session_writes(&us.id, false));
     }
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     super::super::broker::forget_logging_out(&us.id);
     crate::saml::idp_logout::forget_logout_notes(&us.id);
     // `backchannelLogout`'s `finally`: the root authentication session of the user session's id.
@@ -1045,17 +1094,23 @@ async fn finish_browser_logout(
     context_client: Option<&Client>,
 ) -> Result<Response, String> {
     let now_ms = crate::clock::current_time_millis();
-    for request_out in
-        backchannel_logout_requests(request, realm, us, crate::clock::seconds(now_ms)).await?
+    for request_out in crate::stack::boxed(|| {
+        backchannel_logout_requests(request, realm, us, crate::clock::seconds(now_ms))
+    })
+    .await?
     {
         request_out.send();
     }
-    if let Some(mut refused) = frontchannel_policy(request, realm, event, us, logout.client).await?
+    if let Some(mut refused) =
+        crate::stack::boxed(|| frontchannel_policy(request, realm, event, us, logout.client))
+            .await?
     {
         prepend_cookies(&mut refused, cookies);
         return Ok(refused);
     }
-    if let Some(mut redirect) = saml_frontchannel_logout(request, realm, us, logout).await? {
+    if let Some(mut redirect) =
+        crate::stack::boxed(|| saml_frontchannel_logout(request, realm, us, logout)).await?
+    {
         prepend_cookies(&mut redirect, cookies);
         return Ok(redirect);
     }
@@ -1078,14 +1133,16 @@ async fn finish_browser_logout(
             attempted_username: None,
             client_data: String::new(),
         };
-        let mut response = crate::saml::idp_logout::finish_browser_logout(
-            request,
-            realm,
-            us,
-            &notes,
-            context_client,
-            &tab,
-        )
+        let mut response = crate::stack::boxed(|| {
+            crate::saml::idp_logout::finish_browser_logout(
+                request,
+                realm,
+                us,
+                &notes,
+                context_client,
+                &tab,
+            )
+        })
         .await?;
         // `checkUserSessionOnlyHasLoggedOutClients`: the initiator's client session is still LOGGING_OUT (its
         // `LogoutResponse` went out as an artifact), so the user session stays LOGGED_OUT_UNCONFIRMED until
@@ -1101,7 +1158,7 @@ async fn finish_browser_logout(
         prepend_cookies(&mut response, cookies);
         return Ok(response);
     }
-    let frontchannel = frontchannel_logout_handler(realm, us).await?;
+    let frontchannel = crate::stack::boxed(|| frontchannel_logout_handler(realm, us)).await?;
     cookies.expire(identity::IDENTITY);
     cookies.expire(identity::SESSION);
     cookies.expire(REMEMBER_ME);
@@ -1143,7 +1200,7 @@ async fn finish_browser_logout(
             logout_confirm: None,
             user_locale: logout.user_locale.clone(),
         };
-        let mut r = render(request, realm, cookies, &page).await;
+        let mut r = crate::stack::boxed(|| render(request, realm, cookies, &page)).await;
         for (name, value) in &mut r.headers {
             if *name == "Content-Security-Policy" {
                 *value = add_frame_src(value, &frame_src);
@@ -1151,7 +1208,7 @@ async fn finish_browser_logout(
         }
         return Ok(r);
     }
-    Ok(after_logout(request, realm, cookies, logout).await)
+    Ok(crate::stack::boxed(|| after_logout(request, realm, cookies, logout)).await)
 }
 
 /// `AuthenticationManager.CLIENT_LOGOUT_STATE`: the logout session's note prefix for a client's logout state.
@@ -1209,7 +1266,7 @@ async fn saml_frontchannel_logout(
     us: &StoredSession,
     logout: &LogoutSession<'_>,
 ) -> Result<Option<Response>, String> {
-    for cs in session::client_sessions(&us.id, us.offline).await? {
+    for cs in crate::stack::boxed(|| session::client_sessions(&us.id, us.offline)).await? {
         let Some(client) = realm.any_client_by_id(&cs.client_id) else {
             continue;
         };
@@ -1235,9 +1292,10 @@ async fn saml_frontchannel_logout(
             // A logout the SAML endpoint started: its forms provider predates the logout session and names no tab.
             tab.tab_id.clear();
         }
-        if let Some(response) =
+        if let Some(response) = crate::stack::boxed(|| {
             crate::saml::logout::frontchannel_logout(request, realm, client, &us.id, &cs, &tab)
-                .await?
+        })
+        .await?
         {
             set_client_logout_state(realm, logout, &client.id, "LOGGED_OUT");
             super::super::broker::set_logging_out(&us.id);
@@ -1293,7 +1351,7 @@ async fn after_logout(
         logout_confirm: None,
         user_locale: logout.user_locale.clone(),
     };
-    render(request, realm, cookies, &page).await
+    crate::stack::boxed(|| render(request, realm, cookies, &page)).await
 }
 
 /// The logout session's root id: the joined root's, else the user session's id.
@@ -1307,8 +1365,8 @@ fn tab_root_id(root: Option<&auth_session::RootSession>, session_id: &str) -> St
 /// the root of the user session's id), as `createOrJoinLogoutSession` joins it.
 pub async fn logout_response(request: &Request, realm: &Realm) -> Response {
     let mut event = EventBuilder::new(realm, request);
-    let answer = logout_response_inner(request, realm, &mut event).await;
-    event.flush().await;
+    let answer = crate::stack::boxed(|| logout_response_inner(request, realm, &mut event)).await;
+    crate::stack::boxed(|| event.flush()).await;
     match answer {
         Ok(mut r) => {
             // The pages and redirects carry `LogoutEndpoint`'s `@NoCache`; this resource method has none. A SAML
@@ -1346,41 +1404,50 @@ async fn logout_response_inner(
     };
     let Some(state) = params.first("state") else {
         refuse(event, "no state parameter returned");
-        return Ok(error_page(
-            request,
-            realm,
-            cookies,
-            None,
-            "identityProviderUnexpectedErrorMessage",
-            &[],
-        )
+        return Ok(crate::stack::boxed(|| {
+            error_page(
+                request,
+                realm,
+                cookies,
+                None,
+                "identityProviderUnexpectedErrorMessage",
+                &[],
+            )
+        })
         .await);
     };
-    let Some(us) = session::load(state, false, "").await? else {
+    let Some(us) = crate::stack::boxed(|| session::load(state, false, "")).await? else {
         refuse(event, "no valid user session");
-        return Ok(error_page(
-            request,
-            realm,
-            cookies,
-            None,
-            "identityProviderUnexpectedErrorMessage",
-            &[],
-        )
+        return Ok(crate::stack::boxed(|| {
+            error_page(
+                request,
+                realm,
+                cookies,
+                None,
+                "identityProviderUnexpectedErrorMessage",
+                &[],
+            )
+        })
         .await);
     };
     if !super::super::broker::is_logging_out(&us.id) {
         refuse(event, "usersession in different state");
-        return Ok(error_page(
-            request,
-            realm,
-            cookies,
-            None,
-            "sessionNotActiveMessage",
-            &[],
-        )
+        return Ok(crate::stack::boxed(|| {
+            error_page(
+                request,
+                realm,
+                cookies,
+                None,
+                "sessionNotActiveMessage",
+                &[],
+            )
+        })
         .await);
     }
-    resume_browser_logout(request, realm, cookies, event, &us, system_client(realm)).await
+    crate::stack::boxed(|| {
+        resume_browser_logout(request, realm, cookies, event, &us, system_client(realm))
+    })
+    .await
 }
 
 /// `AuthenticationManager.finishBrowserLogout` as `SAMLEndpoint.handleLogoutResponse` calls it for a user session
@@ -1392,16 +1459,18 @@ pub(crate) async fn finish_saml_brokered_logout(
 ) -> Result<Response, String> {
     let mut event = EventBuilder::new(realm, request);
     let cookies = Cookies::new(request, realm);
-    let answer = resume_browser_logout(
-        request,
-        realm,
-        cookies,
-        &mut event,
-        us,
-        system_client(realm),
-    )
+    let answer = crate::stack::boxed(|| {
+        resume_browser_logout(
+            request,
+            realm,
+            cookies,
+            &mut event,
+            us,
+            system_client(realm),
+        )
+    })
     .await;
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     answer
 }
 
@@ -1418,7 +1487,8 @@ pub(crate) async fn resume_browser_logout(
     us: &StoredSession,
     new_tab_client: Option<&Client>,
 ) -> Result<Response, String> {
-    join_and_finish(request, realm, cookies, event, us, new_tab_client).await
+    crate::stack::boxed(|| join_and_finish(request, realm, cookies, event, us, new_tab_client))
+        .await
 }
 
 /// `AuthenticationManager.browserLogout` as `SamlService.logoutRequest` calls it for the identity cookie's session
@@ -1439,8 +1509,11 @@ pub(crate) async fn saml_browser_logout(
 ) -> Result<Option<Response>, String> {
     super::super::broker::set_logging_out(&us.id);
     let mut event = EventBuilder::new(realm, request);
-    let answer = saml_browser_logout_inner(request, realm, cookies, &mut event, us, client).await;
-    event.flush().await;
+    let answer = crate::stack::boxed(|| {
+        saml_browser_logout_inner(request, realm, cookies, &mut event, us, client)
+    })
+    .await;
+    crate::stack::boxed(|| event.flush()).await;
     if matches!(answer, Ok(None)) {
         super::super::broker::forget_logging_out(&us.id);
         crate::saml::idp_logout::forget_logout_notes(&us.id);
@@ -1456,7 +1529,10 @@ async fn saml_browser_logout_inner(
     us: &StoredSession,
     client: &Client,
 ) -> Result<Option<Response>, String> {
-    let logout = join_logout_session(request, realm, &mut cookies, event, us, Some(client)).await?;
+    let logout = crate::stack::boxed(|| {
+        join_logout_session(request, realm, &mut cookies, event, us, Some(client))
+    })
+    .await?;
     set_client_logout_state(realm, &logout, &client.id, "LOGGED_OUT");
     let initiating_idp = auth_session::root(realm, &logout.root_id)
         .and_then(|r| r.tabs.into_iter().find(|t| t.tab_id == logout.tab_id))
@@ -1475,7 +1551,7 @@ async fn saml_browser_logout_inner(
             let tab = auth_session::root(realm, &logout.root_id)
                 .and_then(|r| r.tabs.into_iter().find(|t| t.tab_id == logout.tab_id))
                 .ok_or("the logout session's tab is gone")?;
-            let mut r = pending.answer(request, realm, &tab).await?;
+            let mut r = crate::stack::boxed(|| pending.answer(request, realm, &tab)).await?;
             // `SamlService` has no `@NoCache`: the redirect binding's own `no-cache, no-store` stays.
             if r.status == 302 {
                 for (k, v) in &mut r.headers {
@@ -1489,9 +1565,11 @@ async fn saml_browser_logout_inner(
         }
         BrowserLogout::Finish => {
             let context_client = Some(client);
-            finish_browser_logout(request, realm, cookies, event, us, &logout, context_client)
-                .await
-                .map(Some)
+            crate::stack::boxed(|| {
+                finish_browser_logout(request, realm, cookies, event, us, &logout, context_client)
+            })
+            .await
+            .map(Some)
         }
     }
 }
@@ -1505,12 +1583,17 @@ async fn join_and_finish(
     us: &StoredSession,
     new_tab_client: Option<&Client>,
 ) -> Result<Response, String> {
-    let logout =
-        join_logout_session(request, realm, &mut cookies, event, us, new_tab_client).await?;
+    let logout = crate::stack::boxed(|| {
+        join_logout_session(request, realm, &mut cookies, event, us, new_tab_client)
+    })
+    .await?;
     // `session.getContext().getClient()`: the client of the request that resumed or started the logout (a joined
     // logout session keeps its own client).
     let context_client = new_tab_client.or(logout.client);
-    finish_browser_logout(request, realm, cookies, event, us, &logout, context_client).await
+    crate::stack::boxed(|| {
+        finish_browser_logout(request, realm, cookies, event, us, &logout, context_client)
+    })
+    .await
 }
 
 /// `createOrJoinLogoutSession(..., browserCookie = true, initiateLogout = false)`: the cookie's root, else the user
@@ -1524,11 +1607,13 @@ async fn join_logout_session<'r>(
     new_tab_client: Option<&'r Client>,
 ) -> Result<LogoutSession<'r>, String> {
     us.set_context();
-    let cookie_root = super::super::authorize::current_root(request, realm).await?;
+    let cookie_root =
+        crate::stack::boxed(|| super::super::authorize::current_root(request, realm)).await?;
     let root = match &cookie_root {
         Some(root) => Some(root.clone()),
         None => {
-            let value = auth_session::signed_cookie_value(realm, &us.id).await?;
+            let value =
+                crate::stack::boxed(|| auth_session::signed_cookie_value(realm, &us.id)).await?;
             cookies.set("AUTH_SESSION_ID", &value);
             auth_session::root(realm, &us.id)
         }
@@ -1612,7 +1697,9 @@ async fn render(
     page: &PageOf<'_>,
 ) -> Response {
     let mut forms = LoginForms::new(RealmView::of(realm));
-    if let Some(Ok(texts)) = Some(crate::email::templates::localization_texts(&realm.id).await) {
+    if let Some(Ok(texts)) =
+        Some(crate::stack::boxed(|| crate::email::templates::localization_texts(&realm.id)).await)
+    {
         forms.realm.localization_texts = texts;
     }
     forms.client = page.client.map(|c| {
@@ -1756,7 +1843,7 @@ async fn error_page(
         logout_confirm: None,
         user_locale: None,
     };
-    render(request, realm, cookies, &page).await
+    crate::stack::boxed(|| render(request, realm, cookies, &page)).await
 }
 
 /// The `Set-Cookie` headers first, as `HttpResponse.setCookieIfAbsent` puts them before the answer's own headers.
@@ -1825,7 +1912,7 @@ async fn frontchannel_policy(
     logout_client: Option<&Client>,
 ) -> Result<Option<Response>, String> {
     use crate::realm::client_policies::{ClientFacts, Event, Refusal, Trigger};
-    for cs in session::client_sessions(&us.id, us.offline).await? {
+    for cs in crate::stack::boxed(|| session::client_sessions(&us.id, us.offline)).await? {
         let Some(client) = realm.any_client_by_id(&cs.client_id) else {
             continue;
         };
@@ -1881,7 +1968,7 @@ async fn frontchannel_logout_handler(
     us: &StoredSession,
 ) -> Result<Option<FrontChannelLogoutHandler>, String> {
     let mut handler: Option<FrontChannelLogoutHandler> = None;
-    for cs in session::client_sessions(&us.id, us.offline).await? {
+    for cs in crate::stack::boxed(|| session::client_sessions(&us.id, us.offline)).await? {
         let Some(client) = realm.any_client_by_id(&cs.client_id) else {
             continue;
         };

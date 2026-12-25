@@ -95,27 +95,30 @@ pub async fn handle(request: &Request) -> Option<Response> {
     let q = super::login_actions::query(request);
     let mut event = EventBuilder::new(&realm, request);
     event.event(EVENT);
-    let answer = match session_checks::auth_session(request, &realm, &q, &mut event).await {
-        Ok(Lookup::Answer(r)) => {
-            // `brokerLoginFlow`'s own error after the checks'.
-            event.error("Failed to verify login action");
-            r
-        }
-        Ok(Lookup::Found(root, tab)) => {
-            match boxed(|| process(request, &realm, &q, root, tab, &mut event, true)).await {
-                Ok(r) => r,
-                Err(e) => {
-                    super::log_uncaught(&e);
-                    crate::theme::resources::server_error(&realm, "unknown_error")
+    let answer =
+        match crate::stack::boxed(|| session_checks::auth_session(request, &realm, &q, &mut event))
+            .await
+        {
+            Ok(Lookup::Answer(r)) => {
+                // `brokerLoginFlow`'s own error after the checks'.
+                event.error("Failed to verify login action");
+                r
+            }
+            Ok(Lookup::Found(root, tab)) => {
+                match boxed(|| process(request, &realm, &q, root, tab, &mut event, true)).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        super::log_uncaught(&e);
+                        crate::theme::resources::server_error(&realm, "unknown_error")
+                    }
                 }
             }
-        }
-        Err(e) => {
-            super::log_uncaught(&e);
-            crate::theme::resources::server_error(&realm, "unknown_error")
-        }
-    };
-    event.flush().await;
+            Err(e) => {
+                super::log_uncaught(&e);
+                crate::theme::resources::server_error(&realm, "unknown_error")
+            }
+        };
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -139,9 +142,10 @@ pub(crate) async fn continue_after_token(
         let message = "Not found serialized context in authenticationSession.";
         event.error(message);
         let client = realm.any_client_by_id(&tab.client_uuid).cloned();
-        return Ok(
-            tab_error_page(request, realm, client.as_ref(), &root, &tab, 400, message).await,
-        );
+        return Ok(crate::stack::boxed(|| {
+            tab_error_page(request, realm, client.as_ref(), &root, &tab, 400, message)
+        })
+        .await);
     }
     event.event(EVENT);
     let q = Params(
@@ -179,7 +183,7 @@ async fn tab_error_page_replacing(
     history: Option<&str>,
 ) -> Response {
     let mut forms = LoginForms::new(RealmView::of(realm));
-    match crate::email::templates::localization_texts(&realm.id).await {
+    match crate::stack::boxed(|| crate::email::templates::localization_texts(&realm.id)).await {
         Ok(texts) => forms.realm.localization_texts = texts,
         Err(e) => {
             super::log_uncaught(&e);
@@ -608,16 +612,18 @@ async fn process(
         Err(failure) => failure,
         answer => return answer.map(|r| with_cookies(r, set_cookies)),
     };
-    match answer_exception(
-        request,
-        realm,
-        event,
-        &failure,
-        &history,
-        &root_at_start,
-        &tab_at_start,
-        PATH,
-    )
+    match crate::stack::boxed(|| {
+        answer_exception(
+            request,
+            realm,
+            event,
+            &failure,
+            &history,
+            &root_at_start,
+            &tab_at_start,
+            PATH,
+        )
+    })
     .await
     {
         Some(page) => Ok(with_cookies(page, set_cookies)),
@@ -1338,10 +1344,10 @@ fn continue_after<'f>(
             model = parent;
         }
         match unfinished {
-            None => walk(run, flow).await,
-            Some(parent) => match execute(run, parent).await? {
+            None => crate::stack::boxed(|| walk(run, flow)).await,
+            Some(parent) => match crate::stack::boxed(|| execute(run, parent)).await? {
                 Walked::Challenge(page) => Ok(Walked::Challenge(page)),
-                _ => continue_after(run, flow, &parent.id).await,
+                _ => crate::stack::boxed(|| continue_after(run, flow, &parent.id)).await,
             },
         }
     })
@@ -1448,8 +1454,12 @@ async fn conditions_match(run: &Run<'_>, flow: &Execution) -> Result<bool, Strin
                     .filter(|e| !is_condition(e) && e.requirement != 3)
                     .all(|e| e.authenticator.as_deref() == Some("idp-add-organization-member")) =>
             {
-                let org = broker_organization(run).await?;
-                if !super::organization::broker_flow_configured(run.realm, org.as_ref()).await? {
+                let org = crate::stack::boxed(|| broker_organization(run)).await?;
+                if !crate::stack::boxed(|| {
+                    super::organization::broker_flow_configured(run.realm, org.as_ref())
+                })
+                .await?
+                {
                     return Ok(false);
                 }
             }
@@ -1458,7 +1468,9 @@ async fn conditions_match(run: &Run<'_>, flow: &Execution) -> Result<bool, Strin
                     return Ok(false);
                 }
             }
-            _ => return existing::conditional_subflow_runs(run, flow).await,
+            _ => {
+                return crate::stack::boxed(|| existing::conditional_subflow_runs(run, flow)).await;
+            }
         }
     }
     Ok(true)
@@ -1468,7 +1480,7 @@ async fn conditions_match(run: &Run<'_>, flow: &Execution) -> Result<bool, Strin
 async fn broker_organization(run: &Run<'_>) -> Result<Option<super::organization::Org>, String> {
     let alias = run.context.alias();
     match provider(run.realm, &alias) {
-        Some(idp) => super::organization::of_broker(run.realm, &idp).await,
+        Some(idp) => crate::stack::boxed(|| super::organization::of_broker(run.realm, &idp)).await,
         None => Ok(None),
     }
 }
@@ -1489,20 +1501,22 @@ async fn deny_access(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String>
     // "Allow refresh, but rewrite browser history": the page names the execution's URL like the flow's forms do.
     let url = (run.replace_history || run.refresh_history)
         .then(|| session_checks::flow_url(run.request, run.realm, run.tab, run.path, Some(&e.id)));
-    let response = browser::tab_error_page_with(
-        run.request,
-        run.realm,
-        run.client,
-        &run.root_id,
-        run.tab,
-        headers,
-        url.is_some(),
-        401,
-        &message,
-        &[],
-        true,
-        url.as_deref(),
-    )
+    let response = crate::stack::boxed(|| {
+        browser::tab_error_page_with(
+            run.request,
+            run.realm,
+            run.client,
+            &run.root_id,
+            run.tab,
+            headers,
+            url.is_some(),
+            401,
+            &message,
+            &[],
+            true,
+            url.as_deref(),
+        )
+    })
     .await;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
@@ -1519,8 +1533,10 @@ async fn deny_access(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String>
 /// authentication age attempt the execution too.
 async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     let mut cookies = crate::oidc::cookies::Cookies::new(run.request, run.realm);
-    let Some(sso) =
-        crate::oidc::identity::authenticate(run.request, run.realm, &mut cookies).await?
+    let Some(sso) = crate::stack::boxed(|| {
+        crate::oidc::identity::authenticate(run.request, run.realm, &mut cookies)
+    })
+    .await?
     else {
         // `authenticateIdentityCookie` expired a cookie that does not authenticate.
         run.set_cookies.extend(cookies.into_headers());
@@ -1554,9 +1570,11 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
         .note("max_age")
         .and_then(|m| m.parse::<i64>().ok())
         .is_some_and(|m| auth_time + m < crate::clock::current_time())
-        || super::login_actions::required_actions::kc_action_reauthentication(
-            run.realm, run.tab, auth_time,
-        )
+        || crate::stack::boxed(|| {
+            super::login_actions::required_actions::kc_action_reauthentication(
+                run.realm, run.tab, auth_time,
+            )
+        })
         .await?;
     // The step-up state of the authentication: the levels of the SSO session against the level the request asks for
     // (the flow's conditions give the levels' max ages).
@@ -1593,7 +1611,9 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
         return Ok(Walked::NotSuccessful);
     }
     browser::save_acr_store(&run.root_id, &run.tab.tab_id, &acr_store);
-    if super::organization::is_organization_context(run.realm, run.tab).await? {
+    if crate::stack::boxed(|| super::organization::is_organization_context(run.realm, run.tab))
+        .await?
+    {
         run.state.set_note(super::acr::SSO_AUTH, "true");
         return Ok(Walked::NotSuccessful);
     }
@@ -1631,7 +1651,7 @@ async fn pass_through(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String
 /// `IdpAddOrganizationMemberAuthenticator.authenticateImpl`: the user joins the provider's organization as a managed
 /// member; no organization attempts the execution.
 async fn add_organization_member(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
-    let Some(org) = broker_organization(run).await? else {
+    let Some(org) = crate::stack::boxed(|| broker_organization(run)).await? else {
         selection::mark_attempted(run, &e.id);
         return Ok(Walked::NotSuccessful);
     };
@@ -1641,10 +1661,11 @@ async fn add_organization_member(run: &mut Run<'_>, e: &Execution) -> Result<Wal
                 .into(),
         );
     };
-    let Some(user) = crate::users::by_id_in(&run.realm.id, &id).await? else {
+    let Some(user) = crate::stack::boxed(|| crate::users::by_id_in(&run.realm.id, &id)).await?
+    else {
         return Err("AuthenticationFlowException: the user is gone".into());
     };
-    super::organization::add_managed_member(&org, &user).await?;
+    crate::stack::boxed(|| super::organization::add_managed_member(&org, &user)).await?;
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }
@@ -1680,9 +1701,9 @@ async fn execute(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
 
 async fn execute_unprocessed(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     match e.authenticator.as_deref() {
-        None => walk(run, &e.children).await,
+        None => crate::stack::boxed(|| walk(run, &e.children)).await,
         Some("idp-review-profile") => {
-            if requires_update_profile_page(run, e).await? {
+            if crate::stack::boxed(|| requires_update_profile_page(run, e)).await? {
                 let response = boxed(|| review_page(run, &e.id, None, Vec::new())).await;
                 return Ok(Walked::Challenge(Challenge {
                     execution: e.id.clone(),
@@ -1773,7 +1794,9 @@ fn no_users() -> up::Lookup {
 async fn review_lookup(run: &Run<'_>) -> Result<up::Lookup, String> {
     let mut lookup = no_users();
     if let Some(idp) = provider(run.realm, &run.context.alias()) {
-        lookup.organization = super::organization::review_email_check(run.realm, &idp).await?;
+        lookup.organization =
+            crate::stack::boxed(|| super::organization::review_email_check(run.realm, &idp))
+                .await?;
     }
     Ok(lookup)
 }
@@ -1790,7 +1813,7 @@ async fn requires_update_profile_page(run: &Run<'_>, e: &Execution) -> Result<bo
         .map_or("missing", String::as_str);
     Ok(match mode {
         "missing" => !review_profile(run.realm, run.context.attributes(), requested_scopes(run))
-            .validate(&review_lookup(run).await?)
+            .validate(&crate::stack::boxed(|| review_lookup(run)).await?)
             .is_empty(),
         m => m == "on",
     })
@@ -1906,7 +1929,7 @@ async fn form_page(
     page: Page,
     configure: impl FnOnce(&mut LoginForms),
 ) -> Response {
-    form_page_status(run, execution, page, 200, configure).await
+    crate::stack::boxed(|| form_page_status(run, execution, page, 200, configure)).await
 }
 
 /// [`form_page`] answering with `status` (`createErrorPage(status)` of the flow's form).
@@ -1924,7 +1947,7 @@ async fn form_page_status(
         .unwrap_or_else(auth_session::new_code);
     run.tab.active_code = Some(code.clone());
     let mut forms = LoginForms::new(RealmView::of(run.realm));
-    match crate::email::templates::localization_texts(&run.realm.id).await {
+    match crate::stack::boxed(|| crate::email::templates::localization_texts(&run.realm.id)).await {
         Ok(texts) => forms.realm.localization_texts = texts,
         Err(e) => {
             super::log_uncaught(&e);
@@ -1949,7 +1972,7 @@ async fn form_page_status(
     forms.auth_session_id = Some(run.root_id.clone());
     // `context.setAuthenticationSelections(createAuthenticationSelectionList(model))` of every execution's form.
     forms.auth.show_try_another_way_link =
-        match selection::show_try_another_way(run, execution).await {
+        match crate::stack::boxed(|| selection::show_try_another_way(run, execution)).await {
             Ok(shown) => shown,
             Err(e) => {
                 super::log_uncaught(&e);
@@ -1960,7 +1983,7 @@ async fn form_page_status(
     // username, else the user's.
     let mut page_user = None;
     if let Some(id) = run.state.user_id.clone() {
-        match crate::users::by_id_in(&run.realm.id, &id).await {
+        match crate::stack::boxed(|| crate::users::by_id_in(&run.realm.id, &id)).await {
             Ok(Some(user)) => {
                 forms.auth.show_username = true;
                 forms.auth.attempted_username = Some(
@@ -1993,8 +2016,10 @@ async fn form_page_status(
                 .find(|idp| idp.alias.as_deref() == Some(alias.as_str()))
         })
         .and_then(|idp| idp.organization_id.as_deref());
-    match super::organization::login_view(run.realm, &organization, current, page_user.as_ref())
-        .await
+    match crate::stack::boxed(|| {
+        super::organization::login_view(run.realm, &organization, current, page_user.as_ref())
+    })
+    .await
     {
         Ok(view) => forms.organization = view,
         Err(e) => {
@@ -2065,23 +2090,25 @@ async fn review_page(
     messages: Vec<FormMessage>,
 ) -> Response {
     let profile = review_view(run.realm, run.context, requested_scopes(run), form);
-    form_page(run, execution, Page::IdpReviewUserProfile, |forms| {
-        if let Some(f) = form {
-            for (k, v) in &f.0 {
-                forms
-                    .form_data
-                    .entry(k.clone())
-                    .or_insert_with(|| v.clone());
+    crate::stack::boxed(|| {
+        form_page(run, execution, Page::IdpReviewUserProfile, |forms| {
+            if let Some(f) = form {
+                for (k, v) in &f.0 {
+                    forms
+                        .form_data
+                        .entry(k.clone())
+                        .or_insert_with(|| v.clone());
+                }
             }
-        }
-        // `createUpdateProfilePage` adds the `updateProfileMessage` warning when there are no errors; the review
-        // page shows only global errors (`displayMessage=messagesPerField.exists('global')`), so the oracle never
-        // shows it.
-        if !messages.is_empty() {
-            forms.messages = messages;
-            forms.message_type = MessageType::Error;
-        }
-        forms.profile = Some(profile);
+            // `createUpdateProfilePage` adds the `updateProfileMessage` warning when there are no errors; the review
+            // page shows only global errors (`displayMessage=messagesPerField.exists('global')`), so the oracle never
+            // shows it.
+            if !messages.is_empty() {
+                forms.messages = messages;
+                forms.message_type = MessageType::Error;
+            }
+            forms.profile = Some(profile);
+        })
     })
     .await
 }
@@ -2127,10 +2154,11 @@ async fn review_action(run: &mut Run<'_>, e: &Execution) -> Result<Option<Challe
     let realm = run.realm;
     let profile = review_profile(realm, attributes.clone(), requested_scopes(run))
         .with_locale_inputs(browser::locale_inputs(run.request, Some(&*run.tab), None));
-    let errors = profile.validate(&review_lookup(run).await?);
+    let errors = profile.validate(&crate::stack::boxed(|| review_lookup(run)).await?);
     if !errors.is_empty() {
         let messages = errors.iter().map(form_message).collect();
-        let response = review_page(run, &e.id, Some(&posted), messages).await;
+        let response =
+            crate::stack::boxed(|| review_page(run, &e.id, Some(&posted), messages)).await;
         return Ok(Some(Challenge {
             execution: e.id.clone(),
             response,
@@ -2215,12 +2243,13 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
     if transient {
         return create_transient_user(run, e, &username);
     }
-    if let Some(walked) = existing::duplicate(run, e, &username).await? {
+    if let Some(walked) = crate::stack::boxed(|| existing::duplicate(run, e, &username)).await? {
         return Ok(walked);
     }
     // `UserStorageManager.addUser`: a `dummy` component, or a `user-password-map-arq` one with import, takes the user
     // as a local user linked to it; a provider without import keeps it itself (not supported here).
-    let registering = match crate::ldap::registrar(realm, &username).await? {
+    let registering = match crate::stack::boxed(|| crate::ldap::registrar(realm, &username)).await?
+    {
         None => None,
         Some(crate::ldap::Registrar::Custom(c))
             if c.provider_id == crate::providers::custom_storage::DUMMY || c.import_enabled() =>
@@ -2260,7 +2289,7 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
             ],
         });
     }
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     if let Some(c) = &registering {
         let name = up::java_lower(&username);
         if crate::providers::custom_storage::is_map(&c.provider_id) {
@@ -2338,7 +2367,7 @@ async fn detect_existing(run: &mut Run<'_>, e: &Execution) -> Result<Walked, Str
     let Some(username) = username else {
         return Err("a first broker login without a username is not supported".into());
     };
-    existing::detect(run, e, &username).await
+    crate::stack::boxed(|| existing::detect(run, e, &username)).await
 }
 
 /// `JpaUserProvider.addUser(realm, username)` with the default roles, groups and required actions, then
@@ -2350,15 +2379,17 @@ async fn user_writes(
     context: &Context,
     federation_link: Option<&str>,
 ) -> Result<Vec<Write>, String> {
-    let mut writes = new_user_writes(
-        realm,
-        id,
-        username,
-        context.text("email"),
-        context.text("firstName"),
-        context.text("lastName"),
-        federation_link,
-    )
+    let mut writes = crate::stack::boxed(|| {
+        new_user_writes(
+            realm,
+            id,
+            username,
+            context.text("email"),
+            context.text("firstName"),
+            context.text("lastName"),
+            federation_link,
+        )
+    })
     .await?;
     // `IdpCreateUserIfUniqueAuthenticator`: the context's attributes by key but the username.
     let mut extras = context.extras();
@@ -2476,7 +2507,7 @@ pub async fn after_first_broker_login(request: &Request, realm: &Realm) -> Respo
             crate::theme::resources::server_error(realm, "unknown_error")
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     answer
 }
 
@@ -2486,17 +2517,19 @@ async fn after(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     let q = super::login_actions::query(request);
-    let (mut root, tab) = match super::broker::parse_session_code(request, realm, &q, event).await?
-    {
-        super::broker::Parsed::Found(root, tab) => (root, tab),
-        super::broker::Parsed::Answer(r) => return Ok(r),
-    };
+    let (mut root, tab) =
+        match crate::stack::boxed(|| super::broker::parse_session_code(request, realm, &q, event))
+            .await?
+        {
+            super::broker::Parsed::Found(root, tab) => (root, tab),
+            super::broker::Parsed::Answer(r) => return Ok(r),
+        };
     let client = realm
         .any_client_by_id(&tab.client_uuid)
         .cloned()
         .ok_or("the authentication session's client is gone")?;
     let state = required_actions::state(&root.id, &tab.tab_id);
-    after_with(request, realm, event, root, tab, client, state, true).await
+    crate::stack::boxed(|| after_with(request, realm, event, root, tab, client, state, true)).await
 }
 
 /// `IdentityBrokerService.afterPostBrokerLoginFlowSuccess` of a login that re-authenticated with a broker while
@@ -2582,12 +2615,14 @@ async fn after_with(
     state.remove_note(super::broker::BROKERED_CONTEXT_NOTE);
     // A transient user is kept with its login until its user session exists.
     let mut transient = match &state.user_id {
-        Some(id) if crate::lightweight::is_id(id) => crate::lightweight::load(id).await?,
+        Some(id) if crate::lightweight::is_id(id) => {
+            crate::stack::boxed(|| crate::lightweight::load(id)).await?
+        }
         _ => None,
     };
     let user = match (&transient, &state.user_id) {
         (Some(light), _) => Some(light.user.clone()),
-        (None, Some(id)) => crate::users::by_id(id).await?,
+        (None, Some(id)) => crate::stack::boxed(|| crate::users::by_id(id)).await?,
         (None, None) => None,
     };
     let Some(user) = user else {
@@ -2649,7 +2684,10 @@ async fn after_with(
             };
             if federated {
                 writes.extend(
-                    crate::providers::custom_storage::index_write(&realm.id, &user.id).await?,
+                    crate::stack::boxed(|| {
+                        crate::providers::custom_storage::index_write(&realm.id, &user.id)
+                    })
+                    .await?,
                 );
                 writes.extend(crate::providers::custom_storage::federate(
                     &realm.id,
@@ -2684,7 +2722,12 @@ async fn after_with(
     if transient.is_some() {
         // Nothing to link: the user lives in its session.
     } else if link_federated {
-        writes.extend(crate::providers::custom_storage::index_write(&realm.id, &user.id).await?);
+        writes.extend(
+            crate::stack::boxed(|| {
+                crate::providers::custom_storage::index_write(&realm.id, &user.id)
+            })
+            .await?,
+        );
         writes.push(Write::Insert {
             table: "broker_link",
             values: vec![
@@ -2716,14 +2759,16 @@ async fn after_with(
     // `UserStorageManager.addFederatedIdentity` fires `FederatedIdentityCreatedEvent`, which the workflows' event
     // listener turns into a `USER_FEDERATED_IDENTITY_ADDED(alias)` resource event: prepared before and submitted after
     // the commit, as the admin API's link does.
-    let workflow_events = match crate::workflows::engine::prepare(realm, &writes, Vec::new()).await
-    {
-        Ok(events) => events,
-        Err(response) => return Ok(response),
-    };
+    let workflow_events =
+        match crate::stack::boxed(|| crate::workflows::engine::prepare(realm, &writes, Vec::new()))
+            .await
+        {
+            Ok(events) => events,
+            Err(response) => return Ok(response),
+        };
     // The link of a user the provider alias already links to another identity violates the table's key: the commit
     // throws and `afterFirstBrokerLogin` ends in the unexpected-error page.
-    if let Err(e) = store::backend().execute(&writes).await {
+    if let Err(e) = crate::stack::boxed(|| store::backend().execute(&writes)).await {
         if link_conflict(&e) {
             return Ok(mapper_failure(request, realm, &client, &root, &tab, event, &e).await);
         }
@@ -2733,7 +2778,9 @@ async fn after_with(
     let user = if let Some(light) = &transient {
         light.user.clone()
     } else if granted_read_token {
-        crate::users::by_id(&user.id).await?.unwrap_or(user)
+        crate::stack::boxed(|| crate::users::by_id(&user.id))
+            .await?
+            .unwrap_or(user)
     } else {
         user
     };
@@ -2770,9 +2817,10 @@ async fn after_with(
                 Err(super::broker_mappers::Failure::Store(e)) => return Err(e),
                 // A mapper threw: the user and the link stay (committed before), the login ends in the error page.
                 Err(super::broker_mappers::Failure::Mapper(e)) => {
-                    return Ok(
-                        mapper_failure(request, realm, &client, &root, &tab, event, &e).await,
-                    );
+                    return Ok(crate::stack::boxed(|| {
+                        mapper_failure(request, realm, &client, &root, &tab, event, &e)
+                    })
+                    .await);
                 }
             }
         } else if let Some(idp) = provider(realm, &alias) {
@@ -2788,9 +2836,10 @@ async fn after_with(
                 Ok(writes) => writes,
                 Err(super::broker_mappers::Failure::Store(e)) => return Err(e),
                 Err(super::broker_mappers::Failure::Mapper(e)) => {
-                    return Ok(
-                        mapper_failure(request, realm, &client, &root, &tab, event, &e).await,
-                    );
+                    return Ok(crate::stack::boxed(|| {
+                        mapper_failure(request, realm, &client, &root, &tab, event, &e)
+                    })
+                    .await);
                 }
             }
         } else {
@@ -2817,25 +2866,30 @@ async fn after_with(
         if let Some(light) = &mut transient {
             // The mappers' grants and attributes land on the transient user's own model.
             let mut applied = user;
-            crate::lightweight::apply(&mut applied, &mapper_writes).await?;
+            crate::stack::boxed(|| crate::lightweight::apply(&mut applied, &mapper_writes)).await?;
             light.user = applied.clone();
             applied
         } else if mapper_writes.is_empty() {
             user
         } else {
             // The mappers' role grants and group joins reach the workflows' event listener as the admin API's do.
-            let mapper_events =
-                match crate::workflows::engine::prepare(realm, &mapper_writes, Vec::new()).await {
-                    Ok(events) => events,
-                    Err(response) => return Ok(response),
-                };
-            store::backend().execute(&mapper_writes).await?;
+            let mapper_events = match crate::stack::boxed(|| {
+                crate::workflows::engine::prepare(realm, &mapper_writes, Vec::new())
+            })
+            .await
+            {
+                Ok(events) => events,
+                Err(response) => return Ok(response),
+            };
+            crate::stack::boxed(|| store::backend().execute(&mapper_writes)).await?;
             if let Err(response) =
                 crate::workflows::engine::submit_or_timeout(&realm.id, mapper_events).await
             {
                 return Ok(response);
             }
-            crate::users::by_id(&user.id).await?.unwrap_or(user)
+            crate::stack::boxed(|| crate::users::by_id(&user.id))
+                .await?
+                .unwrap_or(user)
         }
     };
     if let Some(light) = &transient {
@@ -2873,9 +2927,11 @@ async fn after_with(
         );
         return Ok(no_cache(r));
     }
-    finish(
-        request, realm, &client, root, tab, state, &context, user, event,
-    )
+    crate::stack::boxed(|| {
+        finish(
+            request, realm, &client, root, tab, state, &context, user, event,
+        )
+    })
     .await
     .map(no_cache)
 }
@@ -2902,18 +2958,20 @@ async fn mapper_failure(
 ) -> Response {
     super::log_uncaught(exception);
     event.error("identityProviderUnexpectedErrorMessage");
-    browser::tab_error_page(
-        request,
-        realm,
-        client,
-        &root.id,
-        tab,
-        Headers::default(),
-        false,
-        500,
-        "identityProviderUnexpectedErrorMessage",
-        &[],
-    )
+    crate::stack::boxed(|| {
+        browser::tab_error_page(
+            request,
+            realm,
+            client,
+            &root.id,
+            tab,
+            Headers::default(),
+            false,
+            500,
+            "identityProviderUnexpectedErrorMessage",
+            &[],
+        )
+    })
     .await
 }
 
@@ -2995,19 +3053,21 @@ async fn finish(
     save_tab(&mut root, tab.clone());
     let cookies = super::cookies::Cookies::new(request, realm);
     let headers = Headers::default();
-    let r = super::login_actions::authenticated_with(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        user,
-        Vec::new(),
-        cookies,
-        headers,
-        event,
-        super::login_actions::Ending::BROKER,
-    )
+    let r = crate::stack::boxed(|| {
+        super::login_actions::authenticated_with(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            user,
+            Vec::new(),
+            cookies,
+            headers,
+            event,
+            super::login_actions::Ending::BROKER,
+        )
+    })
     .await?;
     Ok(r)
 }

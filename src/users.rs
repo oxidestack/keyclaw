@@ -222,13 +222,13 @@ pub(crate) fn boxed<F: std::future::Future>(start: impl FnOnce() -> F) -> std::p
 }
 
 async fn select(table: &str, key: &[(&str, Value)]) -> Result<Rows, String> {
-    store::backend().select(table, key).await
+    crate::stack::boxed(|| store::backend().select(table, key)).await
 }
 
 /// `getUserByUsername`: [`lookup_username`] for a caller that answers an `ldap` import's duplicate as any other
 /// failure.
 pub async fn by_username(realm_id: &str, username: &str) -> Result<Option<User>, String> {
-    Ok(lookup_username(realm_id, username).await?)
+    Ok(crate::stack::boxed(|| lookup_username(realm_id, username)).await?)
 }
 
 /// `getUserByUsername`: usernames are stored lower-cased; on a local miss the user storage providers are asked
@@ -265,7 +265,7 @@ pub async fn lookup_username(realm_id: &str, username: &str) -> Result<Option<Us
 /// import as served.
 async fn found(found: Option<crate::ldap::Found>) -> Result<Option<User>, String> {
     match found {
-        Some(crate::ldap::Found::Local(id)) => imported(&id).await,
+        Some(crate::ldap::Found::Local(id)) => crate::stack::boxed(|| imported(&id)).await,
         Some(crate::ldap::Found::Federated(user)) => Ok(Some(*user)),
         None => Ok(None),
     }
@@ -303,7 +303,7 @@ async fn by_attribute(user: User, matches: impl Fn(&User) -> bool) -> Result<Opt
 /// was cached, without `validateUser`; otherwise [`validate_user`], and what it answers is cached
 /// (`cacheUser`). Searches and member listings validate below the cache, every time ([`validate_user`]).
 async fn cached_user(user: User) -> Result<Option<User>, String> {
-    let Some(user) = validated(user).await? else {
+    let Some(user) = crate::stack::boxed(|| validated(user)).await? else {
         return Ok(None);
     };
     let Some(realm) = crate::realm::realm_by_id(&user.realm_id) else {
@@ -314,13 +314,13 @@ async fn cached_user(user: User) -> Result<Option<User>, String> {
         .as_deref()
         .and_then(|l| crate::ldap::provider(&realm, l))
     else {
-        return ldap_validated(&realm, user).await;
+        return crate::stack::boxed(|| ldap_validated(&realm, user)).await;
     };
     if let Some(hit) = crate::ldap::session::cached(&p, &user) {
         return Ok(Some(hit));
     }
     let mut stored = user.clone();
-    let answered = ldap_validated(&realm, user).await?;
+    let answered = crate::stack::boxed(|| ldap_validated(&realm, user)).await?;
     if let Some(u) = &answered {
         // `checkDNChanged` stored the entry's DN.
         let dn = u.first_attribute(crate::ldap::LDAP_ENTRY_DN);
@@ -349,11 +349,13 @@ pub(crate) async fn validate_user(user: User) -> Result<Option<User>, String> {
     // member listings ([`validate_user`]) run it: a by-username lookup answers from the user cache (`custom_storage_import`
     // keeps the removed name's imported user) and a search lists the stored user as it is.
     if let Some(link) = user.federation_link.as_deref()
-        && crate::providers::custom_storage::imported_user_gone(
-            link,
-            &user.realm_id,
-            &user.username,
-        )
+        && crate::stack::boxed(|| {
+            crate::providers::custom_storage::imported_user_gone(
+                link,
+                &user.realm_id,
+                &user.username,
+            )
+        })
         .await?
     {
         Box::pin(remove_invalid(&user)).await?;
@@ -370,7 +372,7 @@ pub(crate) async fn validate_user(user: User) -> Result<Option<User>, String> {
 ///
 /// `importUserFromLDAP` adds the user below the user cache, so `UserCacheSession` caches what it answers.
 async fn imported(id: &str) -> Result<Option<User>, String> {
-    let user = imported_uncached(id).await?;
+    let user = crate::stack::boxed(|| imported_uncached(id)).await?;
     if let Some(u) = &user
         && let Some(realm) = crate::realm::realm_by_id(&u.realm_id)
         && let Some(p) = u
@@ -387,14 +389,14 @@ async fn imported(id: &str) -> Result<Option<User>, String> {
 /// `importUserFromLDAP` returned and the user cache does not cache a search's users, so the first
 /// by-id read after an admin search is a cache miss that validates (and proxies) the user again.
 pub(crate) async fn imported_uncached(id: &str) -> Result<Option<User>, String> {
-    let Some(user) = local_by_id(id).await? else {
+    let Some(user) = crate::stack::boxed(|| local_by_id(id)).await? else {
         return Ok(None);
     };
-    let mut user = validated(user).await?;
+    let mut user = crate::stack::boxed(|| validated(user)).await?;
     if let Some(u) = user.as_mut()
         && let Some(realm) = crate::realm::realm_by_id(&u.realm_id)
     {
-        crate::ldap::proxy_imported(&realm, u).await;
+        crate::stack::boxed(|| crate::ldap::proxy_imported(&realm, u)).await;
     }
     Ok(user)
 }
@@ -437,7 +439,7 @@ pub(crate) async fn ldap_validated(
 
 /// `getUserByEmail`: [`lookup_email`] for a caller that answers an `ldap` import's duplicate as any other failure.
 pub async fn by_email(realm_id: &str, email: &str) -> Result<Result<Option<User>, ()>, String> {
-    Ok(lookup_email(realm_id, email).await?)
+    Ok(crate::stack::boxed(|| lookup_email(realm_id, email)).await?)
 }
 
 /// `getUserByEmail`: two local users with the email (`JpaUserProvider`'s duplicate) are `Ok(Err(()))`; on a local
@@ -515,18 +517,23 @@ pub async fn by_id(id: &str) -> Result<Option<User>, String> {
     // `session.users()`: the request's session creates its user cache.
     crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::UserCache);
     if crate::lightweight::is_id(id) {
-        return Ok(crate::lightweight::load(id).await?.map(|l| l.user));
+        return Ok(crate::stack::boxed(|| crate::lightweight::load(id))
+            .await?
+            .map(|l| l.user));
     }
     if let Some((provider, external)) = storage_id(id) {
         if let crate::ldap::ById::Ldap(answer) =
-            crate::ldap::by_storage_id(provider, external).await?
+            crate::stack::boxed(|| crate::ldap::by_storage_id(provider, external)).await?
         {
-            return found(answer).await;
+            return crate::stack::boxed(|| found(answer)).await;
         }
-        return crate::providers::custom_storage::user_by_storage_id(provider, external).await;
+        return crate::stack::boxed(|| {
+            crate::providers::custom_storage::user_by_storage_id(provider, external)
+        })
+        .await;
     }
-    match local_by_id(id).await? {
-        Some(user) => cached_user(user).await,
+    match crate::stack::boxed(|| local_by_id(id)).await? {
+        Some(user) => crate::stack::boxed(|| cached_user(user)).await,
         None => Ok(None),
     }
 }
@@ -539,16 +546,18 @@ pub async fn by_id_in(realm_id: &str, id: &str) -> Result<Option<User>, String> 
     // `session.users()`: the request's session creates its user cache.
     crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::UserCache);
     if crate::lightweight::is_id(id) {
-        return Ok(crate::lightweight::load(id)
+        return Ok(crate::stack::boxed(|| crate::lightweight::load(id))
             .await?
             .map(|l| l.user)
             .filter(|u| u.realm_id == realm_id));
     }
     if storage_id(id).is_some() {
-        return Ok(by_id(id).await?.filter(|u| u.realm_id == realm_id));
+        return Ok(crate::stack::boxed(|| by_id(id))
+            .await?
+            .filter(|u| u.realm_id == realm_id));
     }
-    match local_by_id(id).await? {
-        Some(user) if user.realm_id == realm_id => cached_user(user).await,
+    match crate::stack::boxed(|| local_by_id(id)).await? {
+        Some(user) if user.realm_id == realm_id => crate::stack::boxed(|| cached_user(user)).await,
         _ => Ok(None),
     }
 }
@@ -647,9 +656,8 @@ fn storage_debug(message: &str) {
 
 async fn load(rows: &Rows, id: &str) -> Result<User, String> {
     let key = [("user_id", json!(id))];
-    let children = store::backend()
-        .select_many(&CHILD_TABLES.map(|t| (t, &key[..])))
-        .await?;
+    let tables = CHILD_TABLES.map(|t| (t, &key[..]));
+    let children = crate::stack::boxed(|| store::backend().select_many(&tables)).await?;
     assemble(rows, id, children).await
 }
 
@@ -710,7 +718,7 @@ async fn assemble(rows: &Rows, id: &str, children: Vec<Rows>) -> Result<User, St
     groups.sort_by(|a, b| a.name.cmp(&b.name));
     let mut group_attributes = Vec::with_capacity(groups.len());
     for g in &groups {
-        group_attributes.push(lineage_attributes(g).await?);
+        group_attributes.push(crate::stack::boxed(|| lineage_attributes(g)).await?);
     }
 
     Ok(User {
@@ -746,14 +754,14 @@ pub(crate) async fn default_groups(
         .await?
         .iter()
     {
-        if let Some(g) = group(r.str("group_id")).await? {
+        if let Some(g) = crate::stack::boxed(|| group(r.str("group_id"))).await? {
             groups.push(g);
         }
     }
     groups.sort_by(|a, b| a.name.cmp(&b.name));
     let mut attributes = Vec::with_capacity(groups.len());
     for g in &groups {
-        attributes.push(lineage_attributes(g).await?);
+        attributes.push(crate::stack::boxed(|| lineage_attributes(g)).await?);
     }
     Ok((groups, attributes))
 }
@@ -765,15 +773,18 @@ pub(crate) async fn federated_groups(
     key: &[(&str, Value)],
 ) -> Result<(Vec<Group>, Vec<Vec<Vec<(String, String)>>>), String> {
     let mut groups = Vec::new();
-    for m in select("fed_user_group_membership", key).await?.iter() {
-        if let Some(g) = group(m.str("group_id")).await? {
+    for m in crate::stack::boxed(|| select("fed_user_group_membership", key))
+        .await?
+        .iter()
+    {
+        if let Some(g) = crate::stack::boxed(|| group(m.str("group_id"))).await? {
             groups.push(g);
         }
     }
     groups.sort_by(|a, b| a.name.cmp(&b.name));
     let mut attributes = Vec::with_capacity(groups.len());
     for g in &groups {
-        attributes.push(lineage_attributes(g).await?);
+        attributes.push(crate::stack::boxed(|| lineage_attributes(g)).await?);
     }
     Ok((groups, attributes))
 }
@@ -827,10 +838,10 @@ async fn group(id: &str) -> Result<Option<Group>, String> {
 pub(crate) async fn group_with_lineage(
     id: &str,
 ) -> Result<Option<(Group, Vec<Vec<(String, String)>>)>, String> {
-    let Some(g) = group(id).await? else {
+    let Some(g) = crate::stack::boxed(|| group(id)).await? else {
         return Ok(None);
     };
-    let lineage = lineage_attributes(&g).await?;
+    let lineage = crate::stack::boxed(|| lineage_attributes(&g)).await?;
     Ok(Some((g, lineage)))
 }
 
@@ -864,7 +875,9 @@ pub async fn group_role_ids_with_parents(g: &Group) -> Result<Vec<String>, Strin
     let mut parent = g.parent.clone();
     let mut depth = 0;
     while let Some(pid) = parent.take() {
-        let Some(p) = group(&pid).await? else { break };
+        let Some(p) = crate::stack::boxed(|| group(&pid)).await? else {
+            break;
+        };
         ids.extend(p.role_ids.iter().cloned());
         parent = p.parent.clone();
         depth += 1;
@@ -907,7 +920,12 @@ pub async fn consent_insert(
         ("external_client_id", Value::Null),
     ];
     if let Some((provider, _)) = storage_id(user_id) {
-        writes.extend(crate::providers::custom_storage::index_write(realm_id, user_id).await?);
+        writes.extend(
+            crate::stack::boxed(|| {
+                crate::providers::custom_storage::index_write(realm_id, user_id)
+            })
+            .await?,
+        );
         values.push(("realm_id", json!(realm_id)));
         values.push(("storage_provider_id", json!(provider)));
     }

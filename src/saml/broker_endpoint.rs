@@ -697,20 +697,22 @@ pub async fn endpoint(
     event.event("IDENTITY_PROVIDER_LOGIN");
     // `samlIdpInitiatedSSO`'s `noBackButtonCacheControlHeader`, set before its error pages too.
     let mut no_back_button = false;
-    let answer = execute(
-        request,
-        realm,
-        idp,
-        &params,
-        post,
-        client_name,
-        &mut no_back_button,
-        &mut ev,
-        &mut event,
-    )
+    let answer = crate::stack::boxed(|| {
+        execute(
+            request,
+            realm,
+            idp,
+            &params,
+            post,
+            client_name,
+            &mut no_back_button,
+            &mut ev,
+            &mut event,
+        )
+    })
     .await;
-    ev.flush().await;
-    event.flush().await;
+    crate::stack::boxed(|| ev.flush()).await;
+    crate::stack::boxed(|| event.flush()).await;
     answer.map(|r| {
         let mut r = if post {
             form_security_headers(r, realm)
@@ -797,12 +799,17 @@ async fn execute(
         return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
     }
     if let Some(message) = saml_request {
-        return handle_saml_request(request, realm, idp, params, post, message, ev).await;
+        return crate::stack::boxed(|| {
+            handle_saml_request(request, realm, idp, params, post, message, ev)
+        })
+        .await;
     }
     let artifact_params;
     let (params, post, artifact, verified) = match saml_art {
         Some(art) => {
-            match handle_saml_art(request, realm, idp, params, art, ev).await? {
+            match crate::stack::boxed(|| handle_saml_art(request, realm, idp, params, art, ev))
+                .await?
+            {
                 Ok((embedded, verified)) => {
                     // `execute(null, embeddedResponseAsBase64, null, relayState, clientId)`: the POST binding.
                     let mut list = vec![("SAMLResponse".to_owned(), embedded)];
@@ -877,22 +884,27 @@ async fn execute(
         ));
     }
     if !doc.is_login_response {
-        return logout_response(request, realm, params.first("RelayState"), ev).await;
+        return crate::stack::boxed(|| {
+            logout_response(request, realm, params.first("RelayState"), ev)
+        })
+        .await;
     }
     let _ = binding.params;
-    login_response(
-        request,
-        realm,
-        idp,
-        &doc,
-        &binding,
-        params.first("RelayState"),
-        client_name,
-        no_back_button,
-        ev,
-        event,
-        artifact,
-    )
+    crate::stack::boxed(|| {
+        login_response(
+            request,
+            realm,
+            idp,
+            &doc,
+            &binding,
+            params.first("RelayState"),
+            client_name,
+            no_back_button,
+            ev,
+            event,
+            artifact,
+        )
+    })
     .await
 }
 
@@ -925,7 +937,7 @@ async fn handle_saml_art(
     let unable = |cause: &str| {
         format!("java.lang.RuntimeException: Unable to resolve a SAML artifact to: {url}: {cause}")
     };
-    let (_, body) = super::artifact_sp::post_soap(url, &envelope)
+    let (_, body) = crate::stack::boxed(|| super::artifact_sp::post_soap(url, &envelope))
         .await
         .map_err(|e| unable(&e))?;
     let Some((response_xml, message)) =
@@ -1091,7 +1103,7 @@ async fn handle_saml_request(
             .map(node_text)
             .collect(),
     };
-    logout_request(request, realm, idp, params, post, &logout, ev).await
+    crate::stack::boxed(|| logout_request(request, realm, idp, params, post, &logout, ev)).await
 }
 
 /// `logoutRequest`.
@@ -1133,7 +1145,10 @@ async fn logout_request(
             ));
         };
         let broker_user_id = format!("{alias}.{name_id}");
-        sessions = incoming::sessions_of_broker_user(realm, &alias, &broker_user_id, false).await?;
+        sessions = crate::stack::boxed(|| {
+            incoming::sessions_of_broker_user(realm, &alias, &broker_user_id, false)
+        })
+        .await?;
     } else {
         for index in &logout.session_indexes {
             if let Some(s) =
@@ -1145,7 +1160,10 @@ async fn logout_request(
     }
     for s in sessions.iter().filter(|s| !idb::is_logging_out(&s.id)) {
         // `backchannelLogout(..., logoutBroker = false)`; a failure is the WARN line and the next session.
-        if let Err(e) = browser::backchannel_logout_session_local(request, realm, s).await {
+        if let Err(e) =
+            crate::stack::boxed(|| browser::backchannel_logout_session_local(request, realm, s))
+                .await
+        {
             log_warn(&format!(
                 "failed to do backchannel logout for userSession: {e}"
             ));
@@ -1185,20 +1203,22 @@ async fn logout_request(
         attempted_username: None,
         client_data: String::new(),
     };
-    super::idp_logout::answer_document(
-        request,
-        realm,
-        None,
-        &tab,
-        document,
-        destination,
-        params.first("RelayState"),
-        post_binding,
-        signing.as_ref(),
-        crate::oidc::browser::Headers::default(),
-        None,
-        None,
-    )
+    crate::stack::boxed(|| {
+        super::idp_logout::answer_document(
+            request,
+            realm,
+            None,
+            &tab,
+            document,
+            destination,
+            params.first("RelayState"),
+            post_binding,
+            signing.as_ref(),
+            crate::oidc::browser::Headers::default(),
+            None,
+            None,
+        )
+    })
     .await
 }
 
@@ -1224,7 +1244,9 @@ async fn logout_response(
             "identityProviderUnexpectedErrorMessage",
         );
     };
-    let Some(us) = crate::oidc::session::load(relay_state, false, "").await? else {
+    let Some(us) =
+        crate::stack::boxed(|| crate::oidc::session::load(relay_state, false, "")).await?
+    else {
         return refuse(
             ev,
             "no valid user session",
@@ -1238,8 +1260,10 @@ async fn logout_response(
             "sessionNotActiveMessage",
         );
     }
-    let mut r =
-        crate::oidc::logout::browser::finish_saml_brokered_logout(request, realm, &us).await?;
+    let mut r = crate::stack::boxed(|| {
+        crate::oidc::logout::browser::finish_saml_brokered_logout(request, realm, &us)
+    })
+    .await?;
     // The pages and redirects carry `LogoutEndpoint`'s `@NoCache`; this resource method has none. A SAML client's
     // `LogoutResponse` redirect keeps its binding's `no-cache, no-store` (oracle).
     r.headers
@@ -1279,8 +1303,10 @@ async fn login_response(
             ev.error("client_not_found");
             return Ok(error_page(request, realm, 400, "clientNotFoundMessage"));
         };
-        let Some((mut root, tab)) =
-            super::idp_initiated_login_session(request, realm, &client, None, &mut cookies).await?
+        let Some((mut root, tab)) = crate::stack::boxed(|| {
+            super::idp_initiated_login_session(request, realm, &client, None, &mut cookies)
+        })
+        .await?
         else {
             ev.error("invalid_redirect_uri");
             return Ok(error_page(request, realm, 400, "invalidRedirectUriMessage"));
@@ -1291,7 +1317,9 @@ async fn login_response(
         new_session = true;
         (root, tab, client)
     } else if let Some(relay_state) = relay_state.filter(|r| !r.trim().is_empty()) {
-        match idb::saml_auth_session(request, realm, relay_state, event).await? {
+        match crate::stack::boxed(|| idb::saml_auth_session(request, realm, relay_state, event))
+            .await?
+        {
             SamlSession::Found(root, tab, client) => (root, tab, client),
             SamlSession::Answer(r) => return Ok(r),
         }
@@ -1313,38 +1341,48 @@ async fn login_response(
             .clone()
             .unwrap_or_else(|| "identityProviderUnexpectedErrorMessage".to_owned());
         if message == AUTHENTICATION_EXPIRED {
-            return idb::saml_retry_login(request, realm, idp, root, tab, event).await;
+            return crate::stack::boxed(|| {
+                idb::saml_retry_login(request, realm, idp, root, tab, event)
+            })
+            .await;
         }
-        return idb::saml_error(request, realm, idp, &client, root, tab, &message, event).await;
+        return crate::stack::boxed(|| {
+            idb::saml_error(request, realm, idp, &client, root, tab, &message, event)
+        })
+        .await;
     }
     if doc.assertion_count == 0 {
-        return idb::saml_error(
-            request,
-            realm,
-            idp,
-            &client,
-            root,
-            tab,
-            "identityProviderUnexpectedErrorMessage",
-            event,
-        )
+        return crate::stack::boxed(|| {
+            idb::saml_error(
+                request,
+                realm,
+                idp,
+                &client,
+                root,
+                tab,
+                "identityProviderUnexpectedErrorMessage",
+                event,
+            )
+        })
         .await;
     }
     let tab_error = |message: &'static str| {
         let (request, realm, client, root, tab) = (request, realm, &client, &root, &tab);
         async move {
-            crate::oidc::browser::tab_error_page(
-                request,
-                realm,
-                client,
-                &root.id,
-                tab,
-                crate::oidc::browser::Headers::default(),
-                false,
-                400,
-                message,
-                &[],
-            )
+            crate::stack::boxed(|| {
+                crate::oidc::browser::tab_error_page(
+                    request,
+                    realm,
+                    client,
+                    &root.id,
+                    tab,
+                    crate::oidc::browser::Headers::default(),
+                    false,
+                    400,
+                    message,
+                    &[],
+                )
+            })
             .await
         }
     };
@@ -1352,7 +1390,7 @@ async fn login_response(
         log_error("The assertion is not encrypted, which is required.");
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
-        return Ok(tab_error("invalidRequesterMessage").await);
+        return Ok(crate::stack::boxed(|| tab_error("invalidRequesterMessage")).await);
     }
     let decrypted;
     let doc = if doc.assertion_encrypted {
@@ -1384,7 +1422,7 @@ async fn login_response(
         ));
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
-        return Ok(tab_error("invalidRequesterMessage").await);
+        return Ok(crate::stack::boxed(|| tab_error("invalidRequesterMessage")).await);
     }
     let assertion = doc.assertion.clone().unwrap_or_default();
     let expected_id = tab
@@ -1394,7 +1432,7 @@ async fn login_response(
     if !artifact && !in_response_to_valid(doc, &assertion, expected_id.as_deref()) {
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
-        return Ok(tab_error("invalidRequesterMessage").await);
+        return Ok(crate::stack::boxed(|| tab_error("invalidRequesterMessage")).await);
     }
     let validate = idp_config_true(idp, "validateSignature");
     let required_missing = idp_config_true(idp, "wantAssertionsSigned") && !assertion.signed;
@@ -1407,7 +1445,9 @@ async fn login_response(
         log_error("validation failed");
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_signature");
-        return Ok(tab_error("identityProviderInvalidSignatureMessage").await);
+        return Ok(
+            crate::stack::boxed(|| tab_error("identityProviderInvalidSignatureMessage")).await,
+        );
     }
     let id_decrypted;
     let (doc, assertion) = if assertion.encrypted_id {
@@ -1442,7 +1482,7 @@ async fn login_response(
         ));
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
-        return Ok(tab_error("invalidRequesterMessage").await);
+        return Ok(crate::stack::boxed(|| tab_error("invalidRequesterMessage")).await);
     }
     if !assertion.has_subject {
         return Err("java.lang.NullPointerException: the assertion has no subject".into());
@@ -1454,7 +1494,7 @@ async fn login_response(
         ));
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
-        return Ok(tab_error("invalidRequesterMessage").await);
+        return Ok(crate::stack::boxed(|| tab_error("invalidRequesterMessage")).await);
     };
     let mut email = assertion
         .name_id
@@ -1474,7 +1514,7 @@ async fn login_response(
         log_error("Assertion expired.");
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
-        return Ok(tab_error("expiredCodeMessage").await);
+        return Ok(crate::stack::boxed(|| tab_error("expiredCodeMessage")).await);
     }
     if let Some(e) = assertion
         .attributes
@@ -1532,17 +1572,19 @@ async fn login_response(
             .header("Content-Type", "application/json");
         return Ok(crate::realm::http::security_headers(r, Some(realm), true).body(body));
     }
-    idb::saml_authenticated(
-        request,
-        realm,
-        idp,
-        &client,
-        root,
-        tab,
-        identity,
-        new_session.then_some(cookies),
-        event,
-    )
+    crate::stack::boxed(|| {
+        idb::saml_authenticated(
+            request,
+            realm,
+            idp,
+            &client,
+            root,
+            tab,
+            identity,
+            new_session.then_some(cookies),
+            event,
+        )
+    })
     .await
 }
 

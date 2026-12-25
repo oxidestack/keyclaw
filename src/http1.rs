@@ -308,7 +308,7 @@ pub async fn serve_limited<S, F, Fut>(
     let mut buf = Vec::new();
     loop {
         // Boxed: inline, a debug build keeps copies of the reader's and the handler's futures in this poll frame.
-        let read = crate::main_plane::boxed(|| read_request(&mut stream, &mut buf, limits)).await;
+        let read = crate::stack::boxed(|| read_request(&mut stream, &mut buf, limits)).await;
         let (mut request, version, unread) = match read {
             Read::Request(request, version, unread) => (request, version, unread),
             Read::Refused(answer) => {
@@ -337,7 +337,7 @@ pub async fn serve_limited<S, F, Fut>(
                         // a worker's stack in a debug-profile build.
                         Box::pin(crate::x509_lookup::with(
                             lookup,
-                            crate::main_plane::boxed(|| handle(request)),
+                            crate::stack::boxed(|| handle(request)),
                         )),
                     ),
                 ),

@@ -127,11 +127,13 @@ fn considered(realm: &Realm, client: &Client, tab: &AuthSession) -> Vec<Requeste
 async fn granted(user: &User, client: &Client) -> Result<Option<(String, Vec<String>)>, String> {
     if crate::lightweight::is_id(&user.id) {
         // A transient user's consents are in its user session's note.
-        return Ok(crate::lightweight::consents(&user.id)
-            .await?
-            .into_iter()
-            .find(|c| c.client_id == client.id)
-            .map(|c| (c.client_id, c.granted_client_scopes_ids)));
+        return Ok(
+            crate::stack::boxed(|| crate::lightweight::consents(&user.id))
+                .await?
+                .into_iter()
+                .find(|c| c.client_id == client.id)
+                .map(|c| (c.client_id, c.granted_client_scopes_ids)),
+        );
     }
     let backend = store::backend();
     let (table, scope_table) = crate::users::consent_tables(&user.id);
@@ -164,7 +166,7 @@ pub async fn still_available(
     if !client.consent_required {
         return Ok(true);
     }
-    let grant = granted(user, client).await?;
+    let grant = crate::stack::boxed(|| granted(user, client)).await?;
     Ok(scopes
         .iter()
         .map(|s| requested_of(*s, None).1)
@@ -192,7 +194,7 @@ async fn to_approve(
     let grant = if device || has_prompt(tab, "consent") {
         None
     } else {
-        granted(user, client).await?
+        crate::stack::boxed(|| granted(user, client)).await?
     };
     // A dynamic scope with its parameter is asked for every time ("for now", upstream says).
     let mut scopes: Vec<Requested> = considered(realm, client, tab)
@@ -220,7 +222,7 @@ pub async fn required(
         event.detail("consent", Some(NO_CONSENT_REQUIRED));
         return Ok(false);
     }
-    let (scopes, persisted) = to_approve(realm, client, tab, user).await?;
+    let (scopes, persisted) = crate::stack::boxed(|| to_approve(realm, client, tab, user)).await?;
     if !scopes.is_empty() {
         return Ok(true);
     }
@@ -271,7 +273,7 @@ async fn tab_of(
     realm: &Realm,
     q: &Params,
 ) -> Result<Option<(RootSession, AuthSession)>, String> {
-    super::session_checks::found_tab(request, realm, q).await
+    crate::stack::boxed(|| super::session_checks::found_tab(request, realm, q)).await
 }
 
 fn query(request: &Request) -> Params {
@@ -312,7 +314,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
         {
             return None;
         }
-        let (root, tab) = match tab_of(request, &realm, &q).await {
+        let (root, tab) = match crate::stack::boxed(|| tab_of(request, &realm, &q)).await {
             Ok(Some(found)) => found,
             Ok(None) => return None,
             Err(e) => return Some(failure(&realm, &e)),
@@ -321,7 +323,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             return None;
         }
         return Some(
-            screen(request, &realm, root, tab)
+            crate::stack::boxed(|| screen(request, &realm, root, tab))
                 .await
                 .unwrap_or_else(|e| failure(&realm, &e)),
         );
@@ -333,10 +335,10 @@ pub async fn handle(request: &Request) -> Option<Response> {
             return Some(failure(&realm, &e));
         }
         let mut event = EventBuilder::new(&realm, request);
-        let answer = process_consent(request, &realm, &mut event)
+        let answer = crate::stack::boxed(|| process_consent(request, &realm, &mut event))
             .await
             .unwrap_or_else(|e| failure(&realm, &e));
-        event.flush().await;
+        crate::stack::boxed(|| event.flush()).await;
         return Some(answer);
     }
     None
@@ -355,7 +357,7 @@ async fn user_of(
 ) -> Result<Option<User>, String> {
     let state = required_actions::state(&root.id, &tab.tab_id);
     Ok(match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     })
 }
@@ -376,7 +378,7 @@ async fn screen(
             "clientNotFoundMessage",
         ));
     };
-    let Some(user) = user_of(realm, &root, &tab).await? else {
+    let Some(user) = crate::stack::boxed(|| user_of(realm, &root, &tab)).await? else {
         return Err("the consent screen's tab has no authenticated user".into());
     };
     let mut headers = Headers::default();
@@ -398,7 +400,8 @@ async fn screen(
         *t = tab.clone();
     }
     auth_session::store(root.clone());
-    grant_page(request, realm, client, &root.id, &tab, &user, headers, None).await
+    crate::stack::boxed(|| grant_page(request, realm, client, &root.id, &tab, &user, headers, None))
+        .await
 }
 
 /// `actionRequired`'s consent screen once the required actions are done (`AuthenticationManager.java:1189`): the tab
@@ -418,16 +421,18 @@ pub async fn screen_after_required_actions(
         None => auth_session::new_code(),
     };
     phase.tab.active_code = Some(code);
-    grant_page(
-        phase.request,
-        phase.realm,
-        phase.client,
-        &phase.root.id,
-        &phase.tab,
-        &phase.user,
-        headers,
-        history,
-    )
+    crate::stack::boxed(|| {
+        grant_page(
+            phase.request,
+            phase.realm,
+            phase.client,
+            &phase.root.id,
+            &phase.tab,
+            &phase.user,
+            headers,
+            history,
+        )
+    })
     .await
 }
 
@@ -443,10 +448,11 @@ async fn grant_page(
     headers: Headers,
     history: Option<String>,
 ) -> Result<Response, String> {
-    let (scopes, _) = to_approve(realm, client, tab, user).await?;
+    let (scopes, _) = crate::stack::boxed(|| to_approve(realm, client, tab, user)).await?;
     let code = tab.active_code.clone().unwrap_or_default();
     let mut forms = LoginForms::new(RealmView::of(realm));
-    forms.realm.localization_texts = crate::email::templates::localization_texts(&realm.id).await?;
+    forms.realm.localization_texts =
+        crate::stack::boxed(|| crate::email::templates::localization_texts(&realm.id)).await?;
     forms.locale_inputs = browser::locale_inputs(request, Some(tab), Some(user));
     forms.request_path = Some(request.path().to_owned());
     forms.client = Some(browser::client_view_for(request, realm, client));
@@ -490,7 +496,7 @@ async fn process_consent(
         event.client(Some(c));
     }
     // `session_checks::handle` answers a request without its authentication session before this endpoint sees it.
-    let Some((root, tab)) = tab_of(request, realm, &q).await? else {
+    let Some((root, tab)) = crate::stack::boxed(|| tab_of(request, realm, &q)).await? else {
         return Err("consent request without its authentication session".into());
     };
     let Some(client) = realm.any_client_by_id(&tab.client_uuid) else {
@@ -502,7 +508,7 @@ async fn process_consent(
             "clientNotFoundMessage",
         ));
     };
-    let user = user_of(realm, &root, &tab).await?;
+    let user = crate::stack::boxed(|| user_of(realm, &root, &tab)).await?;
     let (true, Some(user)) = (tab.action == REQUIRED_ACTIONS, user) else {
         // `verifyRequiredAction`: the session is not in its required actions (the page-expired answer is the
         // required-action endpoint's; not ported here).
@@ -547,8 +553,10 @@ async fn process_consent(
             cookies.expire(cookies::AUTH_RESTART);
         }
         headers.cookies(cookies);
-        let answer =
-            crate::saml::consent_denied(request, realm, client, &root.id, &tab, headers).await;
+        let answer = crate::stack::boxed(|| {
+            crate::saml::consent_denied(request, realm, client, &root.id, &tab, headers)
+        })
+        .await;
         auth_session::remove_tab(&root.id, &tab.tab_id);
         required_actions::remove_state(&root.id, &tab.tab_id);
         event.error("rejected_by_user");
@@ -572,7 +580,7 @@ async fn process_consent(
         return Ok(headers.redirect(realm, &location, request));
     }
 
-    let undo = store_grant(realm, client, &root.id, &tab, &user).await?;
+    let undo = crate::stack::boxed(|| store_grant(realm, client, &root.id, &tab, &user)).await?;
     event.detail("consent", Some(CONSENT_GRANTED));
     event.send_success_early();
 
@@ -585,39 +593,46 @@ async fn process_consent(
     required_actions::remove_state(&root.id, &tab.tab_id);
     cookies.expire(cookies::AUTH_RESTART);
     // `attachSession`: the user session the root authentication session names (an SSO login), else a new one.
-    let authenticated = match crate::oidc::session::load(&root.id, false, &client.id).await? {
-        Some(stored) if stored.user_id == user.id => {
-            let state_checker = crate::oidc::identity::authenticate(request, realm, &mut cookies)
+    let authenticated =
+        match crate::stack::boxed(|| crate::oidc::session::load(&root.id, false, &client.id))
+            .await?
+        {
+            Some(stored) if stored.user_id == user.id => {
+                let state_checker = crate::stack::boxed(|| {
+                    crate::oidc::identity::authenticate(request, realm, &mut cookies)
+                })
                 .await?
                 .filter(|sso| sso.session.id == stored.id)
                 .and_then(|sso| sso.state_checker);
-            Authenticated::Cookie {
-                user,
-                session: Box::new(stored),
-                state_checker,
+                Authenticated::Cookie {
+                    user,
+                    session: Box::new(stored),
+                    state_checker,
+                }
             }
-        }
-        _ => Authenticated::Form { user, executions },
-    };
-    let answer = browser::finish(
-        request,
-        realm,
-        client,
-        &root.id,
-        &tab,
-        authenticated,
-        cookies,
-        headers,
-        event,
-        true,
-    )
+            _ => Authenticated::Form { user, executions },
+        };
+    let answer = crate::stack::boxed(|| {
+        browser::finish(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab,
+            authenticated,
+            cookies,
+            headers,
+            event,
+            true,
+        )
+    })
     .await;
     // An exception out of the endpoint rolls the grant back with the request's transaction.
     if answer.is_err() {
         event.uncaught();
     }
     if event.was_uncaught() {
-        store::backend().execute(&undo).await?;
+        crate::stack::boxed(|| store::backend().execute(&undo)).await?;
     }
     answer
 }
@@ -634,17 +649,23 @@ async fn store_grant(
 ) -> Result<Vec<Write>, String> {
     let now = crate::clock::current_time_millis();
     if crate::lightweight::is_id(&user.id) {
-        return store_transient_grant(realm, client, root_id, tab, user, now).await;
+        return crate::stack::boxed(|| {
+            store_transient_grant(realm, client, root_id, tab, user, now)
+        })
+        .await;
     }
     let mut writes = Vec::new();
     let mut undo = Vec::new();
     let (table, scope_table) = crate::users::consent_tables(&user.id);
-    let (id, scopes) = match granted(user, client).await? {
+    let (id, scopes) = match crate::stack::boxed(|| granted(user, client)).await? {
         Some(found) => found,
         None => {
             let id = crate::crypto::uuid_v4();
             writes.extend(
-                crate::users::consent_insert(&realm.id, &user.id, &id, &client.id, now).await?,
+                crate::stack::boxed(|| {
+                    crate::users::consent_insert(&realm.id, &user.id, &id, &client.id, now)
+                })
+                .await?,
             );
             undo.push(Write::Delete {
                 table,
@@ -695,7 +716,7 @@ async fn store_grant(
             });
         }
     }
-    store::backend().execute(&writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     // The scope rows go before the consent row they belong to.
     undo.reverse();
     Ok(undo)
@@ -711,7 +732,7 @@ async fn store_transient_grant(
     user: &User,
     now: i64,
 ) -> Result<Vec<Write>, String> {
-    let mut consents = crate::lightweight::consents(&user.id).await?;
+    let mut consents = crate::stack::boxed(|| crate::lightweight::consents(&user.id)).await?;
     let at = consents.iter().position(|c| c.client_id == client.id);
     let mut scopes = at.map_or_else(Vec::new, |i| consents[i].granted_client_scopes_ids.clone());
     let snapshot = required_actions::state(root_id, &tab.tab_id)
@@ -740,7 +761,8 @@ async fn store_transient_grant(
             granted_client_scopes_ids: scopes,
         }),
     }
-    let writes = crate::lightweight::save_consents(&user.id, consents).await?;
-    store::backend().execute(&writes).await?;
+    let writes =
+        crate::stack::boxed(|| crate::lightweight::save_consents(&user.id, consents)).await?;
+    crate::stack::boxed(|| store::backend().execute(&writes)).await?;
     Ok(Vec::new())
 }

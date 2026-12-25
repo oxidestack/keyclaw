@@ -59,13 +59,13 @@ where
             match parse_head(&buf) {
                 Head::Complete(head) => break head,
                 Head::Unparsable => {
-                    return crate::main_plane::boxed(|| {
+                    return crate::stack::boxed(|| {
                         http1::serve_limited(Rewind::new(buf, stream), peer, "http", limits, handle)
                     })
                     .await;
                 }
                 Head::Partial if buf.len() >= HEAD_LIMIT => {
-                    return crate::main_plane::boxed(|| {
+                    return crate::stack::boxed(|| {
                         http1::serve_limited(Rewind::new(buf, stream), peer, "http", limits, handle)
                     })
                     .await;
@@ -76,7 +76,7 @@ where
                 Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
                 _ if buf.is_empty() => return,
                 _ => {
-                    return crate::main_plane::boxed(|| {
+                    return crate::stack::boxed(|| {
                         http1::serve_limited(Rewind::new(buf, stream), peer, "http", limits, handle)
                     })
                     .await;
@@ -125,7 +125,7 @@ where
             }
             // An unreadable `Content-Length` is the HTTP/1.1 reader's to refuse.
             _ => {
-                return crate::main_plane::boxed(|| {
+                return crate::stack::boxed(|| {
                     http1::serve_limited(Rewind::new(buf, stream), peer, "http", limits, handle)
                 })
                 .await;
@@ -142,7 +142,7 @@ where
         framing,
         decoder,
     );
-    crate::main_plane::boxed(|| {
+    crate::stack::boxed(|| {
         super::http2::serve_with(
             h2::server::Builder::new(),
             io,

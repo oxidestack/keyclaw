@@ -27,8 +27,8 @@ const REVOKE_OFFLINE_TOKENS: &str = "revoke_offline_access";
 
 pub async fn handle(request: &Request, realm: &Realm) -> Result<Response, String> {
     let mut event = EventBuilder::new(realm, request);
-    let answer = backchannel_logout(request, realm, &mut event).await;
-    event.flush().await;
+    let answer = crate::stack::boxed(|| backchannel_logout(request, realm, &mut event)).await;
+    crate::stack::boxed(|| event.flush()).await;
     answer
 }
 
@@ -85,28 +85,32 @@ async fn backchannel_logout(
     for alias in &verified.aliases {
         match token.get("sid").and_then(Value::as_str) {
             Some(sid) => {
-                logout_with_session_id(
-                    request,
-                    realm,
-                    event,
-                    &mut outcome,
-                    alias,
-                    sid,
-                    sub,
-                    revoke_offline,
-                )
+                crate::stack::boxed(|| {
+                    logout_with_session_id(
+                        request,
+                        realm,
+                        event,
+                        &mut outcome,
+                        alias,
+                        sid,
+                        sub,
+                        revoke_offline,
+                    )
+                })
                 .await?
             }
             None => {
-                logout_federated_user(
-                    request,
-                    realm,
-                    event,
-                    &mut outcome,
-                    alias,
-                    sub,
-                    revoke_offline,
-                )
+                crate::stack::boxed(|| {
+                    logout_federated_user(
+                        request,
+                        realm,
+                        event,
+                        &mut outcome,
+                        alias,
+                        sub,
+                        revoke_offline,
+                    )
+                })
                 .await?
             }
         }
@@ -126,7 +130,7 @@ async fn backchannel_logout(
             &[],
         ));
     }
-    store::backend().execute(&outcome.writes).await?;
+    crate::stack::boxed(|| store::backend().execute(&outcome.writes)).await?;
     let status = if outcome.downstream_failed { 504 } else { 200 };
     // `Cors.builder().auth().add(Response.ok().type(APPLICATION_JSON))` with `allowEmptyContentType`: the REST
     // security headers and no entity.
@@ -221,7 +225,10 @@ async fn logout_with_session_id(
     if revoke_offline {
         // `logoutOfflineUserSessionByBrokerUserId`: the federated user's offline sessions of that broker session.
         let broker_user_id = format!("{alias}.{}", federated_user_id.unwrap_or("null"));
-        for s in sessions_of_broker_user(realm, alias, &broker_user_id, true).await? {
+        for s in
+            crate::stack::boxed(|| sessions_of_broker_user(realm, alias, &broker_user_id, true))
+                .await?
+        {
             if s.broker_session_id.as_deref() == Some(broker_session_id.as_str()) {
                 outcome
                     .writes
@@ -229,8 +236,10 @@ async fn logout_with_session_id(
             }
         }
     }
-    if let Some(s) = online_by_broker_session_id(realm, &broker_session_id).await? {
-        logout_user_session(request, realm, event, outcome, &s).await?;
+    if let Some(s) =
+        crate::stack::boxed(|| online_by_broker_session_id(realm, &broker_session_id)).await?
+    {
+        crate::stack::boxed(|| logout_user_session(request, realm, event, outcome, &s)).await?;
     }
     Ok(())
 }
@@ -247,14 +256,19 @@ async fn logout_federated_user(
 ) -> Result<(), String> {
     let broker_user_id = format!("{alias}.{}", federated_user_id.unwrap_or("null"));
     if revoke_offline {
-        for s in sessions_of_broker_user(realm, alias, &broker_user_id, true).await? {
+        for s in
+            crate::stack::boxed(|| sessions_of_broker_user(realm, alias, &broker_user_id, true))
+                .await?
+        {
             outcome
                 .writes
                 .extend(session::remove_user_session_writes(&s.id, true));
         }
     }
-    for s in sessions_of_broker_user(realm, alias, &broker_user_id, false).await? {
-        logout_user_session(request, realm, event, outcome, &s).await?;
+    for s in crate::stack::boxed(|| sessions_of_broker_user(realm, alias, &broker_user_id, false))
+        .await?
+    {
+        crate::stack::boxed(|| logout_user_session(request, realm, event, outcome, &s)).await?;
     }
     Ok(())
 }
@@ -275,7 +289,9 @@ pub(crate) async fn online_by_broker_session_id(
         )
         .await?;
     match rows.first() {
-        Some(row) => session::load(row.str("user_session_id"), false, "").await,
+        Some(row) => {
+            crate::stack::boxed(|| session::load(row.str("user_session_id"), false, "")).await
+        }
         None => Ok(None),
     }
 }
@@ -292,14 +308,18 @@ pub(crate) async fn sessions_of_broker_user(
         .strip_prefix(alias)
         .and_then(|rest| rest.strip_prefix('.'))
         .unwrap_or_default();
-    let Some(user) = broker::user_by_federated_identity(realm, alias, federated).await? else {
+    let Some(user) =
+        crate::stack::boxed(|| broker::user_by_federated_identity(realm, alias, federated)).await?
+    else {
         return Ok(Vec::new());
     };
     let mut sessions = Vec::new();
-    for listed in session::user_sessions(&realm.id, &user.id, offline).await? {
+    for listed in
+        crate::stack::boxed(|| session::user_sessions(&realm.id, &user.id, offline)).await?
+    {
         let s = listed.session;
         if s.broker_user_id.as_deref() == Some(broker_user_id)
-            && let Some(loaded) = session::load(&s.id, offline, "").await?
+            && let Some(loaded) = crate::stack::boxed(|| session::load(&s.id, offline, "")).await?
         {
             sessions.push(loaded);
         }
@@ -319,14 +339,16 @@ async fn logout_user_session(
     let now = crate::clock::seconds(now_millis());
     // `backchannelLogoutAll`: one request per client session; a client with a backchannel logout URL that does not
     // answer 200 or 204 fails the downstream logouts (`oneOrMoreDownstreamLogoutsFailed`).
-    for out in backchannel_logout_requests(request, realm, stored, now).await? {
+    for out in
+        crate::stack::boxed(|| backchannel_logout_requests(request, realm, stored, now)).await?
+    {
         let with_url = matches!(out.body, LogoutBody::LogoutToken(_));
         let status = out.send();
         if with_url && !matches!(status, Some(200 | 204)) {
             outcome.downstream_failed = true;
         }
     }
-    let local = only_logged_out_clients(realm, stored).await?;
+    let local = crate::stack::boxed(|| only_logged_out_clients(realm, stored)).await?;
     if local {
         super::super::auth_session::remove_root(&stored.id);
     }
@@ -347,7 +369,7 @@ async fn only_logged_out_clients(
     realm: &Realm,
     stored: &session::StoredSession,
 ) -> Result<bool, String> {
-    for cs in session::client_sessions(&stored.id, stored.offline).await? {
+    for cs in crate::stack::boxed(|| session::client_sessions(&stored.id, stored.offline)).await? {
         if cs.action.as_deref() == Some("LOGGED_OUT") {
             continue;
         }

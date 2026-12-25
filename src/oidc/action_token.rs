@@ -173,7 +173,7 @@ async fn process(
     let mut current: Option<(RootSession, AuthSession)> = None;
     if let Some(client) = client {
         if let Some(root) =
-            crate::main_plane::boxed(|| super::authorize::current_root(request, realm)).await?
+            crate::stack::boxed(|| super::authorize::current_root(request, realm)).await?
         {
             let tab_id = q.first("tab_id").unwrap_or_default();
             if let Some(tab) = root
@@ -286,7 +286,7 @@ async fn process(
         Err(Rejected::NotActive) => {
             if let Some((root, tab)) = current.take() {
                 event.send_copy(|e| e.error("expired_code"));
-                if let Some(r) = crate::main_plane::boxed(|| {
+                if let Some(r) = crate::stack::boxed(|| {
                     super::login_actions::restart_flow_with_message(
                         request,
                         realm,
@@ -346,9 +346,7 @@ async fn process(
             auth_session::remove_tab(&root.id, &tab.tab_id);
             required_actions::remove_state(&root.id, &tab.tab_id);
         }
-        match crate::main_plane::boxed(|| fresh_session(request, realm, &parsed, &mut cookies))
-            .await?
-        {
+        match crate::stack::boxed(|| fresh_session(request, realm, &parsed, &mut cookies)).await? {
             Some(ctx) => {
                 // A session that replaces the cookie's takes the request's `kc_locale` (`processLocaleParam`); a
                 // first one does not.
@@ -373,7 +371,7 @@ async fn process(
     };
     // The session's authenticated user (`setAuthenticatedUser` by an earlier request of this session).
     let authenticated = match required_actions::state(&ctx.root.id, &ctx.tab.tab_id).user_id {
-        Some(id) => crate::main_plane::boxed(|| crate::users::by_id_in(&realm.id, &id)).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, &id)).await?,
         None => None,
     };
     // `sessionContext.setAuthenticationSession(authSession)` (`LoginActionsService.handleActionToken`).
@@ -386,7 +384,7 @@ async fn process(
 
     // `LoginActionsServiceChecks.checkIsUserValid`.
     let user = match parsed.user_id() {
-        Some(id) => crate::main_plane::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
+        Some(id) => crate::stack::boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     let Some(user) = user else {
@@ -414,8 +412,7 @@ async fn process(
         ));
     }
     if let Some(sso) =
-        crate::main_plane::boxed(|| super::identity::authenticate(request, realm, &mut cookies))
-            .await?
+        crate::stack::boxed(|| super::identity::authenticate(request, realm, &mut cookies)).await?
         && sso.user.id != user.id
     {
         event.detail(EXISTING_USER, Some(&sso.user.id));
@@ -487,7 +484,7 @@ async fn process(
                 state,
                 user,
             };
-            return crate::main_plane::boxed(|| {
+            return crate::stack::boxed(|| {
                 required_actions::next_action_after_authentication(
                     phase, cookies, headers, event, false,
                 )
@@ -532,19 +529,19 @@ async fn process(
         Handler::InviteOrg => {
             // Boxed: the handler's required-action and consent chain would otherwise widen every request's future
             // past the debug stack.
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 invite_org(request, realm, event, &parsed, ctx, user, cookies, headers)
             })
             .await
         }
         Handler::ExecuteActions => {
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 execute_actions(request, realm, event, &parsed, ctx, user, cookies, headers)
             })
             .await
         }
         Handler::VerifyEmail => {
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 verify_email(request, realm, event, &parsed, ctx, user, cookies, headers)
             })
             .await
@@ -553,7 +550,7 @@ async fn process(
             let Some(client) = realm.any_client_by_id(&ctx.tab.client_uuid) else {
                 return Err("the session's client is gone".into());
             };
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 super::login_actions::reset_credentials::continue_after_token(
                     request, realm, client, ctx.root, ctx.tab, cookies, headers, event,
                 )
@@ -561,14 +558,14 @@ async fn process(
             .await
         }
         Handler::UpdateEmail => {
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 update_email(request, realm, event, &parsed, ctx, user, cookies, headers)
             })
             .await
         }
         Handler::IdpVerifyAccount => {
             let execution = q.first("execution").map(str::to_owned);
-            crate::main_plane::boxed(|| {
+            crate::stack::boxed(|| {
                 idp_verify_account(
                     request, realm, event, &parsed, ctx, user, cookies, headers, execution,
                 )
@@ -1518,7 +1515,7 @@ async fn invite_org(
     event.success();
     // `tokenContext.setEvent(event.clone().removeDetail(EMAIL).event(LOGIN))`: nothing sends it before the answer.
     let next =
-        crate::main_plane::boxed(|| required_actions::next_required_action(&phase, event)).await?;
+        crate::stack::boxed(|| required_actions::next_required_action(&phase, event)).await?;
     if next.is_none() {
         // "do not show account updated page"
         phase

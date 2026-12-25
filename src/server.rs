@@ -844,7 +844,7 @@ async fn accept<F, Fut>(
             // `ClientConnection.getRemoteHost`: the PROXY header's source text, kept as written.
             let mut remote_host = None;
             if proxy_protocol {
-                match crate::main_plane::boxed(|| {
+                match crate::stack::boxed(|| {
                     tokio::time::timeout(proxy_protocol::TIMEOUT, proxy_protocol::read(&mut stream))
                 })
                 .await
@@ -892,8 +892,8 @@ async fn accept<F, Fut>(
                 None => {
                     // Each connection's serve future is [`boxed`](crate::main_plane::boxed): inline, a debug build
                     // keeps copies of it, the request futures included, in this task's poll frame.
-                    if crate::main_plane::boxed(|| speaks_h2c(&stream)).await {
-                        crate::main_plane::boxed(|| {
+                    if crate::stack::boxed(|| speaks_h2c(&stream)).await {
+                        crate::stack::boxed(|| {
                             http2::serve_limited(
                                 stream,
                                 Some(peer_ip),
@@ -906,7 +906,7 @@ async fn accept<F, Fut>(
                         .await;
                     } else {
                         // HTTP/1.1, unless the first request upgrades to `h2c`.
-                        crate::main_plane::boxed(|| {
+                        crate::stack::boxed(|| {
                             crate::tls::h2c::serve(stream, Some(peer_ip), limits, handle)
                         })
                         .await;
@@ -919,14 +919,14 @@ async fn accept<F, Fut>(
                         while matches!(stream.try_read(&mut sink), Ok(n) if n > 0) {}
                     }
                 }
-                Some(_) if !crate::main_plane::boxed(|| crate::tls::speaks_tls(&stream)).await => {
+                Some(_) if !crate::stack::boxed(|| crate::tls::speaks_tls(&stream)).await => {
                     // Netty's `NotSslRecordException`: what arrived is consumed and the connection closed, nothing
                     // sent (a FIN, not a reset).
                     let mut sink = [0u8; 4096];
                     while matches!(stream.try_read(&mut sink), Ok(n) if n > 0) {}
                 }
                 Some(tls) => {
-                    if let Ok(stream) = crate::main_plane::boxed(|| tls.accept(stream)).await {
+                    if let Ok(stream) = crate::stack::boxed(|| tls.accept(stream)).await {
                         // The client certificate chain, for `X509ClientAuthenticator` and the x509 lookups.
                         let chain: Vec<Vec<u8>> = stream
                             .get_ref()
@@ -935,7 +935,7 @@ async fn accept<F, Fut>(
                             .map(|c| c.iter().map(|c| c.to_vec()).collect())
                             .unwrap_or_default();
                         if stream.get_ref().1.alpn_protocol() == Some(b"h2") {
-                            crate::main_plane::boxed(|| {
+                            crate::stack::boxed(|| {
                                 http2::serve_limited(
                                     stream,
                                     Some(peer_ip),
@@ -947,7 +947,7 @@ async fn accept<F, Fut>(
                             })
                             .await;
                         } else {
-                            crate::main_plane::boxed(|| {
+                            crate::stack::boxed(|| {
                                 crate::tls::with_peer_certificates(
                                     chain,
                                     http1::serve_limited(

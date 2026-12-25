@@ -122,7 +122,8 @@ async fn load_all(target: &Realm) -> Result<Vec<Org>, String> {
         .select("org", &[("realm_id", json!(target.id))])
         .await?;
     let mut orgs: Vec<Org> = rows.iter().map(row_to_org).collect();
-    crate::storage::collation::sort_by_key(&mut orgs, |o| o.name.as_str()).await?;
+    crate::stack::boxed(|| crate::storage::collation::sort_by_key(&mut orgs, |o| o.name.as_str()))
+        .await?;
     Ok(orgs)
 }
 
@@ -140,7 +141,7 @@ async fn domains_of_orgs(orgs: &[Org]) -> Result<Vec<(String, String, bool)>, St
     let mut out = Vec::new();
     for o in orgs {
         out.extend(
-            domains_of(&o.id)
+            crate::stack::boxed(|| domains_of(&o.id))
                 .await?
                 .into_iter()
                 .map(|(n, v)| (o.id.clone(), n, v)),
@@ -229,11 +230,11 @@ fn org_json(
 
 /// The representation of a stored organization, brief or full.
 async fn representation(org: &Org, brief: bool) -> Result<String, String> {
-    let domains = domains_of(&org.id).await?;
+    let domains = crate::stack::boxed(|| domains_of(&org.id)).await?;
     let attributes = if brief {
         None
     } else {
-        Some(attributes_of(&org.group_id).await?)
+        Some(crate::stack::boxed(|| attributes_of(&org.group_id)).await?)
     };
     Ok(org_json(org, &domains, attributes.as_deref()))
 }
@@ -245,18 +246,21 @@ async fn representation(org: &Org, brief: bool) -> Result<String, String> {
 /// defaults). `OrganizationAdapter.isEnabled` is the realm's `organizationsEnabled` and the organization's own.
 pub(crate) async fn export_representations(target: &Realm) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
-    for org in load_all(target).await? {
+    for org in crate::stack::boxed(|| load_all(target)).await? {
         let mut shown = org.clone();
         shown.enabled = org.enabled && enabled(target);
-        let text = representation(&shown, false).await?;
+        let text = crate::stack::boxed(|| representation(&shown, false)).await?;
         let Ok(Value::Object(mut rep)) = serde_json::from_str::<Value>(&text) else {
             return Err(format!("organization {} has no representation", org.id));
         };
         let mut members: Vec<(String, String)> = Vec::new();
-        for (user, kind) in member_users(target, &org).await? {
+        for (user, kind) in crate::stack::boxed(|| member_users(target, &org)).await? {
             members.push((user.username, kind));
         }
-        crate::storage::collation::sort_by_key(&mut members, |(name, _)| name.as_str()).await?;
+        crate::stack::boxed(|| {
+            crate::storage::collation::sort_by_key(&mut members, |(name, _)| name.as_str())
+        })
+        .await?;
         if !members.is_empty() {
             let list = members
                 .into_iter()
@@ -619,8 +623,8 @@ fn domain_writes(
 
 /// The realm's stored domains as (organization id, lower-cased name), for `getByDomainName`.
 async fn linked_domains(target: &Realm) -> Result<Vec<(String, String)>, String> {
-    let orgs = load_all(target).await?;
-    Ok(domains_of_orgs(&orgs)
+    let orgs = crate::stack::boxed(|| load_all(target)).await?;
+    Ok(crate::stack::boxed(|| domains_of_orgs(&orgs))
         .await?
         .into_iter()
         .map(|(o, n, _)| (o, n))
@@ -652,13 +656,13 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
         m => m,
     };
     match (segs.as_slice(), method) {
-        ([], "GET") => search(request, auth, target).await,
-        ([], "POST") => create(request, auth, target).await,
+        ([], "GET") => crate::stack::boxed(|| search(request, auth, target)).await,
+        ([], "POST") => crate::stack::boxed(|| create(request, auth, target)).await,
         ([], _) => unmatched(target, method),
-        (["count"], "GET") => count(request, auth, target).await,
+        (["count"], "GET") => crate::stack::boxed(|| count(request, auth, target)).await,
         // `OrganizationsResource.getOrganizations`: no permission or feature check of its own.
         (["members", member, "organizations"], "GET") => {
-            organizations_of(request, target, member).await
+            crate::stack::boxed(|| organizations_of(request, target, member)).await
         }
         ([id, tail @ ..], _) => {
             // `OrganizationsResource.get` (the `{org-id}` locator): what it throws keeps its metrics template.
@@ -673,7 +677,7 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
             if id.trim().is_empty() {
                 return thrown(error_message_in(Some(target), 400, "Id cannot be null."));
             }
-            let org = match load(target, id).await {
+            let org = match crate::stack::boxed(|| load(target, id)).await {
                 Ok(Some(o)) => o,
                 Ok(None) => {
                     return thrown(error_message_in(
@@ -696,24 +700,27 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                 return r;
             }
             match (tail, method) {
-                ([], "GET") => match representation(&org, false).await {
+                ([], "GET") => match crate::stack::boxed(|| representation(&org, false)).await {
                     Ok(j) => entity(Some(target), j),
                     Err(e) => server_error(&e),
                 },
-                ([], "PUT") => update(request, auth, target, &org).await,
-                ([], "DELETE") => delete(request, auth, target, &org).await,
+                ([], "PUT") => crate::stack::boxed(|| update(request, auth, target, &org)).await,
+                ([], "DELETE") => crate::stack::boxed(|| delete(request, auth, target, &org)).await,
                 ([], _) => unmatched(target, method),
                 (["members", rest @ ..], _) => {
-                    members(request, auth, target, &org, rest, method).await
+                    crate::stack::boxed(|| members(request, auth, target, &org, rest, method)).await
                 }
                 (["invitations", rest @ ..], _) => {
-                    super::organization_invitations::handle(
-                        request, auth, target, &org, rest, method,
-                    )
+                    crate::stack::boxed(|| {
+                        super::organization_invitations::handle(
+                            request, auth, target, &org, rest, method,
+                        )
+                    })
                     .await
                 }
                 (["identity-providers", rest @ ..], _) => {
-                    identity_providers(request, target, &org, rest, method).await
+                    crate::stack::boxed(|| identity_providers(request, target, &org, rest, method))
+                        .await
                 }
                 _ => error(Some(target), 404, NOT_FOUND),
             }
@@ -747,13 +754,13 @@ fn filter(request: &Request) -> Filter {
 
 /// The organizations `filter` selects, ordered by name.
 async fn matching(target: &Realm, filter: &Filter) -> Result<Vec<Org>, String> {
-    let orgs = load_all(target).await?;
+    let orgs = crate::stack::boxed(|| load_all(target)).await?;
     match filter {
         Filter::Text(search, exact) => {
             let Some(search) = search.as_deref().filter(|s| !s.trim().is_empty()) else {
                 return Ok(orgs);
             };
-            let domains = domains_of_orgs(&orgs).await?;
+            let domains = crate::stack::boxed(|| domains_of_orgs(&orgs)).await?;
             let lower = search.to_lowercase();
             let pattern = format!("%{lower}%");
             Ok(orgs
@@ -780,7 +787,7 @@ async fn matching(target: &Realm, filter: &Filter) -> Result<Vec<Org>, String> {
             }
             let mut out = Vec::new();
             for o in orgs {
-                let attrs = attributes_of(&o.group_id).await?;
+                let attrs = crate::stack::boxed(|| attributes_of(&o.group_id)).await?;
                 let all = wanted
                     .iter()
                     .filter(|(k, _)| !k.trim().is_empty())
@@ -820,7 +827,7 @@ async fn search(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     let orgs = paginate(orgs, Some(first.unwrap_or(0)), Some(max.unwrap_or(10)));
     let mut items = Vec::new();
     for o in &orgs {
-        match representation(o, brief).await {
+        match crate::stack::boxed(|| representation(o, brief)).await {
             Ok(j) => items.push(j),
             Err(e) => return server_error(&e),
         }
@@ -887,7 +894,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             name.clone()
         }
     };
-    let orgs = match load_all(target).await {
+    let orgs = match crate::stack::boxed(|| load_all(target)).await {
         Ok(o) => o,
         Err(e) => return server_error(&e),
     };
@@ -950,7 +957,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     if let Some(attrs) = &body.attributes {
         writes.extend(attribute_writes(&group_id, &[], attrs));
     }
-    let linked = match linked_domains(target).await {
+    let linked = match crate::stack::boxed(|| linked_domains(target)).await {
         Ok(l) => l,
         Err(e) => return server_error(&e),
     };
@@ -969,7 +976,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         &path,
     )
     .representation(body.event_json());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::security_headers_only(
@@ -986,7 +993,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, org: &Org) 
         Ok(None) => return server_error("java.lang.NullPointerException"),
         Err(r) => return r,
     };
-    let orgs = match load_all(target).await {
+    let orgs = match crate::stack::boxed(|| load_all(target)).await {
         Ok(o) => o,
         Err(e) => return server_error(&e),
     };
@@ -1037,13 +1044,16 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, org: &Org) 
         ],
     }];
     if let Some(attrs) = &body.attributes {
-        let current = match attributes_of(&org.group_id).await {
+        let current = match crate::stack::boxed(|| attributes_of(&org.group_id)).await {
             Ok(a) => a,
             Err(e) => return server_error(&e),
         };
         writes.extend(attribute_writes(&org.group_id, &current, attrs));
     }
-    let (current, linked) = match (domains_of(&org.id).await, linked_domains(target).await) {
+    let (current, linked) = match (
+        crate::stack::boxed(|| domains_of(&org.id)).await,
+        crate::stack::boxed(|| linked_domains(target)).await,
+    ) {
         (Ok(c), Ok(l)) => (c, l),
         (Err(e), _) | (_, Err(e)) => return server_error(&e),
     };
@@ -1072,7 +1082,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, org: &Org) 
         &relative_path(request, target),
     )
     .representation(body.event_json());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -1080,7 +1090,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, org: &Org) 
 
 /// The membership rows of an organization's group as (user id, membership type), in physical order.
 pub(super) async fn memberships(org: &Org) -> Result<Vec<(String, String)>, String> {
-    group_memberships(&org.group_id).await
+    crate::stack::boxed(|| group_memberships(&org.group_id)).await
 }
 
 /// The membership rows of the group `group_id` as (user id, membership type), in physical order.
@@ -1107,7 +1117,7 @@ async fn member_removal_writes(
     kind: &str,
 ) -> Result<Vec<Write>, String> {
     if kind == MANAGED {
-        return super::users::removal_writes(user_id).await;
+        return crate::stack::boxed(|| super::users::removal_writes(user_id)).await;
     }
     Ok(vec![Write::Delete {
         table: "user_group_membership",
@@ -1123,8 +1133,8 @@ async fn member_removal_writes(
 /// `UserRemovedEvent` is published: its login failures and its authorization objects stay (oracle-checked, 0609).
 pub(crate) async fn removal_writes(org_id: &str, group_id: &str) -> Result<Vec<Write>, String> {
     let mut writes = Vec::new();
-    for (user, kind) in group_memberships(group_id).await? {
-        writes.extend(member_removal_writes(group_id, &user, &kind).await?);
+    for (user, kind) in crate::stack::boxed(|| group_memberships(group_id)).await? {
+        writes.extend(crate::stack::boxed(|| member_removal_writes(group_id, &user, &kind)).await?);
     }
     // `groupProvider.removeGroup` of the internal group.
     let by_group = |table: &'static str| Write::Delete {
@@ -1164,7 +1174,7 @@ pub(crate) async fn removal_writes(org_id: &str, group_id: &str) -> Result<Vec<W
 
 /// `DELETE organizations/{id}`: `JpaOrganizationProvider.remove`.
 async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, org: &Org) -> Response {
-    let writes = match removal_writes(&org.id, &org.group_id).await {
+    let writes = match crate::stack::boxed(|| removal_writes(&org.id, &org.group_id)).await {
         Ok(w) => w,
         Err(e) => return server_error(&e),
     };
@@ -1176,7 +1186,7 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, org: &Org) 
         Operation::Delete,
         &relative_path(request, target),
     );
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -1195,16 +1205,16 @@ fn member_json(target: &Realm, user: &User, kind: &str) -> String {
 
 /// `session.users().getUserById(realm, id)`.
 async fn user_in(target: &Realm, id: &str) -> Result<Option<User>, String> {
-    Ok(crate::users::by_id_in(&target.id, id).await?)
+    Ok(crate::stack::boxed(|| crate::users::by_id_in(&target.id, id)).await?)
 }
 
 /// The organization's members with their membership type.
 async fn member_users(target: &Realm, org: &Org) -> Result<Vec<(User, String)>, String> {
     let mut out = Vec::new();
-    for (id, kind) in memberships(org).await? {
-        if let Some(mut u) = user_in(target, &id).await? {
+    for (id, kind) in crate::stack::boxed(|| memberships(org)).await? {
+        if let Some(mut u) = crate::stack::boxed(|| user_in(target, &id)).await? {
             // `ReadOnlyUserModelDelegate(user, false)`: a managed member of a disabled organization.
-            if super::users::read_only(target, &u).await? {
+            if crate::stack::boxed(|| super::users::read_only(target, &u)).await? {
                 u.enabled = false;
             }
             out.push((u, kind));
@@ -1223,16 +1233,22 @@ async fn members(
     method: &str,
 ) -> Response {
     match (rest, method) {
-        ([], "GET") => member_search(request, target, org).await,
-        ([], "POST") => add_member(request, auth, target, org).await,
+        ([], "GET") => crate::stack::boxed(|| member_search(request, target, org)).await,
+        ([], "POST") => crate::stack::boxed(|| add_member(request, auth, target, org)).await,
         ([], _) => unmatched(target, method),
         (["invite-user"], "POST") => {
-            super::organization_invitations::invite_user_request(request, auth, target, org).await
+            crate::stack::boxed(|| {
+                super::organization_invitations::invite_user_request(request, auth, target, org)
+            })
+            .await
         }
         (["invite-existing-user"], "POST") => {
-            super::organization_invitations::invite_existing_user(request, auth, target, org).await
+            crate::stack::boxed(|| {
+                super::organization_invitations::invite_existing_user(request, auth, target, org)
+            })
+            .await
         }
-        (["count"], "GET") => match member_users(target, org).await {
+        (["count"], "GET") => match crate::stack::boxed(|| member_users(target, org)).await {
             Ok(m) => entity(Some(target), m.len().to_string()),
             Err(e) => server_error(&e),
         },
@@ -1241,7 +1257,7 @@ async fn members(
                 return error_message_in(Some(target), 400, "id cannot be null");
             }
             // `getMember`: a user of the realm that is a member of this organization, else `NotFoundException`.
-            let found = match member_users(target, org).await {
+            let found = match crate::stack::boxed(|| member_users(target, org)).await {
                 Ok(m) => m.into_iter().find(|(u, _)| u.id == *member),
                 Err(e) => return server_error(&e),
             };
@@ -1251,10 +1267,12 @@ async fn members(
             if method == "GET" {
                 return entity(Some(target), member_json(target, &user, &kind));
             }
-            remove_member(request, auth, target, org, &user, &kind).await
+            crate::stack::boxed(|| remove_member(request, auth, target, org, &user, &kind)).await
         }
         ([_], _) => unmatched(target, method),
-        ([member, "organizations"], "GET") => organizations_of(request, target, member).await,
+        ([member, "organizations"], "GET") => {
+            crate::stack::boxed(|| organizations_of(request, target, member)).await
+        }
         _ => error(Some(target), 404, NOT_FOUND),
     }
 }
@@ -1281,7 +1299,7 @@ async fn member_search(request: &Request, target: &Realm, org: &Org) -> Response
             }
         },
     };
-    let mut users = match member_users(target, org).await {
+    let mut users = match crate::stack::boxed(|| member_users(target, org)).await {
         Ok(m) => m,
         Err(e) => return server_error(&e),
     };
@@ -1309,8 +1327,10 @@ async fn member_search(request: &Request, target: &Realm, org: &Org) -> Response
         users.retain(|(_, kind)| kind == k);
     }
     // `ORDER BY username`, in the store's collation.
-    if let Err(e) =
-        crate::storage::collation::sort_by_key(&mut users, |u| u.0.username.as_str()).await
+    if let Err(e) = crate::stack::boxed(|| {
+        crate::storage::collation::sort_by_key(&mut users, |u| u.0.username.as_str())
+    })
+    .await
     {
         return server_error(&e);
     }
@@ -1328,12 +1348,12 @@ async fn add_member(request: &Request, auth: &AdminAuth, target: &Realm, org: &O
     let trimmed = raw.trim();
     let id = trimmed.strip_prefix('"').unwrap_or(trimmed);
     let id = id.strip_suffix('"').unwrap_or(id);
-    let user = match user_in(target, id).await {
+    let user = match crate::stack::boxed(|| user_in(target, id)).await {
         Ok(Some(u)) => u,
         Ok(None) => return error_message_in(Some(target), 400, "User does not exist"),
         Err(e) => return server_error(&e),
     };
-    let current = match memberships(org).await {
+    let current = match crate::stack::boxed(|| memberships(org)).await {
         Ok(m) => m,
         Err(e) => return server_error(&e),
     };
@@ -1352,7 +1372,7 @@ async fn add_member(request: &Request, auth: &AdminAuth, target: &Realm, org: &O
             ("membership_type", json!(UNMANAGED)),
         ],
     }];
-    let rep = match representation(org, true).await {
+    let rep = match crate::stack::boxed(|| representation(org, true)).await {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1367,7 +1387,7 @@ async fn add_member(request: &Request, auth: &AdminAuth, target: &Realm, org: &O
     .representation(rep)
     .detail("username", Some(&user.username))
     .detail("email", user.email.as_deref());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::security_headers_only(
@@ -1385,11 +1405,12 @@ async fn remove_member(
     user: &User,
     kind: &str,
 ) -> Response {
-    let writes = match member_removal_writes(&org.group_id, &user.id, kind).await {
-        Ok(w) => w,
-        Err(e) => return server_error(&e),
-    };
-    let rep = match representation(org, true).await {
+    let writes =
+        match crate::stack::boxed(|| member_removal_writes(&org.group_id, &user.id, kind)).await {
+            Ok(w) => w,
+            Err(e) => return server_error(&e),
+        };
+    let rep = match crate::stack::boxed(|| representation(org, true)).await {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1404,7 +1425,7 @@ async fn remove_member(
     .representation(rep)
     .detail("username", Some(&user.username))
     .detail("email", user.email.as_deref());
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     super::no_content(request, Some(target))
@@ -1416,7 +1437,7 @@ async fn organizations_of(request: &Request, target: &Realm, member: &str) -> Re
     if member.trim().is_empty() {
         return error_message_in(Some(target), 400, "id cannot be null");
     }
-    let user = match user_in(target, member).await {
+    let user = match crate::stack::boxed(|| user_in(target, member)).await {
         Ok(Some(u)) => u,
         Ok(None) => return error(Some(target), 404, NOT_FOUND),
         Err(e) => return server_error(&e),
@@ -1429,7 +1450,7 @@ async fn organizations_of(request: &Request, target: &Realm, member: &str) -> Re
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
-    let orgs = match load_all(target).await {
+    let orgs = match crate::stack::boxed(|| load_all(target)).await {
         Ok(o) => o,
         Err(e) => return server_error(&e),
     };
@@ -1438,7 +1459,7 @@ async fn organizations_of(request: &Request, target: &Realm, member: &str) -> Re
         let Some(org) = orgs.iter().find(|o| o.group_id == m.str("group_id")) else {
             continue;
         };
-        match representation(org, brief).await {
+        match crate::stack::boxed(|| representation(org, brief)).await {
             Ok(j) => items.push(j),
             Err(e) => return server_error(&e),
         }
@@ -1549,7 +1570,11 @@ pub(super) async fn broker_organization_domains(
         ));
     }
     Ok(Some(
-        domains_of(id).await?.into_iter().map(|(n, _)| n).collect(),
+        crate::stack::boxed(|| domains_of(id))
+            .await?
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect(),
     ))
 }
 
@@ -1572,7 +1597,7 @@ async fn identity_providers(
                 Err(e) => server_error(&e),
             }
         }
-        ([], "POST") => link(request, target, org).await,
+        ([], "POST") => crate::stack::boxed(|| link(request, target, org)).await,
         ([], "DELETE") => error(Some(target), 404, NOT_FOUND),
         ([], _) => unmatched(target, method),
         ([alias], "GET") => {
@@ -1602,7 +1627,9 @@ async fn identity_providers(
                     "Identity provider not found with the given alias",
                 );
             };
-            if let Err(r) = commit(target, unlink_writes(&idp.internal_id), None).await {
+            if let Err(r) =
+                crate::stack::boxed(|| commit(target, unlink_writes(&idp.internal_id), None)).await
+            {
                 return r;
             }
             super::no_content(request, Some(target))
@@ -1645,7 +1672,7 @@ async fn link(request: &Request, target: &Realm, org: &Org) -> Response {
                 key: vec![("internal_id", json!(idp.internal_id))],
                 set: vec![("organization_id", json!(org.id))],
             }];
-            if let Err(r) = commit(target, writes, None).await {
+            if let Err(r) = crate::stack::boxed(|| commit(target, writes, None)).await {
                 return r;
             }
             super::no_content(request, Some(target))

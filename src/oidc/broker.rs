@@ -63,12 +63,14 @@ pub(super) async fn add_federated_identity(
             ("user_id", json!(user.id)),
         ],
     }];
-    let workflow_events = match crate::workflows::engine::prepare(realm, &writes, Vec::new()).await
-    {
-        Ok(events) => events,
-        Err(response) => return Ok(Some(response)),
-    };
-    crate::store::backend().execute(&writes).await?;
+    let workflow_events =
+        match crate::stack::boxed(|| crate::workflows::engine::prepare(realm, &writes, Vec::new()))
+            .await
+        {
+            Ok(events) => events,
+            Err(response) => return Ok(Some(response)),
+        };
+    crate::stack::boxed(|| crate::store::backend().execute(&writes)).await?;
     if let Err(response) =
         crate::workflows::engine::submit_or_timeout(&realm.id, workflow_events).await
     {
@@ -94,19 +96,28 @@ pub async fn handle(request: &Request) -> Option<Response> {
     let tail = tail.strip_prefix("broker/")?;
     if tail == "after-first-broker-login" && request.method == "GET" {
         let realm = crate::realm::realm(&percent_decode(name))?;
-        return Some(super::first_broker_login::after_first_broker_login(request, &realm).await);
+        return Some(
+            crate::stack::boxed(|| {
+                super::first_broker_login::after_first_broker_login(request, &realm)
+            })
+            .await,
+        );
     }
     if tail == "after-post-broker-login" && request.method == "GET" {
         let realm = crate::realm::realm(&percent_decode(name))?;
         return Some(
-            super::first_broker_login::post_broker::after_post_broker_login(request, &realm).await,
+            crate::stack::boxed(|| {
+                super::first_broker_login::post_broker::after_post_broker_login(request, &realm)
+            })
+            .await,
         );
     }
     let (alias, resource) = tail.split_once('/')?;
     let alias = percent_decode(alias);
     let realm = crate::realm::realm(&percent_decode(name))?;
     if let Some(idp) = saml_provider(&realm, &alias)
-        && let Some(answer) = saml_endpoint(request, &realm, &idp, resource).await
+        && let Some(answer) =
+            crate::stack::boxed(|| saml_endpoint(request, &realm, &idp, resource)).await
     {
         return Some(answer);
     }
@@ -133,7 +144,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
                     crate::theme::resources::server_error(&realm, "unknown_error")
                 }
             };
-            event.flush().await;
+            crate::stack::boxed(|| event.flush()).await;
             Some(answer)
         }
         ("endpoint", "POST") if realm.identity_provider(&alias).is_none() => {
@@ -152,7 +163,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
                     crate::theme::resources::server_error(&realm, "unknown_error")
                 }
             };
-            event.flush().await;
+            crate::stack::boxed(|| event.flush()).await;
             Some(answer)
         }
         ("token", "OPTIONS") => Some(super::reply::preflight(
@@ -372,10 +383,12 @@ pub(super) async fn parse_session_code(
         let r = error_page(request, realm, None, 400, "invalidRequestMessage", event);
         return Ok(Parsed::Answer(r));
     };
-    let (mut root, mut tab) = match session_checks::auth_session(request, realm, q, event).await? {
-        Lookup::Found(root, tab) => (root, tab),
-        Lookup::Answer(r) => return Ok(Parsed::Answer(r)),
-    };
+    let (mut root, mut tab) =
+        match crate::stack::boxed(|| session_checks::auth_session(request, realm, q, event)).await?
+        {
+            Lookup::Found(root, tab) => (root, tab),
+            Lookup::Answer(r) => return Ok(Parsed::Answer(r)),
+        };
     event.detail("code_id", Some(&root.id));
     let Some(client) = realm.any_client_by_id(&tab.client_uuid) else {
         event.error("client_not_found");
@@ -392,15 +405,17 @@ pub(super) async fn parse_session_code(
     save_untouched(&mut root, tab.clone());
     if !valid {
         // `BrowserHistoryHelper.saveResponseAndRedirect(.., true, ..)`: the code leaves the browser history.
-        let r = session_checks::page_expired(
-            request,
-            realm,
-            client,
-            &root.id,
-            &tab,
-            Headers::default(),
-            true,
-        )
+        let r = crate::stack::boxed(|| {
+            session_checks::page_expired(
+                request,
+                realm,
+                client,
+                &root.id,
+                &tab,
+                Headers::default(),
+                true,
+            )
+        })
         .await;
         return Ok(Parsed::Answer(r));
     }
@@ -415,15 +430,17 @@ pub(super) async fn parse_session_code(
         return Ok(Parsed::Answer(r));
     }
     if tab.action != "AUTHENTICATE" {
-        let r = session_checks::page_expired(
-            request,
-            realm,
-            client,
-            &root.id,
-            &tab,
-            Headers::default(),
-            false,
-        )
+        let r = crate::stack::boxed(|| {
+            session_checks::page_expired(
+                request,
+                realm,
+                client,
+                &root.id,
+                &tab,
+                Headers::default(),
+                false,
+            )
+        })
         .await;
         return Ok(Parsed::Answer(r));
     }
@@ -456,11 +473,12 @@ async fn perform_login(
 ) -> Result<Response, String> {
     event.detail("identity_provider", Some(alias));
     let q = super::login_actions::query(request);
-    let (mut root, mut tab) = match parse_session_code(request, realm, &q, event).await? {
-        Parsed::Found(root, tab) => (root, tab),
-        // `@NoCache`: the answers the method returns itself.
-        Parsed::Answer(r) => return Ok(cache_control(r, Some("no-cache"))),
-    };
+    let (mut root, mut tab) =
+        match crate::stack::boxed(|| parse_session_code(request, realm, &q, event)).await? {
+            Parsed::Found(root, tab) => (root, tab),
+            // `@NoCache`: the answers the method returns itself.
+            Parsed::Answer(r) => return Ok(cache_control(r, Some("no-cache"))),
+        };
     let client = realm.any_client_by_id(&tab.client_uuid).cloned();
     let couldnt_send = |event: &mut EventBuilder| {
         error_page(
@@ -487,7 +505,10 @@ async fn perform_login(
     if idp.provider_id == "saml" {
         let mut headers = Headers::default();
         headers.push("Cache-Control", "no-cache");
-        let answer = saml_perform_login(request, realm, &idp, &mut root, tab, headers).await;
+        let answer = crate::stack::boxed(|| {
+            saml_perform_login(request, realm, &idp, &mut root, tab, headers)
+        })
+        .await;
         return match answer {
             Ok(r) => Ok(r),
             Err(e) => {
@@ -550,9 +571,9 @@ async fn saml_perform_login(
     tab.active_code = Some(code.clone());
     let state = encoded_state(&code, &tab);
     let state = state.splitn(4, '.').take(3).collect::<Vec<_>>().join(".");
-    let answer = crate::saml::broker::perform_login(
-        request, realm, idp, &mut tab, &state, &root.id, headers,
-    )
+    let answer = crate::stack::boxed(|| {
+        crate::saml::broker::perform_login(request, realm, idp, &mut tab, &state, &root.id, headers)
+    })
     .await;
     save(root, tab);
     answer
@@ -845,10 +866,11 @@ async fn auth_response(
             ));
         }
     };
-    let (mut root, mut tab) = match parse_session_code(request, realm, &params, event).await? {
-        Parsed::Found(root, tab) => (root, tab),
-        Parsed::Answer(r) => return Ok(cache_control(r, None)),
-    };
+    let (mut root, mut tab) =
+        match crate::stack::boxed(|| parse_session_code(request, realm, &params, event)).await? {
+            Parsed::Found(root, tab) => (root, tab),
+            Parsed::Answer(r) => return Ok(cache_control(r, None)),
+        };
     let client = realm
         .any_client_by_id(&tab.client_uuid)
         .cloned()
@@ -887,16 +909,18 @@ async fn auth_response(
                 // `cancelled`: the browser flow again with the message.
                 event.detail("identity_provider", Some(&alias));
                 let name = crate::theme::login_forms::IdentityProviderView::of(idp).shown_name();
-                browser_authentication(
-                    request,
-                    realm,
-                    &client,
-                    root,
-                    tab,
-                    "access-denied-when-idp-auth",
-                    vec![name],
-                    event,
-                )
+                crate::stack::boxed(|| {
+                    browser_authentication(
+                        request,
+                        realm,
+                        &client,
+                        root,
+                        tab,
+                        "access-denied-when-idp-auth",
+                        vec![name],
+                        event,
+                    )
+                })
                 .await
             }
             "login_required" | "interaction_required" => {
@@ -917,16 +941,18 @@ async fn auth_response(
             }
             _ => {
                 event.detail("identity_provider", Some(&alias));
-                browser_authentication(
-                    request,
-                    realm,
-                    &client,
-                    root,
-                    tab,
-                    "identityProviderUnexpectedErrorMessage",
-                    Vec::new(),
-                    event,
-                )
+                crate::stack::boxed(|| {
+                    browser_authentication(
+                        request,
+                        realm,
+                        &client,
+                        root,
+                        tab,
+                        "identityProviderUnexpectedErrorMessage",
+                        Vec::new(),
+                        event,
+                    )
+                })
                 .await
             }
         };
@@ -1013,7 +1039,7 @@ async fn browser_authentication(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     event.event("LOGIN");
-    let flow = browser::browser_flow_for(realm, client).await?;
+    let flow = crate::stack::boxed(|| browser::browser_flow_for(realm, client)).await?;
     let browser::Step::Challenge(e, form) = browser::start(&flow)? else {
         save(&mut root, tab);
         return Err("the browser flow without a form is not supported after a broker error".into());
@@ -1026,9 +1052,11 @@ async fn browser_authentication(
         error_parameters: parameters,
         ..FormState::default()
     };
-    let response = browser::form_page(
-        request, realm, client, &root.id, &mut tab, form, state, headers,
-    )
+    let response = crate::stack::boxed(|| {
+        browser::form_page(
+            request, realm, client, &root.id, &mut tab, form, state, headers,
+        )
+    })
     .await;
     save(&mut root, tab);
     event.rollback();
@@ -1826,7 +1854,7 @@ pub(super) async fn user_by_federated_identity(
         )
         .await?;
     if let Some(row) = rows.first() {
-        return crate::users::by_id(row.str("user_id")).await;
+        return crate::stack::boxed(|| crate::users::by_id(row.str("user_id"))).await;
     }
     // `UserStorageManager.getUserByFederatedIdentity` then asks the federated storage: `broker_link`.
     let links = crate::store::backend()
@@ -1841,7 +1869,7 @@ pub(super) async fn user_by_federated_identity(
         .await?;
     match links.first() {
         None => Ok(None),
-        Some(row) => crate::users::by_id(row.str("user_id")).await,
+        Some(row) => crate::stack::boxed(|| crate::users::by_id(row.str("user_id"))).await,
     }
 }
 
@@ -1896,11 +1924,13 @@ async fn authenticated(
             "identity_provider_broker_session_id",
             identity.broker_session_id.as_deref(),
         );
-    let mut found = user_by_federated_identity(realm, &alias, &identity.id).await?;
+    let mut found =
+        crate::stack::boxed(|| user_by_federated_identity(realm, &alias, &identity.id)).await?;
     // `context.getLegacyId()`: the old suite's `legacy-id-idp` gives its users' former identity id.
     let mut via_legacy = false;
     if found.is_none() && idp.provider_id == crate::realm::idps::LEGACY_ID_IDP {
-        found = user_by_federated_identity(realm, &alias, LEGACY_ID).await?;
+        found =
+            crate::stack::boxed(|| user_by_federated_identity(realm, &alias, LEGACY_ID)).await?;
         via_legacy = found.is_some();
     }
     // `isDoingAccountLinking`: a `kc_action=idp_link` or a client-initiated link asked for this login.
@@ -1940,18 +1970,20 @@ async fn authenticated(
         save_untouched(&mut root, tab.clone());
         // `ErrorPage.error(session, authSession, …)` (`IdentityBrokerService.java:682`): the page carries the tab's
         // restart link and `checkAuthSession`.
-        return Ok(browser::tab_error_page(
-            request,
-            realm,
-            client,
-            &root.id,
-            &tab,
-            Headers::default(),
-            false,
-            400,
-            "accountDisabledMessage",
-            &[],
-        )
+        return Ok(crate::stack::boxed(|| {
+            browser::tab_error_page(
+                request,
+                realm,
+                client,
+                &root.id,
+                &tab,
+                Headers::default(),
+                false,
+                400,
+                "accountDisabledMessage",
+                &[],
+            )
+        })
         .await);
     }
     // `updateFederatedIdentity`: the sync mode's updates of the user.
@@ -1985,13 +2017,15 @@ async fn authenticated(
             .first()
             .and_then(|r| r.opt("token"))
             .map(str::to_owned);
-        let mut writes = super::broker_mappers::update_brokered_user(
-            realm,
-            idp,
-            &context,
-            &user,
-            federated.as_deref(),
-        )
+        let mut writes = crate::stack::boxed(|| {
+            super::broker_mappers::update_brokered_user(
+                realm,
+                idp,
+                &context,
+                &user,
+                federated.as_deref(),
+            )
+        })
         .await
         .map_err(|e| match e {
             super::broker_mappers::Failure::Store(e)
@@ -2019,18 +2053,23 @@ async fn authenticated(
             user
         } else {
             // The mappers' role grants and revocations, group joins and leaves reach the workflows' event listener.
-            let workflow_events =
-                match crate::workflows::engine::prepare(realm, &writes, Vec::new()).await {
-                    Ok(events) => events,
-                    Err(response) => return Ok(response),
-                };
-            crate::store::backend().execute(&writes).await?;
+            let workflow_events = match crate::stack::boxed(|| {
+                crate::workflows::engine::prepare(realm, &writes, Vec::new())
+            })
+            .await
+            {
+                Ok(events) => events,
+                Err(response) => return Ok(response),
+            };
+            crate::stack::boxed(|| crate::store::backend().execute(&writes)).await?;
             if let Err(response) =
                 crate::workflows::engine::submit_or_timeout(&realm.id, workflow_events).await
             {
                 return Ok(response);
             }
-            crate::users::by_id(&user.id).await?.unwrap_or(user)
+            crate::stack::boxed(|| crate::users::by_id(&user.id))
+                .await?
+                .unwrap_or(user)
         }
     };
     // `migrateFederatedIdentityId`: the link found by the legacy id gets the new one (the id is part of its key, so
@@ -2064,16 +2103,18 @@ async fn authenticated(
     // goes on with `afterFirstBrokerLogin`.
     if state.note(BROKERED_CONTEXT_NOTE).is_some() {
         required_actions::put_state(&root.id, &tab.tab_id, state.clone());
-        return super::first_broker_login::resume_after_nested(
-            request,
-            realm,
-            event,
-            root,
-            tab,
-            client.clone(),
-            state,
-            false,
-        )
+        return crate::stack::boxed(|| {
+            super::first_broker_login::resume_after_nested(
+                request,
+                realm,
+                event,
+                root,
+                tab,
+                client.clone(),
+                state,
+                false,
+            )
+        })
         .await;
     }
     // `finishBrokerAuthentication`: the broker session and user ids, the federated tokens, and the provider in the
@@ -2106,19 +2147,21 @@ async fn authenticated(
     save(&mut root, tab.clone());
     let cookies = cookies.unwrap_or_else(|| super::cookies::Cookies::new(request, realm));
     // The redirect is `IdentityBrokerService`'s own: the generic security headers, not the login forms'.
-    super::login_actions::authenticated_with(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        user,
-        Vec::new(),
-        cookies,
-        Headers::default(),
-        event,
-        super::login_actions::Ending::BROKER,
-    )
+    crate::stack::boxed(|| {
+        super::login_actions::authenticated_with(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            user,
+            Vec::new(),
+            cookies,
+            Headers::default(),
+            event,
+            super::login_actions::Ending::BROKER,
+        )
+    })
     .await
 }
 
@@ -2395,10 +2438,11 @@ pub(crate) async fn saml_auth_session(
     event: &mut EventBuilder,
 ) -> Result<SamlSession, String> {
     let params = decode_state(realm, relay_state)?;
-    let (root, tab) = match parse_session_code(request, realm, &params, event).await? {
-        Parsed::Found(root, tab) => (root, tab),
-        Parsed::Answer(r) => return Ok(SamlSession::Answer(cache_control(r, None))),
-    };
+    let (root, tab) =
+        match crate::stack::boxed(|| parse_session_code(request, realm, &params, event)).await? {
+            Parsed::Found(root, tab) => (root, tab),
+            Parsed::Answer(r) => return Ok(SamlSession::Answer(cache_control(r, None))),
+        };
     let client = realm
         .any_client_by_id(&tab.client_uuid)
         .cloned()
@@ -2419,16 +2463,18 @@ pub(crate) async fn saml_error(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     event.detail("identity_provider", idp.alias.as_deref());
-    browser_authentication(
-        request,
-        realm,
-        client,
-        root,
-        tab,
-        message,
-        Vec::new(),
-        event,
-    )
+    crate::stack::boxed(|| {
+        browser_authentication(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            message,
+            Vec::new(),
+            event,
+        )
+    })
     .await
 }
 
@@ -2446,7 +2492,9 @@ pub(crate) async fn saml_retry_login(
     // `JaxrsSAML2BindingBuilder`'s redirect: `no-cache, no-store` (the endpoint's methods add no `@NoCache`).
     let mut headers = Headers::default();
     headers.push("Cache-Control", "no-cache, no-store");
-    let answer = saml_perform_login(request, realm, idp, &mut root, tab, headers).await?;
+    let answer =
+        crate::stack::boxed(|| saml_perform_login(request, realm, idp, &mut root, tab, headers))
+            .await?;
     event
         .detail("identity_provider", idp.alias.as_deref())
         .detail("login_retry", Some("true"));

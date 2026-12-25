@@ -121,7 +121,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             return None;
         }
         let realm = crate::realm::realm(&percent_decode(name))?;
-        return artifact::resolution_service(request, &realm).await;
+        return crate::stack::boxed(|| artifact::resolution_service(request, &realm)).await;
     }
     if !matches!(tail, "protocol/saml" | "protocol/saml/") {
         return None;
@@ -143,7 +143,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
         ));
     }
     if soap_request {
-        return Some(soap::handle(request, &realm).await);
+        return Some(crate::stack::boxed(|| soap::handle(request, &realm)).await);
     }
     let params = if post {
         if let Some(refused) = crate::oidc::form_refused(request, &realm) {
@@ -168,7 +168,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             page
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -293,17 +293,20 @@ async fn process(
     if let Some(artifact) = artifact {
         // `handleArtifact`: the message the SP's resolution service returns is handled as if the SP had
         // sent it over this request's binding.
-        let (response, xml) =
-            match artifact_sp::resolve(request, realm, artifact, post, event).await? {
-                artifact_sp::Resolved::Page(page, answered) => {
-                    return Ok(Some(if answered {
-                        artifact_sp::without_security_headers(page)
-                    } else {
-                        page
-                    }));
-                }
-                artifact_sp::Resolved::Message { response, xml } => (response, xml),
-            };
+        let (response, xml) = match crate::stack::boxed(|| {
+            artifact_sp::resolve(request, realm, artifact, post, event)
+        })
+        .await?
+        {
+            artifact_sp::Resolved::Page(page, answered) => {
+                return Ok(Some(if answered {
+                    artifact_sp::without_security_headers(page)
+                } else {
+                    page
+                }));
+            }
+            artifact_sp::Resolved::Message { response, xml } => (response, xml),
+        };
         let encoded = if post {
             crate::crypto::b64(xml.as_bytes())
         } else {
@@ -327,9 +330,11 @@ async fn process(
     let Some(saml_request) = saml_request else {
         // `handleSamlResponse`: the logout response of an SP.
         let response = saml_response.unwrap_or_default();
-        return logout::handle_response(request, realm, response, post, event)
-            .await
-            .map(Some);
+        return crate::stack::boxed(|| {
+            logout::handle_response(request, realm, response, post, event)
+        })
+        .await
+        .map(Some);
     };
     let binding = if post {
         Binding::Post
@@ -969,7 +974,7 @@ async fn login_request(
     if !post {
         headers.push("Cache-Control", NO_BACK_BUTTON);
     }
-    let restart = auth_session::restart_cookie(realm, &tab).await?;
+    let restart = crate::stack::boxed(|| auth_session::restart_cookie(realm, &tab)).await?;
     cookies.set(crate::oidc::cookies::AUTH_RESTART, &restart);
     if post {
         // `redirectToFlow`: the flow runs at login-actions.
@@ -1007,8 +1012,10 @@ async fn first_form(
 ) -> Result<Response, String> {
     let flow = boxed(|| browser::browser_flow_for(realm, client)).await?;
     let mut acr_store = browser::acr_store(&root.id, &tab);
-    let org_step =
-        crate::oidc::organization::step(realm, &flow, &root.id, &tab, None, None).await?;
+    let org_step = crate::stack::boxed(|| {
+        crate::oidc::organization::step(realm, &flow, &root.id, &tab, None, None)
+    })
+    .await?;
     // The test providers' pass-through, decided ahead of the walk as at the authorization endpoint: the
     // executions after it see the user it sets, a failed one is attempted.
     let pass = boxed(|| browser::pass_through(realm, &flow, None)).await?;
@@ -1057,8 +1064,10 @@ async fn first_form(
     let form = match step {
         browser::Step::Challenge(e, browser::Form::IdpRedirect) => {
             tab.execution = Some(e.id.clone());
-            let Some(location) =
-                browser::idp_redirect_location(request, realm, &mut tab, e, None).await?
+            let Some(location) = crate::stack::boxed(|| {
+                browser::idp_redirect_location(request, realm, &mut tab, e, None)
+            })
+            .await?
             else {
                 return Err("identity provider redirector without a target".into());
             };
@@ -1071,21 +1080,26 @@ async fn first_form(
             let Some(step) = org_step.as_ref() else {
                 return Err("organization authenticator without a decision".into());
             };
-            crate::oidc::organization::commit(step, &root.id, &mut tab, None).await?;
+            crate::stack::boxed(|| {
+                crate::oidc::organization::commit(step, &root.id, &mut tab, None)
+            })
+            .await?;
             tab.execution = Some(e.id.clone());
             let root_id = root.id.clone();
-            let response = crate::oidc::organization::respond(
-                request,
-                realm,
-                client,
-                &root_id,
-                &mut tab,
-                &step.outcome,
-                std::collections::BTreeMap::new(),
-                headers,
-                event,
-                false,
-            )
+            let response = crate::stack::boxed(|| {
+                crate::oidc::organization::respond(
+                    request,
+                    realm,
+                    client,
+                    &root_id,
+                    &mut tab,
+                    &step.outcome,
+                    std::collections::BTreeMap::new(),
+                    headers,
+                    event,
+                    false,
+                )
+            })
             .await;
             root.tabs.push(tab);
             auth_session::store(root);
@@ -1093,14 +1107,20 @@ async fn first_form(
         }
         browser::Step::Challenge(e, form) => {
             if let Some(step) = org_step.as_ref() {
-                crate::oidc::organization::commit(step, &root.id, &mut tab, Some(form)).await?;
+                crate::stack::boxed(|| {
+                    crate::oidc::organization::commit(step, &root.id, &mut tab, Some(form))
+                })
+                .await?;
             }
             tab.execution = Some(e.id.clone());
             form
         }
         browser::Step::NoUser => {
             if let Some(step) = org_step.as_ref() {
-                crate::oidc::organization::commit(step, &root.id, &mut tab, None).await?;
+                crate::stack::boxed(|| {
+                    crate::oidc::organization::commit(step, &root.id, &mut tab, None)
+                })
+                .await?;
             }
             // The processor's event details (`AuthenticationProcessor.authenticate`), recorded for the pass-through's
             // `UNKNOWN_USER`.
@@ -1109,9 +1129,11 @@ async fn first_form(
                 .detail("code_id", Some(&root.id))
                 .detail("redirect_uri", Some(&tab.redirect_uri));
             let root_id = root.id.clone();
-            let response = browser::unknown_user_page(
-                request, realm, client, &root_id, &tab, headers, false, event,
-            )
+            let response = crate::stack::boxed(|| {
+                browser::unknown_user_page(
+                    request, realm, client, &root_id, &tab, headers, false, event,
+                )
+            })
             .await;
             root.tabs.push(tab);
             auth_session::store(root);
@@ -1178,21 +1200,23 @@ async fn passive_error(
     let post = binding == POST_BINDING || client_flag(client, "saml.force.post.binding");
     auth_session::remove_tab(&root.id, &tab.tab_id);
     headers.cookies(cookies);
-    error_message(
-        request,
-        realm,
-        client,
-        redirect,
-        &root.id,
-        tab,
-        relay_state,
-        post,
-        STATUS_NO_PASSIVE,
-        None,
-        headers,
-        true,
-        None,
-    )
+    crate::stack::boxed(|| {
+        error_message(
+            request,
+            realm,
+            client,
+            redirect,
+            &root.id,
+            tab,
+            relay_state,
+            post,
+            STATUS_NO_PASSIVE,
+            None,
+            headers,
+            true,
+            None,
+        )
+    })
     .await
     .map(Some)
 }
@@ -1231,21 +1255,23 @@ pub async fn already_logged_in(
         attempted_username: None,
         client_data: String::new(),
     };
-    let mut response = error_message(
-        request,
-        realm,
-        client,
-        redirect,
-        "",
-        &tab,
-        state,
-        post,
-        STATUS_AUTHN_FAILED,
-        Some("authentication_expired"),
-        Headers::default(),
-        false,
-        Some(message),
-    )
+    let mut response = crate::stack::boxed(|| {
+        error_message(
+            request,
+            realm,
+            client,
+            redirect,
+            "",
+            &tab,
+            state,
+            post,
+            STATUS_AUTHN_FAILED,
+            Some("authentication_expired"),
+            Headers::default(),
+            false,
+            Some(message),
+        )
+    })
     .await?;
     if post {
         response.status = 400;
@@ -1270,37 +1296,41 @@ pub async fn consent_denied(
     headers: Headers,
 ) -> Result<Response, String> {
     if tab.note(SAML_IDP_INITIATED_LOGIN) == Some("true") {
-        return Ok(browser::tab_error_page(
-            request,
-            realm,
-            client,
-            root_id,
-            tab,
-            headers,
-            false,
-            400,
-            "consentDenied",
-            &[],
-        )
+        return Ok(crate::stack::boxed(|| {
+            browser::tab_error_page(
+                request,
+                realm,
+                client,
+                root_id,
+                tab,
+                headers,
+                false,
+                400,
+                "consentDenied",
+                &[],
+            )
+        })
         .await);
     }
     let post = tab.note(SAML_BINDING) == Some(POST_BINDING)
         || client_flag(client, "saml.force.post.binding");
-    error_message(
-        request,
-        realm,
-        client,
-        &tab.redirect_uri,
-        root_id,
-        tab,
-        tab.note(RELAY_STATE),
-        post,
-        STATUS_REQUEST_DENIED,
-        None,
-        headers,
-        true,
-        None,
-    )
+    crate::stack::boxed(|| {
+        error_message(
+            request,
+            realm,
+            client,
+            &tab.redirect_uri,
+            root_id,
+            tab,
+            tab.note(RELAY_STATE),
+            post,
+            STATUS_REQUEST_DENIED,
+            None,
+            headers,
+            true,
+            None,
+        )
+    })
     .await
 }
 
@@ -1317,21 +1347,23 @@ pub async fn invalid_name_id_policy(
     let post = tab.note(SAML_BINDING) == Some(POST_BINDING)
         || client_flag(client, "saml.force.post.binding");
     // `samlErrorMessage(null, ...)`: no authentication session, so the page has no `checkAuthSession` script.
-    let mut response = error_message(
-        request,
-        realm,
-        client,
-        &tab.redirect_uri,
-        root_id,
-        tab,
-        tab.note(RELAY_STATE),
-        post,
-        STATUS_INVALID_NAME_ID_POLICY,
-        None,
-        headers,
-        false,
-        None,
-    )
+    let mut response = crate::stack::boxed(|| {
+        error_message(
+            request,
+            realm,
+            client,
+            &tab.redirect_uri,
+            root_id,
+            tab,
+            tab.note(RELAY_STATE),
+            post,
+            STATUS_INVALID_NAME_ID_POLICY,
+            None,
+            headers,
+            false,
+            None,
+        )
+    })
     .await?;
     // The login form's POST: `BrowserHistoryHelper` adds its `history.replaceState` script to the page.
     if post && request.method == "POST" {
@@ -1405,22 +1437,24 @@ async fn error_message(
     }
     let signing = idp_logout::Signing::of_error_response(client);
     let relay_state = relay_state.filter(|s| !s.is_empty());
-    idp_logout::answer_document(
-        request,
-        realm,
-        Some(client),
-        tab,
-        document,
-        redirect,
-        relay_state,
-        post,
-        signing.as_ref(),
-        headers,
-        // The authentication session still exists when the page is rendered (`checkAuthSession`), unless
-        // `samlErrorMessage` was called without it.
-        page_root.then_some(root_id),
-        message,
-    )
+    crate::stack::boxed(|| {
+        idp_logout::answer_document(
+            request,
+            realm,
+            Some(client),
+            tab,
+            document,
+            redirect,
+            relay_state,
+            post,
+            signing.as_ref(),
+            headers,
+            // The authentication session still exists when the page is rendered (`checkAuthSession`), unless
+            // `samlErrorMessage` was called without it.
+            page_root.then_some(root_id),
+            message,
+        )
+    })
     .await
 }
 
@@ -1503,10 +1537,13 @@ async fn root_session(
     realm: &Realm,
     cookies: &mut Cookies<'_>,
 ) -> Result<RootSession, String> {
-    if let Some(root) = crate::oidc::authorize::current_root(request, realm).await? {
+    if let Some(root) =
+        crate::stack::boxed(|| crate::oidc::authorize::current_root(request, realm)).await?
+    {
         return Ok(root);
     }
-    let sso = crate::oidc::identity::authenticate(request, realm, cookies).await?;
+    let sso = crate::stack::boxed(|| crate::oidc::identity::authenticate(request, realm, cookies))
+        .await?;
     let root = match sso.map(|s| s.session.id) {
         Some(id) => match auth_session::root(realm, &id) {
             Some(root) => root,
@@ -1523,7 +1560,7 @@ async fn root_session(
         },
         None => auth_session::create_root(realm),
     };
-    let value = auth_session::signed_cookie_value(realm, &root.id).await?;
+    let value = crate::stack::boxed(|| auth_session::signed_cookie_value(realm, &root.id)).await?;
     cookies.set("AUTH_SESSION_ID", &value);
     cookies.set_with(
         "KC_AUTH_SESSION_HASH",
@@ -1558,14 +1595,17 @@ async fn sso_login<'a>(
     if state.note(FORCEAUTHN_NOTE) == Some("true") {
         return Ok(None);
     }
-    let Some(sso) = crate::oidc::identity::authenticate(request, realm, cookies).await? else {
+    let Some(sso) =
+        crate::stack::boxed(|| crate::oidc::identity::authenticate(request, realm, cookies))
+            .await?
+    else {
         return Ok(None);
     };
     if request.method != "POST" {
         headers.push("Cache-Control", NO_BACK_BUTTON);
     }
     if !passive {
-        let restart = auth_session::restart_cookie(realm, tab).await?;
+        let restart = crate::stack::boxed(|| auth_session::restart_cookie(realm, tab)).await?;
         cookies.set(crate::oidc::cookies::AUTH_RESTART, &restart);
     }
     root.tabs.push(tab.clone());
@@ -1579,18 +1619,20 @@ async fn sso_login<'a>(
         session: Box::new(sso.session),
         state_checker: sso.state_checker,
     };
-    browser::finish(
-        request,
-        realm,
-        client,
-        &root.id,
-        tab,
-        authenticated,
-        jar,
-        gathered,
-        event,
-        false,
-    )
+    crate::stack::boxed(|| {
+        browser::finish(
+            request,
+            realm,
+            client,
+            &root.id,
+            tab,
+            authenticated,
+            jar,
+            gathered,
+            event,
+            false,
+        )
+    })
     .await
     .map(Some)
 }
@@ -1692,7 +1734,7 @@ async fn idp_initiated(request: &Request, realm_name: &str, sso_name: &str) -> O
             page
         }
     };
-    event.flush().await;
+    crate::stack::boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -1774,7 +1816,7 @@ async fn idp_initiated_in(
         return Ok(response);
     }
     headers.push("Cache-Control", NO_BACK_BUTTON);
-    let restart = auth_session::restart_cookie(realm, &tab).await?;
+    let restart = crate::stack::boxed(|| auth_session::restart_cookie(realm, &tab)).await?;
     cookies.set(crate::oidc::cookies::AUTH_RESTART, &restart);
     boxed(|| first_form(request, realm, client, root, tab, cookies, headers, event)).await
 }

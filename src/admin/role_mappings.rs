@@ -82,7 +82,9 @@ async fn inherited(target: &Realm, owner: &Owner) -> Result<Vec<String>, String>
     match owner {
         Owner::User(u) => {
             for g in &u.groups {
-                ids.extend(crate::users::group_role_ids_with_parents(g).await?);
+                ids.extend(
+                    crate::stack::boxed(|| crate::users::group_role_ids_with_parents(g)).await?,
+                );
             }
         }
         Owner::Group(g) => parents.extend(g.parent.clone()),
@@ -93,7 +95,7 @@ async fn inherited(target: &Realm, owner: &Owner) -> Result<Vec<String>, String>
             .select("group_role_mapping", &[("group_id", json!(pid))])
             .await?;
         ids.extend(rows.iter().map(|r| r.str("role_id").to_owned()));
-        if let Some(p) = super::groups::load_group(target, &pid)
+        if let Some(p) = crate::stack::boxed(|| super::groups::load_group(target, &pid))
             .await?
             .and_then(|p| p.parent)
         {
@@ -164,7 +166,7 @@ pub async fn handle(
         Owner::User(u) => (p.can_view_user(u), p.can_map_user_roles(u)),
         Owner::Group(g) => (p.can_view_group(&g.id), p.can_manage_group(&g.id)),
     };
-    let direct_ids = match direct(&owner).await {
+    let direct_ids = match crate::stack::boxed(|| direct(&owner)).await {
         Ok(d) => d,
         Err(e) => return server_error(&e),
     };
@@ -173,7 +175,7 @@ pub async fn handle(
             if let Err(r) = p.require(can_view) {
                 return r;
             }
-            let mapped = match roles::resolved(target, &direct_ids).await {
+            let mapped = match crate::stack::boxed(|| roles::resolved(target, &direct_ids)).await {
                 Ok(m) => m,
                 Err(e) => return server_error(&e),
             };
@@ -220,7 +222,7 @@ pub async fn handle(
             if let Err(r) = p.require(can_view) {
                 return r;
             }
-            match resolve_level(target, &direct_ids, None).await {
+            match crate::stack::boxed(|| resolve_level(target, &direct_ids, None)).await {
                 Ok(mapped) => list_json(target, &mapped.iter().collect::<Vec<_>>()),
                 Err(e) => server_error(&e),
             }
@@ -233,21 +235,23 @@ pub async fn handle(
             if let Err(r) = p.require(can_manage) {
                 return r;
             }
-            let read_only = match read_only_user(target, &owner).await {
+            let read_only = match crate::stack::boxed(|| read_only_user(target, &owner)).await {
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             };
-            change(
-                request,
-                auth,
-                target,
-                &owner,
-                &direct_ids,
-                None,
-                body,
-                method == "POST",
-                read_only,
-            )
+            crate::stack::boxed(|| {
+                change(
+                    request,
+                    auth,
+                    target,
+                    &owner,
+                    &direct_ids,
+                    None,
+                    body,
+                    method == "POST",
+                    read_only,
+                )
+            })
             .await
         }
         (["realm"], _) => mismatch(target, method),
@@ -255,11 +259,13 @@ pub async fn handle(
             if let Err(r) = p.require(can_view) {
                 return r;
             }
-            let inherited = match inherited(target, &owner).await {
+            let inherited = match crate::stack::boxed(|| inherited(target, &owner)).await {
                 Ok(i) => i,
                 Err(e) => return server_error(&e),
             };
-            match effective_level(target, &direct_ids, &inherited, None).await {
+            match crate::stack::boxed(|| effective_level(target, &direct_ids, &inherited, None))
+                .await
+            {
                 Ok(held) => full_or_brief(request, target, &held.iter().collect::<Vec<_>>()).await,
                 Err(e) => server_error(&e),
             }
@@ -269,7 +275,7 @@ pub async fn handle(
                 return r;
             }
             // Every realm role is a candidate: the realm's every role, as the answer lists them.
-            let roles = match roles::load(target).await {
+            let roles = match crate::stack::boxed(|| roles::load(target)).await {
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             };
@@ -307,7 +313,11 @@ pub async fn handle(
                     if let Err(r) = p.require(can_view) {
                         return r;
                     }
-                    match resolve_level(target, &direct_ids, Some(&client.id)).await {
+                    match crate::stack::boxed(|| {
+                        resolve_level(target, &direct_ids, Some(&client.id))
+                    })
+                    .await
+                    {
                         Ok(mapped) => list_json(target, &mapped.iter().collect::<Vec<_>>()),
                         Err(e) => server_error(&e),
                     }
@@ -320,21 +330,24 @@ pub async fn handle(
                     if let Err(r) = p.require(can_manage) {
                         return r;
                     }
-                    let read_only = match read_only_user(target, &owner).await {
-                        Ok(r) => r,
-                        Err(e) => return server_error(&e),
-                    };
-                    change(
-                        request,
-                        auth,
-                        target,
-                        &owner,
-                        &direct_ids,
-                        Some(&client.id),
-                        body,
-                        method == "POST",
-                        read_only,
-                    )
+                    let read_only =
+                        match crate::stack::boxed(|| read_only_user(target, &owner)).await {
+                            Ok(r) => r,
+                            Err(e) => return server_error(&e),
+                        };
+                    crate::stack::boxed(|| {
+                        change(
+                            request,
+                            auth,
+                            target,
+                            &owner,
+                            &direct_ids,
+                            Some(&client.id),
+                            body,
+                            method == "POST",
+                            read_only,
+                        )
+                    })
                     .await
                 }
                 ([], _) => mismatch(target, method),
@@ -342,11 +355,15 @@ pub async fn handle(
                     if let Err(r) = p.require(can_view) {
                         return r;
                     }
-                    let inherited = match inherited(target, &owner).await {
+                    let inherited = match crate::stack::boxed(|| inherited(target, &owner)).await {
                         Ok(i) => i,
                         Err(e) => return server_error(&e),
                     };
-                    match effective_level(target, &direct_ids, &inherited, Some(&client.id)).await {
+                    match crate::stack::boxed(|| {
+                        effective_level(target, &direct_ids, &inherited, Some(&client.id))
+                    })
+                    .await
+                    {
                         Ok(held) => {
                             full_or_brief(request, target, &held.iter().collect::<Vec<_>>()).await
                         }
@@ -357,10 +374,11 @@ pub async fn handle(
                     if let Err(r) = p.require(can_view) {
                         return r;
                     }
-                    let roles = match roles::of_client(target, &client.id).await {
-                        Ok(r) => r,
-                        Err(e) => return server_error(&e),
-                    };
+                    let roles =
+                        match crate::stack::boxed(|| roles::of_client(target, &client.id)).await {
+                            Ok(r) => r,
+                            Err(e) => return server_error(&e),
+                        };
                     let free: Vec<&RoleData> = roles
                         .iter()
                         .filter(|r| {
@@ -384,7 +402,7 @@ async fn full_or_brief(request: &Request, target: &Realm, items: &[&RoleData]) -
     }
     let mut out = Vec::new();
     for r in items {
-        match roles::full(target, r).await {
+        match crate::stack::boxed(|| roles::full(target, r)).await {
             Ok(j) => out.push(j),
             Err(e) => return server_error(&e),
         }
@@ -397,7 +415,7 @@ async fn full_or_brief(request: &Request, target: &Realm, items: &[&RoleData]) -
 async fn read_only_user(target: &Realm, owner: &Owner) -> Result<bool, String> {
     match owner {
         // A federated user of an `ldap` component without import refuses in every edit mode.
-        Owner::User(u) => super::users::read_only(target, u)
+        Owner::User(u) => crate::stack::boxed(|| super::users::read_only(target, u))
             .await
             .map(|r| r || crate::ldap::in_memory(target, u)),
         Owner::Group(_) => Ok(false),
@@ -439,10 +457,11 @@ async fn change(
         // `for (RoleRepresentation role : roles)` over null.
         None if grant => return super::uncaught_null(None, "java.util.List.iterator()", "roles"),
         None => {
-            let mapped = match resolve_level(target, direct_ids, client).await {
-                Ok(m) => m,
-                Err(e) => return server_error(&e),
-            };
+            let mapped =
+                match crate::stack::boxed(|| resolve_level(target, direct_ids, client)).await {
+                    Ok(m) => m,
+                    Err(e) => return server_error(&e),
+                };
             for r in &mapped {
                 if !roles::can_map_role(auth, target, r) {
                     return error(Some(target), 403, super::FORBIDDEN);
@@ -450,9 +469,10 @@ async fn change(
                 // The LDAP mappers' proxy: `LDAP_ONLY` removes the mapping in the directory, a `READ_ONLY` mapper
                 // refuses one the directory holds (a `ModelException` outside the resource's `try`: the 500).
                 if let Owner::User(u) = owner
-                    && let Some(routed) =
+                    && let Some(routed) = crate::stack::boxed(|| {
                         crate::ldap::route_role(target, u, &r.name, r.client.as_deref(), false)
-                            .await
+                    })
+                    .await
                 {
                     match routed {
                         Ok(crate::ldap::Routed::Database) => {}
@@ -491,10 +511,12 @@ async fn change(
                 let id = text_of(members, "id");
                 // `realm.getRole(name)` / `client.getRole(name)`, by the unique key.
                 let role = match &name {
-                    Some(n) => match roles::named(target, client, n).await {
-                        Ok(r) => r.filter(|r| in_level(r)),
-                        Err(e) => return server_error(&e),
-                    },
+                    Some(n) => {
+                        match crate::stack::boxed(|| roles::named(target, client, n)).await {
+                            Ok(r) => r.filter(|r| in_level(r)),
+                            Err(e) => return server_error(&e),
+                        }
+                    }
                     None => None,
                 };
                 let Some(role) = role.filter(|r| Some(&r.id) == id.as_ref()) else {
@@ -507,13 +529,15 @@ async fn change(
                 // `READ_ONLY` refuses to delete a mapping the directory holds (a `ModelException`).
                 let mut refused_by_mapper: Option<String> = None;
                 if let Owner::User(u) = owner
-                    && let Some(routed) = crate::ldap::route_role(
-                        target,
-                        u,
-                        &role.name,
-                        role.client.as_deref(),
-                        grant,
-                    )
+                    && let Some(routed) = crate::stack::boxed(|| {
+                        crate::ldap::route_role(
+                            target,
+                            u,
+                            &role.name,
+                            role.client.as_deref(),
+                            grant,
+                        )
+                    })
                     .await
                 {
                     match routed {
@@ -600,12 +624,15 @@ async fn change(
     {
         writes = crate::providers::custom_storage::federate(&target.id, &u.id, writes);
     }
-    let workflow_events = match crate::workflows::engine::prepare(target, &writes, Vec::new()).await
+    let workflow_events = match crate::stack::boxed(|| {
+        crate::workflows::engine::prepare(target, &writes, Vec::new())
+    })
+    .await
     {
         Ok(e) => e,
         Err(r) => return r,
     };
-    if let Err(r) = commit(target, writes, Some(&ev)).await {
+    if let Err(r) = crate::stack::boxed(|| commit(target, writes, Some(&ev))).await {
         return r;
     }
     if let Err(r) = crate::workflows::engine::submit_or_timeout(&target.id, workflow_events).await {
