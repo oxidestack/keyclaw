@@ -3056,6 +3056,34 @@ pub async fn thrown_page(
     event: &mut super::event::EventBuilder,
     exception: &str,
 ) -> Response {
+    thrown_page_at(
+        request,
+        realm,
+        client,
+        root_id,
+        tab,
+        headers,
+        replace_history.then_some(None),
+        event,
+        exception,
+    )
+    .await
+}
+
+/// [`thrown_page`] whose history entry is `history`: `Some(None)` the flow's action URL, `Some(Some(url))` another
+/// path's (the registration form's), `None` none.
+#[allow(clippy::too_many_arguments)]
+pub async fn thrown_page_at(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    root_id: &str,
+    tab: &AuthSession,
+    headers: Headers,
+    history: Option<Option<&str>>,
+    event: &mut super::event::EventBuilder,
+    exception: &str,
+) -> Response {
     crate::logging::log(&crate::logging::Record {
         level: crate::logging::Level::Warn,
         category: "org.keycloak.services",
@@ -3065,17 +3093,19 @@ pub async fn thrown_page(
         message: &format!("KC-SERVICES0013: Failed authentication: {exception}"),
     });
     event.error("invalid_user_credentials");
-    tab_error_page(
+    tab_error_page_with(
         request,
         realm,
         client,
         root_id,
         tab,
         headers,
-        replace_history,
+        history.is_some(),
         400,
         "unexpectedErrorHandlingRequestMessage",
         &[],
+        true,
+        history.flatten(),
     )
     .await
 }
