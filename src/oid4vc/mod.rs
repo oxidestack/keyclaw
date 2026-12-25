@@ -5,6 +5,7 @@
 //! The HTTP endpoints that put these on the wire (credential, well-knowns) are handled elsewhere; today the old suite's
 //! run-on-server lambdas are the only callers.
 
+pub mod attestation;
 pub mod authorization_details;
 pub mod credential;
 mod encryption;
