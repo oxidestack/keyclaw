@@ -803,9 +803,7 @@ async fn rpt_response(
             &with_authorization(&refresh.to_json(), &authorization),
         )?);
     }
-    if !transient {
-        event.session(Some(&stored.id));
-    }
+    // `AuthorizationTokenService.authorize` never sets the event's session (only the refresh grant does).
     password::token_details(
         event,
         &access,

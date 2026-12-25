@@ -624,7 +624,35 @@ fn update_uris(st: &mut Staging, resource: &str, uris: Option<Vec<String>>) {
 }
 
 /// `ResourceAdapter.updateScopes`: the linked scopes become exactly `scopes`.
+///
+/// A scope that leaves the resource takes the server's permission tickets for that scope with it, and
+/// is removed from the policies attached to the resource (the cache layer's `ResourceAdapter.updateScopes`).
 pub fn update_resource_scopes(st: &mut Staging, resource: &str, scopes: &[String]) {
+    let dropped: Vec<String> = st
+        .rows("resource_scope")
+        .iter()
+        .filter(|r| r.s("resource_id") == resource && !scopes.contains(&r.s("scope_id").to_owned()))
+        .map(|r| r.s("scope_id").to_owned())
+        .collect();
+    if !dropped.is_empty() {
+        let server = st
+            .find("resource_server_resource", &[("id", resource)])
+            .map(|r| r.s("resource_server_id").to_owned())
+            .unwrap_or_default();
+        let attached: Vec<String> = st
+            .rows("resource_policy")
+            .iter()
+            .filter(|r| r.s("resource_id") == resource)
+            .map(|r| r.s("policy_id").to_owned())
+            .collect();
+        remove_where(st, "resource_server_perm_ticket", |r| {
+            r.s("resource_server_id") == server && dropped.contains(&r.s("scope_id").to_owned())
+        });
+        remove_where(st, "scope_policy", |r| {
+            attached.contains(&r.s("policy_id").to_owned())
+                && dropped.contains(&r.s("scope_id").to_owned())
+        });
+    }
     remove_where(st, "resource_scope", |r| {
         r.s("resource_id") == resource && !scopes.contains(&r.s("scope_id").to_owned())
     });

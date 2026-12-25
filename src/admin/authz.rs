@@ -2149,7 +2149,8 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
         // The given scopes, or every scope of the resource type.
         let mut given: Vec<String> = Vec::new();
         for sc in rep["scopes"].as_array().into_iter().flatten() {
-            if let Some(n) = sc["name"].as_str()
+            // `ScopeRepresentation(String name)` is also the delegating creator of a bare string.
+            if let Some(n) = sc["name"].as_str().or_else(|| sc.as_str())
                 && !given.iter().any(|g| g == n)
             {
                 given.push(n.to_owned());
@@ -2482,7 +2483,43 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
         .as_str()
         .and_then(|id| target.client_by_id(id))
         .unwrap_or(cx.client);
-    let snapshot = Snapshot::from_tables(cx.rs(), &cx.st.tables);
+    let mut snapshot = Snapshot::from_tables(cx.rs(), &cx.st.tables);
+    // `PolicyEvaluationResponseBuilder.toRepresentation`: a `uma` policy is described by the first ticket it granted.
+    let mut descriptions: Vec<(String, String)> = Vec::new();
+    for p in snapshot.policies.iter().filter(|p| p.kind == "uma") {
+        let ticket = cx
+            .st
+            .rows("resource_server_perm_ticket")
+            .iter()
+            .find(|t| {
+                t.s("resource_server_id") == cx.rs() && t.o("policy_id") == Some(p.id.as_str())
+            })
+            .map(|t| (t.s("owner").to_owned(), t.s("requester").to_owned()));
+        let description = match ticket {
+            Some((owner, requester)) => {
+                let name =
+                    |u: &crate::users::User| u.email.clone().unwrap_or_else(|| u.username.clone());
+                let owner = match crate::users::by_id_in(&target.id, &owner).await {
+                    Ok(Some(u)) => name(&u),
+                    Ok(None) => crate::authz::resource_server::client_id_of(&cx.st, &owner)
+                        .unwrap_or_default(),
+                    Err(e) => return server_error(&e),
+                };
+                let requester = match crate::users::by_id_in(&target.id, &requester).await {
+                    Ok(Some(u)) => name(&u),
+                    Ok(None) => String::new(),
+                    Err(e) => return server_error(&e),
+                };
+                format!("Resource owner ({owner}) grants access to {requester}")
+            }
+            None => match snapshot.descriptions.get(&p.id) {
+                Some(d) => format!("{d} (User-Managed Policy)"),
+                None => "User-Managed Policy".to_owned(),
+            },
+        };
+        descriptions.push((p.id.clone(), description));
+    }
+    snapshot.descriptions.extend(descriptions);
     // `createClientAccessToken` of the user's throw-away session: the token's roles and claims.
     let token = crate::oidc::evaluate::example(
         cx.request,
@@ -2644,7 +2681,8 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
     for rep in &requested {
         let mut given: Vec<String> = Vec::new();
         for sc in rep["scopes"].as_array().into_iter().flatten() {
-            if let Some(n) = sc["name"].as_str()
+            // `ScopeRepresentation(String name)` is also the delegating creator of a bare string.
+            if let Some(n) = sc["name"].as_str().or_else(|| sc.as_str())
                 && !given.iter().any(|g| g == n)
             {
                 given.push(n.to_owned());
