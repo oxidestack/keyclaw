@@ -1,8 +1,9 @@
 //! `partialImport` store errors on SQL Server against the oracle, the counterpart of
 //! `tests/postgres_partial_import.rs`: a resource created twice in one body, and a client protocol mapper missing a
 //! required column. The oracle logs the failing flush with the store's own driver exception (`Caused by:` the
-//! SQL Server driver's `SQLServerException`); keyclaw prints the same on a SQL Server store. The flow, the masking and
-//! the rendering are the PostgreSQL suite's (`tests/swap/partial_import_flow.rs`).
+//! SQL Server driver's `BatchUpdateException`: `Violation of UNIQUE KEY constraint`, `Cannot insert the value NULL`);
+//! keyclaw prints the same on a SQL Server store. The flow, the masking and the rendering are the PostgreSQL suite's
+//! (`tests/swap/partial_import_flow.rs`).
 //!
 //! SQL Server and the oracle run on a dc-pool amd64 stand and the suite runs ON it (`ci/mssql-swap.sh`; the variables
 //! are in `tests/mssql/admin_harness.rs`); opt-in with `KEYCLOAK_RS_SWAP=1`. With `KEYCLOAK_RS_DUMP=<dir>` the oracle's
@@ -68,8 +69,8 @@ fn swap_partial_import_store_errors_equal_the_oracles() {
         std::fs::write(std::path::Path::new(&dir).join("rs.txt"), &rs_text).unwrap();
     }
     assert!(
-        oracle_text.contains("SQLServerException")
-            || oracle_text.contains("com.microsoft.sqlserver"),
+        oracle_text.contains("Violation of UNIQUE KEY constraint")
+            && oracle_text.contains("column does not allow nulls"),
         "the oracle's SQL Server driver text is missing, the probe proves nothing:\n{oracle_text}"
     );
     assert_eq!(
