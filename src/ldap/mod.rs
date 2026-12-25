@@ -563,11 +563,33 @@ impl<'a> Provider<'a> {
         filter: &str,
         operation: String,
     ) -> Result<Vec<Entry>, Failure> {
-        let mut c = directory::connect(&self.settings()).await?;
-        let found = c
-            .search(base, scope, filter, &self.returned_attributes(), operation)
-            .await;
-        c.close().await;
+        let settings = self.settings();
+        let found = match directory::connect(&settings).await {
+            Ok(mut c) => {
+                let found = c
+                    .search(base, scope, filter, &self.returned_attributes(), operation)
+                    .await;
+                c.close().await;
+                found
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = &found {
+            // `LDAPOperationManager.search`: `logger.errorf(e, "Could not query server using DN [%s] and filter [%s]")`.
+            let (text, root) =
+                e.java_text(&host_port(settings.urls.first().map_or("", String::as_str)));
+            let mut message =
+                format!("Could not query server using DN [{base}] and filter [{filter}]: {text}");
+            if let Some(root) = root {
+                message.push_str("\nCaused by: ");
+                message.push_str(root);
+            }
+            log_as(
+                crate::logging::Level::Error,
+                "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
+                &message,
+            );
+        }
         found
     }
 
@@ -1219,6 +1241,38 @@ fn debug(message: &str) {
         thread_id: 1,
         message,
     });
+}
+
+/// The `host:port` JNDI names for a connection URL (`ldap://127.0.0.1:1/` is `127.0.0.1:1`; the scheme's default port
+/// when the URL has none).
+fn host_port(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("ldap", url));
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.contains(':') && !authority.ends_with(']') {
+        authority.to_owned()
+    } else {
+        let port = if scheme.eq_ignore_ascii_case("ldaps") {
+            636
+        } else {
+            389
+        };
+        format!("{authority}:{port}")
+    }
+}
+
+/// The `Caused by:` lines of a `StorageUnavailableException` that `LDAPQuery.getResultList` wraps: the
+/// `ModelException` naming the query by its identity hash, then the `NamingException` and its root cause.
+fn unavailable_chain(e: &Failure, address: &str, query_hash: u32) -> String {
+    let (text, root) = e.java_text(address);
+    let mut out = format!(
+        "\nCaused by: org.keycloak.models.ModelException: Querying of LDAP failed \
+         org.keycloak.storage.ldap.idm.query.internal.LDAPQuery@{query_hash:x}\nCaused by: {text}"
+    );
+    if let Some(root) = root {
+        out.push_str("\nCaused by: ");
+        out.push_str(root);
+    }
+    out
 }
 
 /// `UserStorageManager`'s graceful degradation WARN for a provider that threw.
@@ -1938,8 +1992,12 @@ pub async fn searched(
                      connectivity (e.g., LDAP server down).: {}",
                     match p.lookup_failure(e) {
                         Lookup::Unavailable(m, c) => format!(
-                            "org.keycloak.storage.StorageUnavailableException: {m}: {}",
-                            c.message()
+                            "org.keycloak.storage.StorageUnavailableException: {m}{}",
+                            unavailable_chain(
+                                &c,
+                                &host_port(p.settings().urls.first().map_or("", String::as_str)),
+                                0x4510_f7aa
+                            )
                         ),
                         Lookup::Error(m) => format!("org.keycloak.models.ModelException: {m}"),
                     }
