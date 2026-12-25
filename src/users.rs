@@ -565,12 +565,29 @@ pub(crate) async fn stored_in(realm_id: &str, id: &str) -> Result<Option<User>, 
 /// `UserStoragePrivateUtil.userLocalStorage(session).getUserById`: the stored user without the storage manager's
 /// validation.
 pub(crate) async fn local_by_id(id: &str) -> Result<Option<User>, String> {
-    let rows = Box::pin(select("user_entity", &[("id", json!(id))])).await?;
+    // The user's row and everything `load` reads of it: one round trip on PostgreSQL.
+    let id_key = [("id", json!(id))];
+    let key = [("user_id", json!(id))];
+    let mut queries: Vec<(&str, &[(&str, Value)])> = vec![("user_entity", &id_key[..])];
+    queries.extend(CHILD_TABLES.map(|t| (t, &key[..])));
+    let mut answers = store::backend().select_many(&queries).await?.into_iter();
+    let rows = answers.next().ok_or("user query answered nothing")?;
     if rows.is_empty() {
         return Ok(None);
     }
-    Ok(Some(Box::pin(load(&rows, id)).await?))
+    Ok(Some(
+        Box::pin(assemble(&rows, id, answers.collect())).await?,
+    ))
 }
+
+/// The tables `load` reads by `user_id`, in the order [`assemble`] takes them.
+const CHILD_TABLES: [&str; 5] = [
+    "user_attribute",
+    "user_required_action",
+    "user_role_mapping",
+    "credential",
+    "user_group_membership",
+];
 
 /// `UserStorageManager.validateUser` -> `validateFederatedUser` -> `getUserStorageProviderModel`: a user whose
 /// federation link names no component of its realm (`realm.getComponent`) is removed (`deleteInvalidUser`, its own
@@ -629,13 +646,27 @@ fn storage_debug(message: &str) {
 }
 
 async fn load(rows: &Rows, id: &str) -> Result<User, String> {
+    let key = [("user_id", json!(id))];
+    let children = store::backend()
+        .select_many(&CHILD_TABLES.map(|t| (t, &key[..])))
+        .await?;
+    assemble(rows, id, children).await
+}
+
+/// A user from its `user_entity` rows and the rows of [`CHILD_TABLES`] (in that order) for it.
+async fn assemble(rows: &Rows, id: &str, children: Vec<Rows>) -> Result<User, String> {
     let r = rows
         .iter()
         .find(|r| r.str("id") == id)
         .ok_or("user vanished")?;
-    let key = [("user_id", json!(id))];
-    let attributes = select("user_attribute", &key)
-        .await?
+    let [
+        attribute_rows,
+        action_rows,
+        role_rows,
+        credential_rows,
+        membership_rows,
+    ] = <[Rows; 5]>::try_from(children).map_err(|_| "user child rows missing")?;
+    let attributes = attribute_rows
         .iter()
         .map(|a| {
             let value = a
@@ -646,18 +677,15 @@ async fn load(rows: &Rows, id: &str) -> Result<User, String> {
             (a.str("name").to_owned(), value)
         })
         .collect();
-    let required_actions = select("user_required_action", &key)
-        .await?
+    let required_actions = action_rows
         .iter()
         .map(|a| a.str("required_action").to_owned())
         .collect();
-    let role_ids = select("user_role_mapping", &key)
-        .await?
+    let role_ids = role_rows
         .iter()
         .map(|a| a.str("role_id").to_owned())
         .collect();
-    let mut credentials: Vec<Credential> = select("credential", &key)
-        .await?
+    let mut credentials: Vec<Credential> = credential_rows
         .iter()
         .map(|c| Credential {
             id: c.str("id").to_owned(),
@@ -674,7 +702,7 @@ async fn load(rows: &Rows, id: &str) -> Result<User, String> {
 
     let realm_id = r.str("realm_id").to_owned();
     let mut groups = Vec::new();
-    for m in select("user_group_membership", &key).await?.iter() {
+    for m in membership_rows.iter() {
         if let Some(g) = group(m.str("group_id")).await? {
             groups.push(g);
         }

@@ -212,7 +212,8 @@ async fn introspect(
     } else {
         verify::access_lookup(&token)
     };
-    let stored = match verify::find_valid_session(realm, &token, client, lookup, now_ms).await? {
+    let mut stored = match verify::find_valid_session(realm, &token, client, lookup, now_ms).await?
+    {
         // `UserSessionValidationResult.validSession`: `session.getContext().setUserSession(...)` traces its id.
         Ok(s) => {
             crate::tracing_provider::trace_attribute(
@@ -229,12 +230,19 @@ async fn introspect(
             );
         }
     };
-    let user = users::by_id(&stored.user_id).await?;
-    event.user(user.as_ref().map(|u| u.id.as_str()));
-    let enabled = match &user {
-        Some(u) => verify::user_enabled(realm, u).await?,
-        None => false,
+    // A transient session carries its user, loaded and checked enabled by `transient_session`.
+    let (user, enabled) = match stored.transient_user.take() {
+        Some(u) => (Some(*u), true),
+        None => {
+            let user = users::by_id(&stored.user_id).await?;
+            let enabled = match &user {
+                Some(u) => verify::user_enabled(realm, u).await?,
+                None => false,
+            };
+            (user, enabled)
+        }
     };
+    event.user(user.as_ref().map(|u| u.id.as_str()));
     let user = match user {
         Some(u) if enabled && token.iat() >= u.not_before => u,
         found => {

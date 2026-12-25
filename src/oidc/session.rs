@@ -219,6 +219,9 @@ pub struct StoredSession {
     pub broker_session_id: Option<String>,
     /// `getBrokerUserId` (`PersistentUserSessionData.brokerUserId`).
     pub broker_user_id: Option<String>,
+    /// The user a transient session (`UserSessionUtil.createTransientSessionForClient`) was made for, already loaded
+    /// and checked enabled: the token request needs no second read. `None` for a stored session.
+    pub transient_user: Option<Box<crate::users::User>>,
 }
 
 impl StoredSession {
@@ -324,28 +327,29 @@ pub async fn load(
 ) -> Result<Option<StoredSession>, String> {
     crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::UserSessions);
     let flag = if offline { "1" } else { "0" };
-    let users = store::backend()
-        .select(
-            "offline_user_session",
-            &[
-                ("user_session_id", json!(id)),
-                ("offline_flag", json!(flag)),
-            ],
-        )
-        .await?;
+    // The user session and the client session are independent reads: one round trip on PostgreSQL.
+    let user_key = [
+        ("user_session_id", json!(id)),
+        ("offline_flag", json!(flag)),
+    ];
+    let client_key = [
+        ("user_session_id", json!(id)),
+        ("offline_flag", json!(flag)),
+        ("client_id", json!(client_id)),
+    ];
+    let mut answers = store::backend()
+        .select_many(&[
+            ("offline_user_session", &user_key[..]),
+            ("offline_client_session", &client_key[..]),
+        ])
+        .await?
+        .into_iter();
+    let (Some(users), Some(clients)) = (answers.next(), answers.next()) else {
+        return Err("session query answered nothing".into());
+    };
     let Some(row) = users.first() else {
         return Ok(offline.then(|| cached_offline(id)).flatten());
     };
-    let clients = store::backend()
-        .select(
-            "offline_client_session",
-            &[
-                ("user_session_id", json!(id)),
-                ("offline_flag", json!(flag)),
-                ("client_id", json!(client_id)),
-            ],
-        )
-        .await?;
     let client = clients.first().map(|c| StoredClientSession {
         client_id: c.str("client_id").to_owned(),
         timestamp: int(c.value("timestamp")),
@@ -372,6 +376,7 @@ pub async fn load(
         client,
         broker_session_id: broker_session_id_of(row, &data),
         broker_user_id: data["brokerUserId"].as_str().map(str::to_owned),
+        transient_user: None,
     }))
 }
 
@@ -645,6 +650,7 @@ async fn listed_session(
             client: None,
             broker_session_id: broker_session_id_of(row, &data),
             broker_user_id: data["brokerUserId"].as_str().map(str::to_owned),
+            transient_user: None,
         },
         clients,
     })

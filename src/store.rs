@@ -406,16 +406,6 @@ fn text(v: &Value) -> Option<String> {
     }
 }
 
-fn matches(table: &Table, row: &[Value], key: &[(&str, Value)]) -> bool {
-    key.iter().all(|(c, v)| {
-        table
-            .columns
-            .iter()
-            .position(|x| x == c)
-            .is_some_and(|i| same(&row[i], v))
-    })
-}
-
 /// `text(a) == text(b)` without allocating.
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -432,7 +422,7 @@ fn resolve<'k>(table: &Table, key: &'k [(&str, Value)]) -> Option<Vec<(usize, &'
 }
 
 /// The positions of the rows of `table` (one of `tables`) that `key` may match, ascending: through an index on one of
-/// its columns when `tables` are the live tables, else every row. Callers still check [`matches`].
+/// its columns when `tables` are the live tables, else every row. Callers still check the key against each row.
 fn candidates(tables: &Tables, table: &Table, key: &[(&str, Value)]) -> Vec<usize> {
     let mut best: Option<Vec<u32>> = None;
     for (c, v) in key {
@@ -501,15 +491,20 @@ impl Backend {
                         rows: Vec::new(),
                     }));
                 };
+                // The key's columns resolved once, not per candidate row; a column the table lacks matches no row.
+                let rows = match resolve(t, key) {
+                    Some(at) => candidates(&tables, t, key)
+                        .into_iter()
+                        .map(|p| &t.rows[p])
+                        .filter(|r| at.iter().all(|(i, v)| same(&r[*i], v)))
+                        .cloned()
+                        .collect(),
+                    None => Vec::new(),
+                };
                 Ok(Rows(Table {
                     name: t.name.clone(),
                     columns: t.columns.clone(),
-                    rows: candidates(&tables, t, key)
-                        .into_iter()
-                        .map(|p| &t.rows[p])
-                        .filter(|r| matches(t, r, key))
-                        .cloned()
-                        .collect(),
+                    rows,
                 }))
             }
             Backend::Database(Database::Postgres(pg)) => pg.select(table, key).await,
@@ -520,7 +515,77 @@ impl Backend {
     }
 }
 
+impl Backend {
+    /// [`Backend::select`] of every `(table, key)` in `queries`, answered in order. On PostgreSQL they are one
+    /// statement and so one round trip (and one snapshot); the other backends read them one after another.
+    pub async fn select_many(
+        &self,
+        queries: &[(&str, &[(&str, Value)])],
+    ) -> Result<Vec<Rows>, String> {
+        match self {
+            Backend::Database(Database::Postgres(pg)) if queries.len() > 1 => {
+                pg.select_many(queries).await
+            }
+            _ => {
+                let mut out = Vec::with_capacity(queries.len());
+                for (table, key) in queries {
+                    out.push(self.select(table, key).await?);
+                }
+                Ok(out)
+            }
+        }
+    }
+}
+
 impl Postgres {
+    async fn select_many(&self, queries: &[(&str, &[(&str, Value)])]) -> Result<Vec<Rows>, String> {
+        let qualifier = &self.qualifier;
+        let mut sql = String::from("SELECT json_build_array(");
+        let mut params: Vec<Option<String>> = Vec::new();
+        let mut all_columns = Vec::with_capacity(queries.len());
+        for (n, (table, key)) in queries.iter().enumerate() {
+            let columns = self.columns(table).await?;
+            if n > 0 {
+                sql.push_str(", ");
+            }
+            sql.push_str(&format!(
+                "(SELECT json_agg(json_build_array({})) FROM {qualifier}{table}",
+                columns.join(", ")
+            ));
+            for (i, (c, v)) in key.iter().enumerate() {
+                params.push(text(v));
+                sql.push_str(if i == 0 { " WHERE " } else { " AND " });
+                sql.push_str(&format!("{c}::text = ${}", params.len()));
+            }
+            sql.push(')');
+            all_columns.push(columns);
+        }
+        sql.push_str(")::text");
+        let typed = typed(&params);
+        let client = self.connection().await?;
+        let json: Option<String> = client
+            .query_typed(&sql, &typed)
+            .await
+            .map_err(|e| e.to_string())?
+            .first()
+            .and_then(|r| r.get(0));
+        let answers = json
+            .and_then(|j| serde_json::from_str::<Vec<Option<Vec<Vec<Value>>>>>(&j).ok())
+            .unwrap_or_default();
+        let mut answers = answers.into_iter();
+        Ok(queries
+            .iter()
+            .zip(all_columns)
+            .map(|((table, _), columns)| {
+                Rows(Table {
+                    name: (*table).to_owned(),
+                    columns,
+                    rows: answers.next().flatten().unwrap_or_default(),
+                })
+            })
+            .collect())
+    }
+
     async fn select(&self, table: &str, key: &[(&str, Value)]) -> Result<Rows, String> {
         let qualifier = &self.qualifier;
         let columns = self.columns(table).await?;
@@ -589,6 +654,10 @@ impl Postgres {
     }
 
     async fn execute(&self, writes: &[Write]) -> Result<(), String> {
+        // Nothing to write: no transaction (a `START TRANSACTION` and a `COMMIT` of nothing are two round trips).
+        if writes.iter().all(Write::is_noop) {
+            return Ok(());
+        }
         let mut client = self.connection().await?;
         let write = begin_model_write(writes);
         let done = in_transaction(&mut client, None, &self.qualifier, writes)
@@ -1252,6 +1321,47 @@ mod tests {
             Some(own),
             window
         ));
+    }
+
+    /// `select_many` answers each `(table, key)` in order, as the same selects one after another would: a missing key
+    /// column or table is an empty answer, not a failure of the others.
+    #[tokio::test]
+    async fn select_many_answers_each_query_in_order() {
+        let b = Backend::Memory(Mutex::new(Tables::default()));
+        b.execute(&[
+            Write::Insert {
+                table: "user_attribute",
+                values: vec![("user_id", json!("u1")), ("name", json!("a"))],
+            },
+            Write::Insert {
+                table: "user_attribute",
+                values: vec![("user_id", json!("u2")), ("name", json!("b"))],
+            },
+            Write::Insert {
+                table: "credential",
+                values: vec![("user_id", json!("u1")), ("id", json!("c1"))],
+            },
+        ])
+        .await
+        .unwrap();
+        let (k1, k2, none) = (
+            [("user_id", json!("u1"))],
+            [("user_id", json!("u2"))],
+            [("user_id", json!("nobody"))],
+        );
+        let answers = b
+            .select_many(&[
+                ("credential", &k1[..]),
+                ("user_attribute", &k2[..]),
+                ("user_attribute", &none[..]),
+                ("no_such_table", &k1[..]),
+            ])
+            .await
+            .unwrap();
+        let counts: Vec<usize> = answers.iter().map(|r| r.0.rows.len()).collect();
+        assert_eq!(counts, [1, 1, 0, 0]);
+        assert_eq!(answers[0].first().unwrap().str("id"), "c1");
+        assert_eq!(answers[1].first().unwrap().str("name"), "b");
     }
 
     #[tokio::test]
