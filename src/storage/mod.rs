@@ -92,7 +92,7 @@ pub async fn bootstrap(config: &Config) -> Result<(), i32> {
                 return application_bootstrap(
                     config,
                     true,
-                    crate::realm::bootstrap_mssql(config, store),
+                    crate::realm::bootstrap_database(config, crate::store::Database::MsSql(store)),
                 )
                 .await
                 .map_err(|postgres::Failure(lines)| fail(config, lines));
@@ -105,7 +105,7 @@ pub async fn bootstrap(config: &Config) -> Result<(), i32> {
                 return application_bootstrap(
                     config,
                     true,
-                    crate::realm::bootstrap_oracle(config, store),
+                    crate::realm::bootstrap_database(config, crate::store::Database::Oracle(store)),
                 )
                 .await
                 .map_err(|postgres::Failure(lines)| fail(config, lines));
@@ -118,7 +118,7 @@ pub async fn bootstrap(config: &Config) -> Result<(), i32> {
                 return application_bootstrap(
                     config,
                     true,
-                    crate::realm::bootstrap_mysql(config, store),
+                    crate::realm::bootstrap_database(config, crate::store::Database::MySql(store)),
                 )
                 .await
                 .map_err(|postgres::Failure(lines)| fail(config, lines));
