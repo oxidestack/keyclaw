@@ -539,6 +539,64 @@ pub fn session_expiration_task(duration: Duration) {
     }
 }
 
+/// The values of the `agroal_*` families, as Agroal's `ConnectionPoolMetrics` reports them; times are in
+/// milliseconds, the averages divide by the acquisitions and creations.
+pub(crate) struct Agroal {
+    pub active: u64,
+    pub available: u64,
+    pub awaiting: u64,
+    pub max_used: u64,
+    pub acquired: u64,
+    pub created: u64,
+    pub destroyed: u64,
+    pub reaped: u64,
+    pub invalid: u64,
+    pub blocking_total: f64,
+    pub blocking_average: f64,
+    pub blocking_max: f64,
+    pub creation_total: f64,
+    pub creation_average: f64,
+    pub creation_max: f64,
+}
+
+static AGROAL: OnceLock<fn() -> Option<Agroal>> = OnceLock::new();
+
+/// The connection pool of the store (the PostgreSQL one; the other databases keep the snapshot) tells the families its
+/// values through `source`, which answers `None` while the pool is not there.
+pub(crate) fn agroal_source(source: fn() -> Option<Agroal>) {
+    let _ = AGROAL.set(source);
+}
+
+/// The `agroal_*` families (`datasource="default"`) from the PostgreSQL pool's own counts, as Agroal's
+/// `ConnectionPoolMetrics` reports them; without a pool (another database) they keep the catalog's idle snapshot.
+fn live_agroal(families: &mut [Family]) {
+    let Some(pool) = AGROAL.get().and_then(|source| source()) else {
+        return;
+    };
+    for sample in families.iter_mut().flat_map(|f| f.samples.iter_mut()) {
+        let live = match sample.name.as_str() {
+            "agroal_active_count" => pool.active as f64,
+            "agroal_available_count" => pool.available as f64,
+            "agroal_awaiting_count" => pool.awaiting as f64,
+            "agroal_max_used_count" => pool.max_used as f64,
+            "agroal_acquire_count_total" => pool.acquired as f64,
+            "agroal_creation_count_total" => pool.created as f64,
+            "agroal_destroy_count_total" => pool.destroyed as f64,
+            "agroal_reap_count_total" => pool.reaped as f64,
+            "agroal_invalid_count_total" => pool.invalid as f64,
+            "agroal_flush_count_total" | "agroal_leak_detection_count_total" => 0.0,
+            "agroal_blocking_time_total_milliseconds" => pool.blocking_total,
+            "agroal_blocking_time_average_milliseconds" => pool.blocking_average,
+            "agroal_blocking_time_max_milliseconds" => pool.blocking_max,
+            "agroal_creation_time_total_milliseconds" => pool.creation_total,
+            "agroal_creation_time_average_milliseconds" => pool.creation_average,
+            "agroal_creation_time_max_milliseconds" => pool.creation_max,
+            _ => continue,
+        };
+        sample.value = live;
+    }
+}
+
 impl Registry {
     fn new(options: Options) -> Self {
         let node = node_name();
@@ -674,6 +732,7 @@ impl Registry {
         self.live_server_samples(&mut families);
         self.live_session_expiration(&mut families);
         self.live_worker_pool(&mut families);
+        live_agroal(&mut families);
         families.extend(self.request_families());
         families.extend(self.counter_families());
         render(&families, format)
