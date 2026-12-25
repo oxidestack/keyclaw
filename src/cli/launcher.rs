@@ -1,8 +1,8 @@
-//! What `bin/kc.sh` does before and around the JVM: `-D` arguments become system properties, `--debug` is consumed,
-//! the JVM-option environment variables print their notices, and exit status 10 (re-augmented) relaunches the server
-//! with `-Dkc.config.built=true`. With a JDWP agent in the JVM options (`--debug`, `KC_DEBUG`, or one already in
-//! `JAVA_OPTS`), every launch prints the agent's `Listening for transport dt_socket at address:` line, the line
-//! upstream's distribution tests count per JVM (the log-semantics rule's `CLIResult` exception); no debugger listens.
+//! What `bin/kc.sh` does before and around the JVM: `-D` arguments become system properties, the JVM-option
+//! environment variables print their notices, and exit status 10 (re-augmented) relaunches the server with
+//! `-Dkc.config.built=true`. The JVM-only debugging settings (`--debug`, `KC_DEBUG*`/`DEBUG*`, `PRINT_ENV`) have
+//! nothing to act on, as keyclaw runs no JVM: each one warns that it is ignored and the launch goes on. No JDWP
+//! agent line is printed.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -15,19 +15,18 @@ pub fn kc_sh(args: Vec<String>) -> i32 {
     let mut system_properties = BTreeMap::new();
     system_properties.insert("kc.home.dir".to_owned(), home_dir());
     let mut config_args = Vec::new();
-    let mut debug_mode = env_or("KC_DEBUG", "DEBUG").is_some_and(|v| v == "true");
-    let mut debug_address =
-        env_or("KC_DEBUG_PORT", "DEBUG_PORT").unwrap_or_else(|| "8787".to_owned());
+    let mut debug_argument = false;
     let mut it = args.into_iter().peekable();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--debug" => {
-                debug_mode = true;
+                debug_argument = true;
+                // `--debug [<address>]`: an address (digit or `[`) is part of the argument.
                 if it
                     .peek()
                     .is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit() || c == '['))
                 {
-                    debug_address = it.next().unwrap_or_default();
+                    it.next();
                 }
             }
             "--" => {
@@ -44,20 +43,16 @@ pub fn kc_sh(args: Vec<String>) -> i32 {
         }
     }
     jvm_option_notices();
-    let jdwp_line = jdwp_listening_line(debug_mode, &debug_address);
-    let launch = |invocation| {
-        if let Some(line) = &jdwp_line {
-            println!("{line}");
-        }
-        super::run(invocation)
-    };
-    let status = launch(Invocation {
+    for warning in ignored_jvm_settings(debug_argument, |name| std::env::var(name).ok()) {
+        println!("{}{warning}", super::ansi::warning_prefix());
+    }
+    let status = super::run(Invocation {
         args: config_args.clone(),
         system_properties: system_properties.clone(),
     });
     if status == exit::REAUGMENTED {
         system_properties.insert("kc.config.built".to_owned(), "true".to_owned());
-        return launch(Invocation {
+        return super::run(Invocation {
             args: config_args,
             system_properties,
         });
@@ -74,58 +69,39 @@ fn home_dir() -> String {
     format!("{}/..", bin.display())
 }
 
-/// `${KC_X:-${X:-}}`: the first of two variables that is set and not empty.
-fn env_or(name: &str, fallback: &str) -> Option<String> {
-    [name, fallback]
-        .into_iter()
-        .find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()))
-}
-
-/// The JVM options `kc.sh` assembles that a user can put a `-agentlib:jdwp` into: `JAVA_OPTS` (or its default, which
-/// holds none), `JAVA_ADD_OPENS`, `JAVA_LOCALE` and `JAVA_OPTS_APPEND`.
-fn user_jvm_options() -> String {
-    [
-        "JAVA_OPTS",
-        "JAVA_ADD_OPENS",
-        "JAVA_LOCALE",
-        "JAVA_OPTS_APPEND",
-    ]
-    .into_iter()
-    .filter_map(|n| std::env::var(n).ok())
-    .collect::<Vec<_>>()
-    .join(" ")
-}
-
-/// The line the JVM's JDWP agent prints when it starts listening, if the JVM options hold one: `kc.sh` adds
-/// `-agentlib:jdwp=transport=dt_socket,address=<address>,server=y,...` in debug mode unless the options already
-/// have a jdwp agent, in which case it says so and that agent applies.
-fn jdwp_listening_line(debug_mode: bool, debug_address: &str) -> Option<String> {
-    let options = user_jvm_options();
-    let existing = options
-        .split_whitespace()
-        .find_map(|o| o.strip_prefix("-agentlib:jdwp="));
-    let agent = match existing {
-        Some(agent) => {
-            if debug_mode {
-                println!("Debug already enabled in JAVA_OPTS, ignoring --debug argument");
-            }
-            agent.to_owned()
-        }
-        None if debug_mode => format!("transport=dt_socket,address={debug_address},server=y"),
-        None => return None,
-    };
-    let option = |key: &str| {
-        agent
-            .split(',')
-            .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
-    };
-    if option("transport") != Some("dt_socket") || option("server") != Some("y") {
-        return None;
+/// The JVM-only debugging settings of `kc.sh` that are present, one warning text each (without the `WARNING: `
+/// prefix): `--debug [<address>]`, `KC_DEBUG`/`DEBUG` set to `true`, the `*_PORT` and `*_SUSPEND` variables of either
+/// spelling, and `PRINT_ENV=true`. They configure or print the JVM's JDWP agent and `JAVA_OPTS`; keyclaw has neither,
+/// so they have no effect. `env` reads one environment variable.
+fn ignored_jvm_settings(debug_argument: bool, env: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let value = |name: &str| env(name).filter(|v| !v.is_empty());
+    let mut warnings = Vec::new();
+    if debug_argument {
+        warnings.push(ignored("The '--debug' argument", "no JVM debugger"));
     }
-    Some(format!(
-        "Listening for transport dt_socket at address: {}",
-        option("address").unwrap_or_default()
-    ))
+    for name in ["KC_DEBUG", "DEBUG"] {
+        if value(name).is_some_and(|v| v == "true") {
+            warnings.push(ignored(&format!("{name}=true"), "no JVM debugger"));
+        }
+    }
+    for name in [
+        "KC_DEBUG_PORT",
+        "DEBUG_PORT",
+        "KC_DEBUG_SUSPEND",
+        "DEBUG_SUSPEND",
+    ] {
+        if value(name).is_some() {
+            warnings.push(ignored(name, "no JVM debugger"));
+        }
+    }
+    if value("PRINT_ENV").is_some_and(|v| v == "true") {
+        warnings.push(ignored("PRINT_ENV=true", "no JAVA_OPTS to print"));
+    }
+    warnings
+}
+
+fn ignored(setting: &str, reason: &str) -> String {
+    format!("{setting} is ignored: keyclaw runs no JVM, so there is {reason}.")
 }
 
 fn set(name: &str) -> bool {
@@ -308,5 +284,63 @@ fn jvm_option_notices() {
     }
     if set("JAVA_OPTS_APPEND") {
         println!("Appending additional Java properties to JAVA_OPTS");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ignored_jvm_settings;
+
+    fn warnings(debug_argument: bool, env: &[(&str, &str)]) -> Vec<String> {
+        ignored_jvm_settings(debug_argument, |name| {
+            env.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    }
+
+    #[test]
+    fn nothing_set_warns_of_nothing() {
+        assert!(warnings(false, &[]).is_empty());
+        // A `DEBUG` that is not `true` did nothing in `kc.sh` either.
+        assert!(warnings(false, &[("DEBUG", "1"), ("KC_DEBUG", "false")]).is_empty());
+        assert!(warnings(false, &[("PRINT_ENV", "false"), ("KC_DEBUG_PORT", "")]).is_empty());
+    }
+
+    #[test]
+    fn the_debug_argument_warns_once_and_names_itself() {
+        assert_eq!(
+            warnings(true, &[]),
+            [
+                "The '--debug' argument is ignored: keyclaw runs no JVM, so there is no JVM debugger."
+            ]
+        );
+    }
+
+    #[test]
+    fn each_debug_variable_warns_under_its_own_name() {
+        let got = warnings(
+            false,
+            &[
+                ("KC_DEBUG", "true"),
+                ("DEBUG", "true"),
+                ("KC_DEBUG_PORT", "7001"),
+                ("DEBUG_SUSPEND", "y"),
+            ],
+        );
+        assert_eq!(got.len(), 4);
+        assert!(got[0].starts_with("KC_DEBUG=true is ignored"));
+        assert!(got[1].starts_with("DEBUG=true is ignored"));
+        assert!(got[2].starts_with("KC_DEBUG_PORT is ignored"));
+        assert!(got[3].starts_with("DEBUG_SUSPEND is ignored"));
+    }
+
+    #[test]
+    fn print_env_warns_only_when_true() {
+        assert_eq!(
+            warnings(false, &[("PRINT_ENV", "true")]),
+            ["PRINT_ENV=true is ignored: keyclaw runs no JVM, so there is no JAVA_OPTS to print."]
+        );
+        assert!(warnings(false, &[("PRINT_ENV", "yes")]).is_empty());
     }
 }

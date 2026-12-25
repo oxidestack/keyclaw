@@ -1,30 +1,89 @@
 {
-  "note": "kc.sh --debug: every JVM it launches prints the JDWP agent's line, once per process (build, help) and twice for a re-augmenting start-dev; KC_DEBUG/KC_DEBUG_PORT and a jdwp agent already in JAVA_OPTS.",
+  "note": "kc.sh --debug, KC_DEBUG/KC_DEBUG_PORT, DEBUG/DEBUG_PORT, a jdwp agent in JAVA_OPTS and PRINT_ENV configure or print the JVM's JDWP agent and JAVA_OPTS: the oracle's exit codes are kept, its JVM lines (`Listening for transport dt_socket`, `Using JAVA_OPTS:`) are not, keyclaw has no JVM and warns that the setting is ignored.",
   "invocations": [
     {
-      "args": ["build", "--debug", "--db=dev-file"],
-      "asserts": [
-        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/StartDevCommandDistTest.java:76", "in": "stdout", "contains": "Listening for transport dt_socket at address:" }
-      ]
+      "args": [
+        "build",
+        "--debug",
+        "--db=dev-file"
+      ],
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
     },
     {
-      "args": ["start-dev", "--debug", "--features=oid4vc-vci:v1"],
+      "args": [
+        "start-dev",
+        "--debug",
+        "--features=oid4vc-vci:v1"
+      ],
       "server": true,
-      "asserts": [
-        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/StartDevCommandDistTest.java:65", "in": "stdout", "contains": "Listening for transport dt_socket at address:" }
-      ]
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
     },
     {
-      "args": ["--debug", "start", "-h"],
-      "asserts": [
-        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/HelpCommandDistTest.java:207", "in": "stdout", "contains": "Listening for transport dt_socket" }
-      ]
+      "args": [
+        "--debug",
+        "start",
+        "-h"
+      ],
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
     },
-    { "args": ["--debug", "9000", "--version"] },
-    { "args": ["--version"], "env": { "KC_DEBUG": "true", "KC_DEBUG_PORT": "7001" } },
-    { "args": ["--version"], "env": { "DEBUG": "true", "DEBUG_PORT": "7002" } },
-    { "args": ["--debug", "--version"], "env": { "JAVA_OPTS": "-Xmx1g -agentlib:jdwp=transport=dt_socket,address=7003,server=y,suspend=n" } },
-    { "args": ["--version"], "env": { "JAVA_OPTS": "-Xmx1g -agentlib:jdwp=transport=dt_socket,address=7004,server=y,suspend=n" } }
+    {
+      "args": [
+        "--debug",
+        "9000",
+        "--version"
+      ],
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "env": {
+        "KC_DEBUG": "true",
+        "KC_DEBUG_PORT": "7001"
+      },
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "env": {
+        "DEBUG": "true",
+        "DEBUG_PORT": "7002"
+      },
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
+    },
+    {
+      "args": [
+        "--debug",
+        "--version"
+      ],
+      "env": {
+        "JAVA_OPTS": "-Xmx1g -agentlib:jdwp=transport=dt_socket,address=7003,server=y,suspend=n"
+      },
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "env": {
+        "JAVA_OPTS": "-Xmx1g -agentlib:jdwp=transport=dt_socket,address=7004,server=y,suspend=n"
+      },
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "env": {
+        "PRINT_ENV": "true"
+      },
+      "exit_only": "JVM launcher setting: the oracle's JVM prints its own lines; keyclaw warns that it is ignored"
+    }
   ],
-  "mask": ["(?m)^OS: .*$"]
+  "mask": [
+    "(?m)^OS: .*$"
+  ]
 }
