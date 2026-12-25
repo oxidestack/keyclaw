@@ -160,9 +160,27 @@ start_pool_server() { # VENDOR
     local vendor=$1 name port image rootenv client i
     name=keycloak-rs-ci-pool-$vendor-$$
     image=$(pool_image "$vendor") || return 1
-    port=$(free_port) || return 1
     if [[ $vendor = mariadb ]]; then rootenv=MARIADB_ROOT_PASSWORD client=mariadb; else rootenv=MYSQL_ROOT_PASSWORD client=mysql; fi
-    docker run -d --name "$name" -p "127.0.0.1:$port:3306" -e "$rootenv=root" "$image" > /dev/null || return 1
+    # Docker on the hosted runner sometimes refuses the port publish ("driver failed programming external
+    # connectivity") and leaves the created container behind: remove it, pick another port and run again, with
+    # backoff, naming each retry. A start that fails on every attempt fails the caller.
+    local attempts=${MYSQL_POOL_ATTEMPTS:-5} delay=${MYSQL_POOL_BACKOFF:-5} attempt=1 status
+    while :; do
+        port=$(free_port) || return 1
+        docker run -d --name "$name" -p "127.0.0.1:$port:3306" -e "$rootenv=root" "$image" > /dev/null
+        status=$?
+        [[ $status -eq 0 ]] && break
+        docker rm -f -v "$name" > /dev/null 2>&1 || true
+        if [[ $attempt -ge $attempts ]]; then
+            echo "pool server $name: start failed $attempts times, giving up (last exit $status)" >&2
+            return 1
+        fi
+        echo "pool server $name: start failed on attempt $attempt of $attempts (exit $status); retrying in ${delay}s" >&2
+        sleep "$delay"
+        delay=$((delay * 2))
+        attempt=$((attempt + 1))
+    done
+    [[ $attempt -eq 1 ]] || echo "pool server $name: started on attempt $attempt of $attempts"
     for i in $(seq 1 120); do
         docker exec "$name" "$client" -uroot -proot -h127.0.0.1 -e 'SELECT 1' > /dev/null 2>&1 && break
         [[ $i -lt 120 ]] || { echo "$vendor did not become ready in $name" >&2; return 1; }
