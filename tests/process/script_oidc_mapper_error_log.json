@@ -1,0 +1,62 @@
+{
+  "note": "ScriptBasedOIDCProtocolMapper.evaluateScript (services/src/main/java/org/keycloak/protocol/oidc/mappers/ScriptBasedOIDCProtocolMapper.java:149-172): a deployed script mapper (keyclaw's own fixture JAR script-mapper-runtime-errors.jar, preview feature scripts) whose script compiles and throws when run (property read of null) logs `Error during execution of ProtocolMapper script` at ERROR for every token it maps; the token is issued without the claim. (A script that does not compile fails earlier, outside the try, as an uncaught server error: a different record.)",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "files": {
+    "providers/script-mapper-runtime-errors.jar": {
+      "fixture": "providers/script-mapper-runtime-errors.jar"
+    }
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--features=scripts"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\": \"sm\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"protocolMappers\": [{\"name\": \"bad\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"script-scripts/runtime-null.js\", \"config\": {\"claim.name\": \"bad\", \"jsonType.label\": \"String\", \"access.token.claim\": \"true\", \"id.token.claim\": \"true\", \"userinfo.token.claim\": \"true\"}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=sm&username=admin&password=admin"
+        }
+      ]
+    }
+  ]
+}

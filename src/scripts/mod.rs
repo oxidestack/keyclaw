@@ -97,6 +97,20 @@ impl std::fmt::Display for ScriptError {
     }
 }
 
+/// `DefaultScriptingProvider.getEngine`: the first script of the process creates the engine, which logs
+/// `KC-SERVICES0106` once (`@Once`) from whichever thread asked.
+fn new_runtime() -> Result<Runtime, ScriptError> {
+    static CREATED: std::sync::Once = std::sync::Once::new();
+    CREATED.call_once(|| {
+        crate::logging::request_record(
+            crate::logging::Level::Info,
+            "org.keycloak.services",
+            "KC-SERVICES0106: Created script engine 'OpenJDK Nashorn', version '15.4' for the mime type 'text/javascript'",
+        );
+    });
+    Runtime::new().map_err(|e| ScriptError(e.to_string()))
+}
+
 /// `bean name -> getter name`: `username` is `getUsername`.
 fn getter_name(name: &str) -> String {
     let mut chars = name.chars();
@@ -300,7 +314,7 @@ pub fn invoke_authenticator(
     bindings: &[(&str, Model)],
 ) -> Result<FlowOutcome, ScriptError> {
     compile(code)?;
-    let runtime = Runtime::new().map_err(|e| ScriptError(e.to_string()))?;
+    let runtime = new_runtime()?;
     let context = Context::full(&runtime).map_err(|e| ScriptError(e.to_string()))?;
     context.with(|ctx| {
         let fail = |e| describe(&ctx, e, None);
@@ -532,14 +546,103 @@ fn innermost_open(lines: &[&str], line: usize, column: usize) -> Option<char> {
     depth.last().copied()
 }
 
+/// How [`eval_named`] failed, as the exception `toString()` the log record carries (`Caused by:` lines included).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// `ScriptCompilationException` from `prepareEvaluatableScript`.
+    Compile(String),
+    /// `ScriptExecutionException` from `EvaluatableScriptAdapter.eval`.
+    Execution(String),
+}
+
+/// `DefaultScriptingProvider.createScript(.., name, ..)` + `prepareEvaluatableScript` + `eval`: [`eval`] for script
+/// `name`, with the failure as Nashorn's exception chain. A syntax error is `ScriptCompilationException` (Nashorn's
+/// `ParserException` inside a `ScriptException`); a run-time error `ScriptExecutionException` over the
+/// `ScriptException` and the `ECMAException`, with QuickJS's message put in Nashorn's words for a property read of
+/// null or undefined and for an undefined name (docs/divergences.md, deployed-scripts row).
+pub fn eval_named(name: &str, code: &str, bindings: &[(&str, Model)]) -> Result<Value, Failure> {
+    if let Err(ScriptError(e)) = compile(code) {
+        let parser = e
+            .rfind(" in <eval> at line number ")
+            .map_or(e.as_str(), |i| &e[..i]);
+        return Err(Failure::Compile(format!(
+            "org.keycloak.scripting.ScriptCompilationException: Could not compile '{name}' problem was: {e}\nCaused by: javax.script.ScriptException: {e}\nCaused by: org.openjdk.nashorn.internal.runtime.ParserException: {parser}"
+        )));
+    }
+    run_detailed(code, bindings).map_err(|(error, message, line)| {
+        let message = nashorn_message(&message);
+        let line = line.unwrap_or(1);
+        let detail = format!("{error}: {message}");
+        Failure::Execution(format!(
+            "org.keycloak.scripting.ScriptExecutionException: Could not execute script '{name}' problem was: {detail} in <eval> at line number {line}\nCaused by: javax.script.ScriptException: {detail} in <eval> at line number {line}\nCaused by: <eval>:{line} {detail}"
+        ))
+    })
+}
+
+/// QuickJS's message for a run-time error in Nashorn's words, for the classes the oracle was asked about.
+fn nashorn_message(message: &str) -> String {
+    for (quickjs, nashorn) in [
+        ("cannot read property", "Cannot get property"),
+        ("cannot set property", "Cannot set property"),
+    ] {
+        if let Some(rest) = message.strip_prefix(quickjs) {
+            if let Some((property, target)) = rest.trim_start().rsplit_once(" of ") {
+                return format!("{nashorn} \"{}\" of {target}", property.trim_matches('\''));
+            }
+        }
+    }
+    if let Some(name) = message.strip_suffix(" is not defined") {
+        return format!("\"{name}\" is not defined");
+    }
+    message.to_owned()
+}
+
 /// `EvaluatableScriptAdapter.eval`: the script's last expression value, with `bindings` as globals.
 pub fn eval(code: &str, bindings: &[(&str, Model)]) -> Result<Value, ScriptError> {
     compile(code)?;
     run(code, bindings, false)
 }
 
+/// [`run`] without the check: a failure as (error name, message, line of the script).
+fn run_detailed(
+    code: &str,
+    bindings: &[(&str, Model)],
+) -> Result<Value, (String, String, Option<usize>)> {
+    let runtime = new_runtime().map_err(|e| ("Error".to_owned(), e.0, None))?;
+    let context = Context::full(&runtime).map_err(|e| ("Error".to_owned(), e.to_string(), None))?;
+    context.with(|ctx| {
+        let plain = |e: rquickjs::Error| ("Error".to_owned(), describe(&ctx, e, None).0, None);
+        ctx.eval::<(), _>(PRELUDE).map_err(plain)?;
+        for (name, model) in bindings {
+            install(&ctx, name, model).map_err(plain)?;
+        }
+        match ctx.eval::<Js, _>(code) {
+            Ok(value) => Ok(from_js(&ctx, &value)),
+            Err(rquickjs::Error::Exception) => {
+                let thrown = ctx.catch();
+                let Some(object) = thrown.as_object() else {
+                    return Err(("Error".to_owned(), format!("{thrown:?}"), None));
+                };
+                let name: String = object.get("name").unwrap_or_default();
+                let message: String = object.get("message").unwrap_or_default();
+                let stack: String = object.get("stack").unwrap_or_default();
+                Err((name, message, stack_line(&stack)))
+            }
+            Err(e) => Err(plain(e)),
+        }
+    })
+}
+
+/// The script line QuickJS's first stack frame names (`    at <eval> (eval_script:2:14)`).
+fn stack_line(stack: &str) -> Option<usize> {
+    let frame = stack.lines().next()?;
+    let mut parts = frame.trim_end_matches(')').rsplit(':');
+    let _column = parts.next()?;
+    parts.next()?.trim().parse().ok()
+}
+
 fn run(code: &str, bindings: &[(&str, Model)], check_only: bool) -> Result<Value, ScriptError> {
-    let runtime = Runtime::new().map_err(|e| ScriptError(e.to_string()))?;
+    let runtime = new_runtime()?;
     let context = Context::full(&runtime).map_err(|e| ScriptError(e.to_string()))?;
     context.with(|ctx| {
         if check_only {
@@ -722,7 +825,7 @@ pub fn invoke_browser_authenticator(
     request: &BrowserRequest,
 ) -> Result<BrowserOutcome, ScriptError> {
     compile(code)?;
-    let runtime = Runtime::new().map_err(|e| ScriptError(e.to_string()))?;
+    let runtime = new_runtime()?;
     let context = Context::full(&runtime).map_err(|e| ScriptError(e.to_string()))?;
     let pairs = |p: &[(String, String)]| {
         p.iter()
@@ -1225,7 +1328,7 @@ pub fn evaluate_policy(
 ) -> Result<(PolicyEffect, Vec<(String, String)>), ScriptError> {
     use serde_json::json;
     compile(code)?;
-    let runtime = Runtime::new().map_err(|e| ScriptError(e.to_string()))?;
+    let runtime = new_runtime()?;
     let context = Context::full(&runtime).map_err(|e| ScriptError(e.to_string()))?;
     let object = |pairs: &[(String, Vec<String>)]| {
         let mut m = serde_json::Map::new();
@@ -1285,6 +1388,46 @@ pub fn evaluate_policy(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failing_script_is_nashorns_exception_chain() {
+        let Err(Failure::Execution(text)) =
+            eval_named("m", "var missing = null;\nmissing.property;\n", &[])
+        else {
+            panic!("expected an execution failure");
+        };
+        let message = "TypeError: Cannot get property \"property\" of null";
+        assert_eq!(
+            text,
+            format!(
+                "org.keycloak.scripting.ScriptExecutionException: Could not execute script 'm' problem was: {message} in <eval> at line number 2\nCaused by: javax.script.ScriptException: {message} in <eval> at line number 2\nCaused by: <eval>:2 {message}"
+            )
+        );
+    }
+
+    #[test]
+    fn a_script_that_does_not_compile_is_a_compilation_failure() {
+        let Err(Failure::Compile(text)) = eval_named("m", "var = 5;", &[]) else {
+            panic!("expected a compilation failure");
+        };
+        assert!(text.starts_with(
+            "org.keycloak.scripting.ScriptCompilationException: Could not compile 'm' problem was: <eval>:1:4 Expected ident but found ="
+        ));
+        assert!(text.contains("\nCaused by: org.openjdk.nashorn.internal.runtime.ParserException: <eval>:1:4 Expected ident but found =\nvar = 5;\n    ^"));
+    }
+
+    #[test]
+    fn quickjs_messages_are_put_in_nashorns_words() {
+        assert_eq!(
+            nashorn_message("cannot read property 'x' of undefined"),
+            "Cannot get property \"x\" of undefined"
+        );
+        assert_eq!(
+            nashorn_message("foo is not defined"),
+            "\"foo\" is not defined"
+        );
+        assert_eq!(nashorn_message("boom"), "boom");
+    }
+
     use super::*;
 
     #[test]

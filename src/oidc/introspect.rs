@@ -317,8 +317,8 @@ async fn introspect(
         }
         ctx.session_id = Some(stored.id.clone());
         tokens::load_mapper_inputs(&mut ctx).await?;
-        if tokens::apply_mappers(&ctx, &mut claims, Target::Introspection).is_err() {
-            return Err("mapper failure".into());
+        if let Err(failure) = tokens::apply_mappers(&ctx, &mut claims, Target::Introspection) {
+            return Err(failure.text().into());
         }
     }
     // `client_id`, `scope` dropped when blank, `username` when absent, `token_type`, `active`.

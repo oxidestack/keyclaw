@@ -46,7 +46,8 @@ pub const TESTSUITE_EVIDENCE: &[(&str, u64, u32)] = &[
 
 /// keyclaw's own script fixture JARs under `tests/fixtures/providers/`: `script-syntax-errors.jar` (sixteen
 /// mapper scripts that each fail to compile, deployed to read the oracle's Nashorn compile errors) and
-/// `script-browser-authenticators.jar` (a probe authenticator for the browser flow). Not upstream
+/// `script-browser-authenticators.jar` (a probe authenticator for the browser flow), and `script-mapper-runtime-errors.jar`
+/// and `script-saml-mapper-errors.jar` (mapper scripts that throw, answer null or do not compile). Not upstream
 /// artifacts; they share one `pom.properties` (the evidence) and differ in their descriptors.
 pub const SYNTAX_ERRORS_EVIDENCE: &[(&str, u64, u32)] = &[(
     "META-INF/maven/org.keycloak.tests/keycloak-rs-script-syntax-errors/pom.properties",
