@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by the Docker-bound CI scripts: ci/postgres-swap.sh, postgres-upgrade.sh, cluster.sh, mysql-schema.sh,
+# Sourced by the Docker-bound CI scripts: ci/postgres-swap.sh, postgres-docker.sh, postgres-upgrade.sh, cluster.sh, mysql-schema.sh,
 # scenario-docker.sh, old-suite-cli.sh and consumer-tests/testcontainers-keycloak/ci.sh.
 #
 # A GitHub Actions job ends at its `timeout-minutes` and the runner then discards the VM, but a job cancelled that way
