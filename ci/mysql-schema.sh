@@ -17,10 +17,14 @@
 #                          with --test-threads=1 (the test's header), whatever MYSQL_THREADS says. The tests return at
 #                          once, and cargo calls it a pass, when a variable is missing, so the script counts the
 #                          restarts of each server (the START command logs one to pool-restarts.log) and fails with none.
-#   MYSQL_SUITE=all        the three, the job `mysql-schema`'s setting: one cold build of the test
+#   MYSQL_SUITE=store      tests/mysql_store.rs: realms served from the database, the realm list's order against the
+#                          oracle's goldens, the scoped model reload. Run with --test-threads=1 (its header) and
+#                          KEYCLOAK_RS_CHECK_SCOPED=1 (debug builds compare the scoped rows with the whole tables),
+#                          whatever MYSQL_THREADS says.
+#   MYSQL_SUITE=all        the four, the job `mysql-schema`'s setting: one cold build of the test
 #                          binaries serves every run, which follow each other in the one job (schema first, then
 #                          failures with --nocapture); each keeps its own checks, and a failure of the first does not
-#                          hide the second's result (mysql_pool is the third group).
+#                          hide the second's result (mysql_pool is the third group, mysql_store the fourth).
 #
 #   bash ci/mysql-schema.sh      from the repository root, on a runner with Docker (the GitHub-hosted ubuntu-24.04) or a
 #                                workstation, Rust toolchain and submodules in place
@@ -55,12 +59,14 @@ DB_IMAGES=(${MYSQL_PULL_IMAGES:-mirror.gcr.io/mariadb:11.8 mirror.gcr.io/mysql:8
 SCHEMA_TARGETS=(--test mysql_schema --test mysql_start --test mysql_upgrade)
 FAILURES_TARGETS=(--test mysql_failures)
 POOL_TARGETS=(--test mysql_pool)
+STORE_TARGETS=(--test mysql_store)
 case $SUITE in
     schema) TARGETS=("${SCHEMA_TARGETS[@]}") ;;
     failures) TARGETS=("${FAILURES_TARGETS[@]}") ;;
     pool) TARGETS=("${POOL_TARGETS[@]}") ;;
-    all) TARGETS=("${SCHEMA_TARGETS[@]}" "${FAILURES_TARGETS[@]}" "${POOL_TARGETS[@]}") ;;
-    *) echo "MYSQL_SUITE is schema, failures, pool or all, not '$SUITE'" >&2; exit 2 ;;
+    store) TARGETS=("${STORE_TARGETS[@]}") ;;
+    all) TARGETS=("${SCHEMA_TARGETS[@]}" "${FAILURES_TARGETS[@]}" "${POOL_TARGETS[@]}" "${STORE_TARGETS[@]}") ;;
+    *) echo "MYSQL_SUITE is schema, failures, pool, store or all, not '$SUITE'" >&2; exit 2 ;;
 esac
 
 # `bash ci/mysql-schema.sh docker <args>`: the `docker` the suites call in the test run. It labels what they
@@ -231,6 +237,17 @@ run_pool_group() {
     done
     return $status
 }
+# mysql_store: a container per test like the first groups, but one thread and the scoped-read check.
+run_store_group() {
+    local status=0 before after
+    echo "KEYCLOAK_RS_MYSQL=1 KEYCLOAK_RS_CHECK_SCOPED=1 cargo test ${STORE_TARGETS[*]} -- --test-threads=1"
+    before=$(grep -cE 'mirror.gcr.io/(mariadb|mysql):' "$MYSQL_LOG_DIR/docker-created.log" || true)
+    KEYCLOAK_RS_CHECK_SCOPED=1 cargo test --locked --no-fail-fast "${STORE_TARGETS[@]}" -- --test-threads=1 || status=$?
+    after=$(grep -cE 'mirror.gcr.io/(mariadb|mysql):' "$MYSQL_LOG_DIR/docker-created.log" || true)
+    echo "mysql group mysql_store: $((after - before)) database containers"
+    [[ $((after - before)) -gt 0 ]] || { echo "no database container was started by mysql_store: its tests did not run" >&2; status=1; }
+    return $status
+}
 (
     worst=0
     if [[ $SUITE = schema || $SUITE = all ]]; then
@@ -241,6 +258,9 @@ run_pool_group() {
     fi
     if [[ $SUITE = pool || $SUITE = all ]]; then
         run_pool_group || { code=$?; [[ $worst -ne 0 ]] || worst=$code; }
+    fi
+    if [[ $SUITE = store || $SUITE = all ]]; then
+        run_store_group || { code=$?; [[ $worst -ne 0 ]] || worst=$code; }
     fi
     echo "$worst" > "$MYSQL_LOG_DIR/cargo-test.exit"
 ) > >(tee "$log") 2>&1 &
