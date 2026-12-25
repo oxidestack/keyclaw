@@ -1,0 +1,72 @@
+{
+  "note": "UserStorageManager.queryWithGracefulDegradation / countQueryWithGracefulDegradation (model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java:431-445 and its count twin): a user storage provider that throws (an LDAP provider whose server refuses the connection) is logged at WARN `User storage provider <class> failed during <query|count> operation. Continuing with other providers for graceful degradation. ...` and skipped: a user search and a count answer from the other providers, a lookup by exact username too. The `ModelException` names the query by its identity hash (`LDAPQuery@<hash>`), masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "org\\.keycloak\\.storage\\.ldap\\.idm\\.query\\.internal\\.LDAPQuery@[0-9a-f]+"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"ldapdown\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"name\": \"ldap-down\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://127.0.0.1:1\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"false\"], \"pagination\": [\"false\"]}}]}}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/ldapdown/users?search=foo",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/ldapdown/users/count?search=foo",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/ldapdown/users?username=foo&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        }
+      ]
+    }
+  ]
+}

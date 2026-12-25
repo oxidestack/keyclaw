@@ -88,6 +88,22 @@ impl Failure {
         Throwable::new(class, self.message())
     }
 
+    /// The failure as Java prints it: the `NamingException`'s `toString()` and, for a refused connection, the root
+    /// cause's line (`ConnectException`), which the log record shows as a `Caused by:` line. `address` is the
+    /// `host:port` JNDI names in a `CommunicationException`.
+    pub fn java_text(&self, address: &str) -> (String, Option<&'static str>) {
+        match self {
+            Failure::ConnectionFailed(_) => (
+                format!(
+                    "javax.naming.CommunicationException: {address} [Root exception is \
+                     java.net.ConnectException: Connection refused]"
+                ),
+                Some("java.net.ConnectException: Connection refused"),
+            ),
+            other => (other.thrown().stack_trace.trim_end().to_owned(), None),
+        }
+    }
+
     /// `LDAPServerCapabilitiesManager.getErrorCode`.
     pub fn error_code(&self) -> &'static str {
         match self {
