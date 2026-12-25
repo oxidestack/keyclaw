@@ -41,9 +41,13 @@ fn normalise(principal: &str) -> Option<(String, String)> {
 }
 
 /// The accepted client of `token` (`SPNEGOAuthenticator.authenticate`) against one provider's keytab.
-fn spnego(provider: &KerberosProvider, token: &[u8]) -> Option<super::Accepted> {
-    let path = provider.key_tab.as_deref()?;
-    let server = provider.server_principal.as_deref()?;
+fn spnego(
+    key_tab: Option<&str>,
+    server_principal: Option<&str>,
+    token: &[u8],
+) -> Option<super::Accepted> {
+    let path = key_tab?;
+    let server = server_principal?;
     let result = std::fs::read(path)
         .map_err(|e| super::Error(format!("{path}: {e}")))
         .and_then(|bytes| super::parse_keytab(&bytes))
@@ -139,19 +143,63 @@ async fn find_or_create(
     crate::users::by_id_in(&realm.id, &id).await
 }
 
-/// `UserStorageManager.getUserByCredential` for a Kerberos credential: each provider by priority validates the token
-/// (a token an earlier provider accepted is not validated again: Kerberos replay protection), until one finds the user.
+/// `UserStorageManager.getUserByCredential` for a Kerberos credential: each provider by priority (the `kerberos`
+/// components and the `ldap` ones with Kerberos authentication allowed) validates the token until one finds the user.
 pub async fn authenticate(realm: &Realm, token: &[u8]) -> Result<Outcome, String> {
-    let mut providers = enabled_kerberos(realm).await?;
-    providers.sort_by_key(|p| p.priority);
-    for provider in &providers {
-        let Some(accepted) = spnego(provider, token) else {
+    enum Source {
+        Kerberos(KerberosProvider),
+        Ldap(crate::ldap::KerberosSettings),
+    }
+    let mut sources: Vec<(i64, Source)> = enabled_kerberos(realm)
+        .await?
+        .into_iter()
+        .map(|p| (p.priority, Source::Kerberos(p)))
+        .collect();
+    sources.extend(
+        crate::ldap::providers(realm)
+            .iter()
+            .filter_map(crate::ldap::Provider::kerberos_settings)
+            .map(|k| (k.priority, Source::Ldap(k))),
+    );
+    sources.sort_by_key(|(priority, _)| *priority);
+    for (_, source) in &sources {
+        let (key_tab, server) = match source {
+            Source::Kerberos(p) => (p.key_tab.as_deref(), p.server_principal.as_deref()),
+            Source::Ldap(k) => (k.key_tab.as_deref(), k.server_principal.as_deref()),
+        };
+        let accepted = spnego(key_tab, server, token);
+        let Some(accepted) = accepted else {
             continue;
         };
         let Some((prefix, krb_realm)) = normalise(&accepted.principal) else {
             continue;
         };
-        if let Some(user) = find_or_create(realm, provider, &prefix, &krb_realm).await? {
+        let user = match source {
+            Source::Kerberos(p) => find_or_create(realm, p, &prefix, &krb_realm).await?,
+            Source::Ldap(k) => {
+                let principal = format!("{prefix}@{krb_realm}");
+                let Some(provider) = crate::ldap::providers(realm)
+                    .into_iter()
+                    .find(|p| p.component_id() == k.id)
+                else {
+                    continue;
+                };
+                match provider
+                    .kerberos_user(&prefix, &principal)
+                    .await
+                    .map_err(|e| match e {
+                        crate::users::UserError::Failed(m) => m,
+                        crate::users::UserError::Duplicate(d) => d.to_string(),
+                    })? {
+                    Some(crate::ldap::Found::Local(id)) => {
+                        crate::users::by_id_in(&realm.id, &id).await?
+                    }
+                    Some(crate::ldap::Found::Federated(user)) => Some(*user),
+                    None => None,
+                }
+            }
+        };
+        if let Some(user) = user {
             return Ok(Outcome::Authenticated {
                 user,
                 delegated: accepted.delegated,
