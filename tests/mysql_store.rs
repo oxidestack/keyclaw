@@ -408,3 +408,178 @@ fn mariadb_duplicate_creates_answer_as_the_oracle_does() {
 fn mysql_duplicate_creates_answer_as_the_oracle_does() {
     duplicate_creates_answer_as_the_oracle_does("mysql");
 }
+
+/// A chunked answer's body with its framing taken off (`http` hands the raw bytes back); a body that does not start
+/// with a chunk size is returned as it is.
+fn dechunked(body: &str) -> String {
+    let mut rest = body;
+    let mut out = String::new();
+    while let Some((size, tail)) = rest.split_once("\r\n") {
+        let Ok(n) = usize::from_str_radix(size.trim(), 16) else {
+            return body.to_owned();
+        };
+        if n == 0 {
+            break;
+        }
+        out.push_str(&tail[..n]);
+        rest = tail[n..].trim_start_matches("\r\n");
+    }
+    out
+}
+
+/// `GET /admin/realms` lists realms in the order of `select realm.id from RealmEntity realm`, which has no `ORDER BY`
+/// and which both vendors answer from the narrowest index holding `ID`, `IDX_REALM_MASTER_ADM_CLI`: the realms in the
+/// order of their `MASTER_ADMIN_CLIENT` (`tests/mysql/realm-order-<vendor>.golden.json`, recorded from Keycloak 26.5.3
+/// on mariadb:11.8 and mysql:8.4 by `tests/mysql/record-realm-order.sh`). Names that sort differently by name and by
+/// creation order, and a restart (the model is then loaded whole), make a sorted answer fail.
+fn realms_are_listed_in_the_oracles_order(vendor: &'static str) {
+    if !enabled() {
+        return;
+    }
+    let golden: serde_json::Value = serde_json::from_str(if vendor == "mariadb" {
+        include_str!("mysql/realm-order-mariadb.golden.json")
+    } else {
+        include_str!("mysql/realm-order-mysql.golden.json")
+    })
+    .unwrap();
+    assert_eq!(golden["order"], "master_admin_client");
+    assert_eq!(golden["matches"], true);
+    let server = Server::start(vendor);
+    let names = ["realm-c", "Realm-B", "realm-a", "Zeta", "alpha"];
+    let listed = |port: u16| -> Vec<String> {
+        let (status, body) = http(port, "GET", "/admin/realms", &bearer(port), None);
+        assert_eq!(status, 200, "list realms: {body}");
+        let body = dechunked(&body);
+        let list: Vec<serde_json::Value> =
+            serde_json::from_str(&body).unwrap_or_else(|e| panic!("list realms: {e}: {body}"));
+        list.iter()
+            .map(|r| r["realm"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let index_order = |server: &Server| -> Vec<String> {
+        server
+            .sql("SELECT NAME FROM REALM ORDER BY MASTER_ADMIN_CLIENT")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut failures: Vec<String> = Vec::new();
+    let first = run_rs_in(&server.args(), &ADMIN, &[], &mut |port| {
+        for name in names {
+            let body = serde_json::json!({"realm": name, "enabled": true}).to_string();
+            let (status, answer) = http(port, "POST", "/admin/realms", &bearer(port), Some(&body));
+            if status != 201 {
+                failures.push(format!("create {name}: {status} {answer}"));
+            }
+        }
+        let (got, want) = (listed(port), index_order(&server));
+        if got != want {
+            failures.push(format!(
+                "after the creates: {got:?}, the index order {want:?}"
+            ));
+        }
+        // A write to one realm keeps the order.
+        let (status, answer) = http(
+            port,
+            "PUT",
+            "/admin/realms/Zeta",
+            &bearer(port),
+            Some(r#"{"displayName":"Z"}"#),
+        );
+        if status != 204 {
+            failures.push(format!("PUT Zeta: {status} {answer}"));
+        }
+        let (got, want) = (listed(port), index_order(&server));
+        if got != want {
+            failures.push(format!("after a write: {got:?}, the index order {want:?}"));
+        }
+    });
+    assert!(first.started, "first start: {}", first.lines().join("\n"));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let mut restarted: Vec<String> = Vec::new();
+    let second = run_rs_in(&server.args(), &[], &[], &mut |port| {
+        restarted = listed(port);
+    });
+    assert!(
+        second.started,
+        "second start: {}",
+        second.lines().join("\n")
+    );
+    assert_eq!(restarted, index_order(&server), "after a restart");
+    // The scan is the oracle's: the same index.
+    let explain = server.sql("EXPLAIN SELECT ID FROM REALM");
+    assert!(
+        explain.contains(golden["index"].as_str().unwrap()),
+        "EXPLAIN SELECT ID FROM REALM: {explain}"
+    );
+}
+
+#[test]
+fn mariadb_realms_are_listed_in_the_oracles_order() {
+    realms_are_listed_in_the_oracles_order("mariadb");
+}
+
+#[test]
+fn mysql_realms_are_listed_in_the_oracles_order() {
+    realms_are_listed_in_the_oracles_order("mysql");
+}
+
+/// A write to one realm reloads that realm's rows only, not every realm's: the server's statement log (`general_log`)
+/// shows `REALM_ID IN (...)` reads of the model tables and no whole-table `SELECT ... FROM CLIENT`.
+fn a_write_reloads_only_the_realms_it_touched(vendor: &'static str) {
+    if !enabled() {
+        return;
+    }
+    let server = Server::start(vendor);
+    let mut failures: Vec<String> = Vec::new();
+    let mut scoped = 0usize;
+    let run = run_rs_in(&server.args(), &ADMIN, &[], &mut |port| {
+        for name in ["one", "two"] {
+            let body = serde_json::json!({"realm": name, "enabled": true}).to_string();
+            let (status, answer) = http(port, "POST", "/admin/realms", &bearer(port), Some(&body));
+            if status != 201 {
+                failures.push(format!("create {name}: {status} {answer}"));
+            }
+        }
+        server.sql("SET GLOBAL log_output = 'TABLE'");
+        server.sql("SET GLOBAL general_log = 'ON'");
+        server.sql("TRUNCATE mysql.general_log");
+        let (status, answer) = http(
+            port,
+            "PUT",
+            "/admin/realms/one",
+            &bearer(port),
+            Some(r#"{"displayName":"One"}"#),
+        );
+        if status != 204 {
+            failures.push(format!("PUT one: {status} {answer}"));
+        }
+        server.sql("SET GLOBAL general_log = 'OFF'");
+        let log = server.sql(
+            "SELECT CONVERT(argument USING utf8mb4) FROM mysql.general_log WHERE command_type = 'Query' OR command_type = 'Execute'",
+        );
+        for line in log.lines() {
+            let l = line.to_ascii_uppercase();
+            if l.starts_with("SELECT") && l.contains(" FROM `CLIENT`") {
+                if l.contains("REALM_ID IN (") {
+                    scoped += 1;
+                } else if !l.contains(" WHERE ") {
+                    failures.push(format!("a whole-table read after a write: {line}"));
+                }
+            }
+        }
+    });
+    assert!(run.started, "start: {}", run.lines().join("\n"));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(scoped > 0, "no scoped read of CLIENT in the statement log");
+}
+
+#[test]
+fn mariadb_a_write_reloads_only_the_realms_it_touched() {
+    a_write_reloads_only_the_realms_it_touched("mariadb");
+}
+
+#[test]
+fn mysql_a_write_reloads_only_the_realms_it_touched() {
+    a_write_reloads_only_the_realms_it_touched("mysql");
+}

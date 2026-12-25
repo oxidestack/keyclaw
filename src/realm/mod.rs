@@ -942,7 +942,7 @@ async fn reload_all() -> Result<(), String> {
         }
         crate::store::Backend::Database(crate::store::Database::MySql(store)) => {
             let tables = store.load(&MODEL_TABLES).await?;
-            install(&tables, RealmOrder::ById);
+            install(&tables, RealmOrder::Physical);
         }
         crate::store::Backend::Database(crate::store::Database::MsSql(store)) => {
             let tables = store.load(&MODEL_TABLES).await?;
@@ -1242,11 +1242,32 @@ async fn reload_some_rows(ids: &[&str], master: bool, keep: patch::Keep) -> Resu
             check_scoped_build(&tables, &full);
         }
         crate::store::Backend::Database(crate::store::Database::MySql(store)) => {
-            // The model tables whole (the scoped statement is PostgreSQL's), read and installed under the model's lock
-            // so a concurrent write cannot install an older model.
+            // Only the touched realms' rows, as PostgreSQL's; the realm list keeps the order of
+            // `select realm.id from RealmEntity realm`, which the database answers (`Store::load_realms`).
             let _model = MODEL_LOCK.lock().await;
-            let tables = store.load(&MODEL_TABLES).await?;
-            install_some(&tables, ids, master, keep, RealmOrder::ById);
+            let (order, tables) = store.load_realms(ids, master).await?;
+            // Debug builds check the scoped rows against the whole tables when `KEYCLOAK_RS_CHECK_SCOPED` is set (the
+            // whole read makes statements of its own, so it is opt-in, unlike PostgreSQL's single statement).
+            #[cfg(debug_assertions)]
+            let full = match std::env::var_os("KEYCLOAK_RS_CHECK_SCOPED") {
+                Some(_) => Some(store.load(&MODEL_TABLES).await?),
+                None => None,
+            };
+            if !install_physical(&tables, &order, ids, keep) {
+                // A realm in the table that the model does not serve yet (created without a reload): build them all.
+                let tables = store.load(&MODEL_TABLES).await?;
+                install_some(
+                    &tables,
+                    ids,
+                    master,
+                    patch::Keep::NOTHING,
+                    RealmOrder::Physical,
+                );
+            }
+            #[cfg(debug_assertions)]
+            if let Some(full) = full {
+                check_scoped_build(&tables, &full);
+            }
         }
         crate::store::Backend::Database(crate::store::Database::MsSql(store)) => {
             // Only the touched realms' rows, as PostgreSQL's; the realm list keeps the order of
@@ -1866,7 +1887,7 @@ pub(crate) async fn bootstrap_mysql(
         unreachable!("the MariaDB/MySQL store was installed above");
     };
     let tables = store.load(&MODEL_TABLES).await.map_err(sql)?;
-    install(&tables, RealmOrder::ById);
+    install(&tables, RealmOrder::Physical);
     crate::store::model_installed();
     Ok(())
 }
