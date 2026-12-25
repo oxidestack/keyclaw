@@ -100,7 +100,7 @@ jobs:
     name: upstream-storage-${{ matrix.target }}-${{ matrix.database }}
     needs: [plan, upstream-home]
     # The home job is skipped for a dispatch of the oracle; a skipped need must not skip this job.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (matrix.target != 'rs' || needs.upstream-home.result == 'success') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.upstream-home.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
