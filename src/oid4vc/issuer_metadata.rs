@@ -236,6 +236,19 @@ fn claims(scope: &ClientScope, format: &str) -> Vec<Json> {
     out
 }
 
+/// `KeyAttestationsRequired.parse` of a scope: present only when `vc.key_attestations_required` is true.
+pub(crate) fn key_attestations_required(
+    scope: &ClientScope,
+) -> Option<super::attestation::Required> {
+    attr(scope, "vc.key_attestations_required")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        .then(|| super::attestation::Required {
+            key_storage: attr(scope, "vc.key_attestations_required.key_storage").map(java_split),
+            user_authentication: attr(scope, "vc.key_attestations_required.user_authentication")
+                .map(java_split),
+        })
+}
+
 /// `SupportedCredentialConfiguration.parse`, written as Jackson writes it.
 fn supported_configuration(scope: &ClientScope) -> (String, Json) {
     let id = attr(scope, "vc.credential_configuration_id")

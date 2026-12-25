@@ -3,7 +3,7 @@
 //! credential identifier of a redeemed offer, the realm's `oid4vc` mappers of its client scope fill the claims, the
 //! format's builder and signer make the credential, and `jwt` proofs bind it to the holder's key.
 //!
-//! Request and response encryption are [`super::encryption`]'s. Not ported: attestation proofs and key attestation.
+//! Request and response encryption are [`super::encryption`]'s. Attestation proofs are [`super::attestation`]'s.
 
 use std::collections::HashSet;
 
@@ -92,6 +92,26 @@ pub async fn credential(request: &Request, name: &str) -> Option<Response> {
             super::http::error(Some(realm), 500, UNKNOWN_ERROR)
         }
     })
+}
+
+/// What `requestCredential` raises instead of returning: a `WebApplicationException` (its response) or an uncaught
+/// exception (its text).
+pub(crate) enum Raised {
+    Answer(Response),
+    Uncaught(String),
+}
+
+/// `OID4VCIssuerEndpoint.requestCredential(payload)` called in process (the old suite's run-on-server lambdas): the
+/// request carries the bearer token, the payload and its content type.
+pub(crate) async fn request_credential(
+    request: &Request,
+    realm: &Realm,
+) -> Result<Response, Raised> {
+    match run(request, realm).await {
+        Ok(r) => Ok(r),
+        Err(Stop::Answer(r)) => Err(Raised::Answer(r)),
+        Err(Stop::Uncaught(e)) => Err(Raised::Uncaught(e)),
+    }
 }
 
 /// `getErrorResponse(type, description)` as a `BadRequestException(Response)`.
@@ -1111,14 +1131,30 @@ async fn issue(
     if let Some((kind, proof)) = proof {
         match kind {
             "jwt" => {
-                let jwk = validate_jwt_proof(request, realm, scope, issuer, proof).await?;
+                let jwk = validate_jwt_proof(request, realm, issuer, proof).await?;
                 add_key_binding(&mut body, jwk);
             }
             _ => {
-                return Err(bad_message(
-                    realm,
-                    "Unable to validate proofs of type attestation",
-                ));
+                // `AttestationProofValidator.validateProof`: the first attested key binds the credential.
+                let required = issuer_metadata::key_attestations_required(scope);
+                let nonce = |n: &str| c_nonce_valid(request, realm, issuer, n);
+                match super::attestation::validate_proof(
+                    true,
+                    required.as_ref(),
+                    std::slice::from_ref(proof),
+                    &nonce,
+                    &super::attestation::trusted_keys(realm),
+                ) {
+                    Ok(keys) => add_key_binding(&mut body, jwk_json(&keys[0])),
+                    Err(super::attestation::Failure::InvalidNonce(_)) => {
+                        return Err(Stop::Answer(super::http::error(
+                            Some(realm),
+                            400,
+                            r#"{"error":"invalid_nonce","error_description":"The proofs parameter in the Credential Request uses an invalid nonce"}"#,
+                        )));
+                    }
+                    Err(_) => return Err(bad_message(realm, "Could not validate provided proof")),
+                }
             }
         }
     }
@@ -1149,12 +1185,24 @@ fn add_key_binding(body: &mut CredentialBody, jwk: Json) {
     }
 }
 
+/// `JwtProofValidator.validateSingleJwtProof` for the old suite's in-process lambdas: the proof's key, or `Err` when
+/// the proof is refused.
+pub(crate) async fn check_jwt_proof(
+    request: &Request,
+    realm: &Realm,
+    issuer: &str,
+    proof: &str,
+) -> Result<Json, ()> {
+    validate_jwt_proof(request, realm, issuer, proof)
+        .await
+        .map_err(|_| ())
+}
+
 /// `JwtProofValidator.validateProof` of one JWT proof: its key, header, audience, `iat` and `c_nonce`, then the
 /// signature. Any refusal is `Could not validate provided proof`, an invalid nonce its own error.
 async fn validate_jwt_proof(
     request: &Request,
     realm: &Realm,
-    scope: &ClientScope,
     issuer: &str,
     proof: &str,
 ) -> Result<Json, Stop> {
@@ -1190,7 +1238,6 @@ async fn validate_jwt_proof(
             "Missing binding key. JWT must contain either jwk or kid in header.",
         ));
     };
-    let _ = scope;
     // The payload.
     let claims: Value = serde_json::from_slice(&jws.content).map_err(|_| refused("payload"))?;
     let audience_ok = match claims.get("aud") {
@@ -1253,7 +1300,7 @@ fn jwk_json(jwk: &Value) -> Json {
 }
 
 /// `JwtCNonceHandler.verifyCNonce` for the credential endpoint's audience and the nonce endpoint as source.
-fn c_nonce_valid(_request: &Request, realm: &Realm, issuer: &str, nonce: &str) -> bool {
+pub(crate) fn c_nonce_valid(_request: &Request, realm: &Realm, issuer: &str, nonce: &str) -> bool {
     let Some(token) = verify::decode_by_kid(realm, nonce) else {
         return false;
     };
