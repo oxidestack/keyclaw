@@ -132,12 +132,13 @@ async fn find_or_create(
     let mut writes =
         crate::admin::users::ldap_import_writes(realm, &id, &provider.id, &imported).await?;
     if provider.update_profile_first_login {
-        for action in ["UPDATE_PROFILE"] {
-            writes.push(crate::store::Write::Insert {
-                table: "user_required_action",
-                values: vec![("user_id", json!(id)), ("required_action", json!(action))],
-            });
-        }
+        writes.push(crate::store::Write::Insert {
+            table: "user_required_action",
+            values: vec![
+                ("user_id", json!(id)),
+                ("required_action", json!("UPDATE_PROFILE")),
+            ],
+        });
     }
     backend.execute(&writes).await?;
     crate::users::by_id_in(&realm.id, &id).await
