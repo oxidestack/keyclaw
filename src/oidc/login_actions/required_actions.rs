@@ -783,8 +783,8 @@ pub fn next_action_after_authentication(
     headers: Headers,
     event: &mut EventBuilder,
     replace_history: bool,
-) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Response, String>>>> {
-    boxed(|| next_action_unboxed(phase, cookies, headers, event, replace_history))
+) -> impl std::future::Future<Output = Result<Response, String>> {
+    boxed(move || next_action_unboxed(phase, cookies, headers, event, replace_history))
 }
 
 async fn next_action_unboxed(
