@@ -135,6 +135,7 @@
 mod common;
 
 use common::BoundPorts;
+use common::capture::{Vars, capture, substitute};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -1357,38 +1358,6 @@ fn files_of(scenario: &Value) -> Vec<(String, Vec<u8>)> {
 /// Whether an invocation's steps name `{{self-url}}`; only those read the address back in outputs.
 fn names_self_url(invocation: &Value) -> bool {
     invocation["steps"].to_string().contains("{{self-url}}")
-}
-
-/// Values captured by an invocation's steps, by name.
-type Vars = std::collections::HashMap<String, String>;
-
-/// `{{name}}` in a step's path, headers and body becomes the value an earlier step of the invocation captured.
-fn substitute(step: &Value, vars: &Vars) -> Value {
-    let mut step = step.clone();
-    if vars.is_empty() {
-        return step;
-    }
-    let fill = |s: &str| {
-        let mut s = s.to_owned();
-        for (k, v) in vars {
-            s = s.replace(&format!("{{{{{k}}}}}"), v);
-        }
-        s
-    };
-    for field in ["path", "headers", "body"] {
-        if let Some(v) = step.get_mut(field) {
-            common::walk_strings(v, &fill);
-        }
-    }
-    step
-}
-
-/// A step's `capture`: `{"name": "regex"}` takes the regex's first group over the raw answer body (before any
-/// normalisation), `{"name": {"header": ..., "regex": ...}}` over the values of a response header (cookies, a
-/// `Location` code); the value is kept for later steps, a regex without a match captures nothing. The oracle
-/// suite's capture (`common::capture`).
-fn capture(step: &Value, result: &Value, vars: &mut Vars) {
-    common::capture::capture(step, result, vars);
 }
 
 /// A step that acts on the running server's surroundings instead of sending a request.
