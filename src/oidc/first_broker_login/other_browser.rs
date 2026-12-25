@@ -308,7 +308,11 @@ async fn webauthn(
         return Err(unsupported(id, "without a user"));
     };
     if user.credentials.iter().any(|c| c.kind == kind) {
-        return Err(unsupported(id, "for a user with such a credential"));
+        // The second factor's form; the passwordless one for a user with a passkey is the standalone form, not ported.
+        return match kind {
+            "webauthn" => super::existing::webauthn_form(run, e).await,
+            _ => Err(unsupported(id, "for a user with such a credential")),
+        };
     }
     // The passwordless factory allows no setup (`isUserSetupAllowed`).
     let action = "webauthn-register";

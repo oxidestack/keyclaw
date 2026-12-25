@@ -25,6 +25,7 @@ use crate::oidc::Params;
 use crate::oidc::browser;
 use crate::oidc::login_actions::otp_form as otp_form_impl;
 use crate::oidc::login_actions::required_actions;
+use crate::oidc::login_actions::reset_credentials;
 use crate::realm::model::Execution;
 use crate::theme::login_forms::{AttributeValue, AuthView, FormMessage, MessageType, Page};
 use crate::users::User;
@@ -745,7 +746,8 @@ const PASSWORDLESS: &str = "webauthn-passwordless";
 
 /// `WebAuthnConditionalUIAuthenticator.action` on the re-authentication form: a verified passkey makes its user the
 /// flow's (`context.setUser`, `context.success(webauthn-passwordless)`); a failure answers the form's login page
-/// with the error (`createLoginForm`, the superclass's: no re-authentication info and no registration switch).
+/// with the error (`createLoginForm`, the superclass's: no re-authentication info and no registration switch, the
+/// brokers but the one being linked).
 async fn passkey_action(
     run: &mut Run<'_>,
     e: &Execution,
@@ -764,10 +766,16 @@ async fn passkey_action(
         passkeys::Action::Failed(case) | passkeys::Action::FailedUser(case, _) => {
             let attributes = conditional_ui(run, None).await?;
             let realm = run.realm;
+            let alias = run.context.alias();
+            let first_broker_path = run.path;
             let response = super::form_page(run, &e.id, Page::Login, |forms| {
                 forms.attributes.extend(attributes);
-                // The superclass's `createLoginForm`: every broker, the linked one too.
-                forms.identity_providers = browser::login_providers(realm);
+                // The superclass's `createLoginForm`: `IdentityProviderBean.getExistingIDP` leaves out the broker
+                // the user came with (no user yet, on the first broker login path).
+                forms.identity_providers = browser::login_providers(realm)
+                    .into_iter()
+                    .filter(|p| first_broker_path != PATH || p.alias != alias)
+                    .collect();
                 forms.messages = vec![FormMessage {
                     field: None,
                     message: case.to_owned(),
@@ -1219,4 +1227,197 @@ pub(super) async fn otp_action(
             }))
         }
     }
+}
+
+/// The flow's user for a second factor, `requiresUser`.
+async fn second_factor_user(run: &Run<'_>, id: &str) -> Result<User, String> {
+    flow_user(run)
+        .await?
+        .ok_or_else(|| format!("AuthenticationFlowException: {id} without a user"))
+}
+
+/// `DefaultAuthenticationFlow.processSingleFlowExecutionModel` for a second factor the user has no credential for: a
+/// `REQUIRED` form whose setup is allowed adds the required action to the tab and succeeds; any other execution (an
+/// alternative, or a setup the realm disabled) throws `CREDENTIAL_SETUP_REQUIRED`, which an alternative catches.
+fn setup_required(
+    run: &mut Run<'_>,
+    e: &Execution,
+    action: &str,
+    enabled: bool,
+) -> Result<Walked, String> {
+    if e.requirement == 0 && enabled {
+        if !run.state.required_actions.iter().any(|a| a == action) {
+            run.state.required_actions.push(action.to_owned());
+        }
+        mark_completed(run.state, &e.id);
+        return Ok(Walked::Successful);
+    }
+    Err(flow_exception(FlowError::CredentialSetupRequired, ""))
+}
+
+/// `WebAuthnAuthenticator.authenticate` (`webauthn-authenticate.ftl`) for the flow's user who has a `webauthn`
+/// credential.
+pub(super) async fn webauthn_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
+    let user = second_factor_user(run, &e.id).await?;
+    let response = webauthn_page(run, &e.id, &user, None).await;
+    Ok(Walked::Challenge(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
+}
+
+/// `webauthn-authenticate.ftl` with a new challenge, or `webauthn-error.ftl` for a refused assertion.
+async fn webauthn_page(
+    run: &mut Run<'_>,
+    execution: &str,
+    user: &User,
+    error: Option<&'static str>,
+) -> Response {
+    use crate::oidc::login_actions::passkeys;
+    let attributes = if error.is_some() {
+        passkeys::error_attributes(Some(user), false)
+    } else {
+        passkeys::authenticate_attributes(run.request, run.realm, run.state, Some(user), false)
+    };
+    let attempted = run.tab.attempted_username.clone();
+    let username = user.username.clone();
+    let page = if error.is_some() {
+        Page::LoginWebauthnError
+    } else {
+        Page::LoginWebauthn
+    };
+    super::form_page(run, execution, page, |forms| {
+        forms.attributes.extend(attributes);
+        forms.auth = AuthView {
+            // `getAttemptedUsername`: the attempted username, else the flow user's.
+            attempted_username: attempted.or(Some(username)),
+            show_username: true,
+            show_try_another_way_link: forms.auth.show_try_another_way_link,
+            ..AuthView::default()
+        };
+        if let Some(case) = error {
+            // `setError(errorCase, "")`: the message's `{0}` is the empty string.
+            forms.messages = vec![FormMessage {
+                field: None,
+                message: case.to_owned(),
+                parameters: vec![String::new()],
+            }];
+            forms.message_type = MessageType::Error;
+        }
+    })
+    .await
+}
+
+/// `WebAuthnAuthenticator.action` as the second factor: a refused assertion answers `webauthn-error.ftl`, a verified
+/// one completes the execution.
+pub(super) async fn webauthn_action(
+    run: &mut Run<'_>,
+    e: &Execution,
+) -> Result<Option<Challenge>, String> {
+    use crate::oidc::login_actions::passkeys;
+    let user = second_factor_user(run, &e.id).await?;
+    let posted = Params(crate::oidc::form(run.request));
+    let outcome = passkeys::second_factor_action(
+        run.request,
+        run.realm,
+        run.state,
+        &posted,
+        run.event,
+        user.clone(),
+    )
+    .await?;
+    match outcome {
+        passkeys::Action::Success(_) => {
+            mark_completed(run.state, &e.id);
+            Ok(None)
+        }
+        passkeys::Action::Failed(case) | passkeys::Action::FailedUser(case, _) => {
+            let response = webauthn_page(run, &e.id, &user, Some(case)).await;
+            Ok(Some(Challenge {
+                execution: e.id.clone(),
+                response,
+            }))
+        }
+        passkeys::Action::Attempted => Err("the webauthn form attempted without a user".into()),
+    }
+}
+
+/// `RecoveryAuthnCodesFormAuthenticator.authenticate`: `login-recovery-authn-code-input.ftl` for a user with
+/// recovery codes; a `REQUIRED` form for a user without them sets up through `CONFIGURE_RECOVERY_AUTHN_CODES`.
+pub(super) async fn recovery_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
+    let user = second_factor_user(run, &e.id).await?;
+    if reset_credentials::recovery_credential(&user).is_none() {
+        let enabled = browser::required_action_enabled(run.realm, "CONFIGURE_RECOVERY_AUTHN_CODES");
+        return setup_required(run, e, "CONFIGURE_RECOVERY_AUTHN_CODES", enabled);
+    }
+    let response = recovery_page(run, &e.id, &user, None).await;
+    Ok(Walked::Challenge(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
+}
+
+/// `login-recovery-authn-code-input.ftl`: the number of the user's next code, an error on the input.
+async fn recovery_page(
+    run: &mut Run<'_>,
+    execution: &str,
+    user: &User,
+    error: Option<(&str, &str)>,
+) -> Response {
+    let number = reset_credentials::recovery_credential(user)
+        .and_then(|c| reset_credentials::next_recovery_code_number(&c.secret_data));
+    let attempted = run.tab.attempted_username.clone();
+    let username = user.username.clone();
+    let error = error.map(|(f, m)| (f.to_owned(), m.to_owned()));
+    super::form_page(run, execution, Page::LoginRecoveryAuthnCodeInput, |forms| {
+        forms.recovery_input_number = number;
+        forms.auth = AuthView {
+            attempted_username: attempted.or(Some(username)),
+            show_username: true,
+            show_try_another_way_link: forms.auth.show_try_another_way_link,
+            ..AuthView::default()
+        };
+        if let Some((field, message)) = error {
+            forms.messages = vec![FormMessage {
+                field: Some(field),
+                message,
+                parameters: Vec::new(),
+            }];
+            forms.message_type = MessageType::Error;
+        }
+    })
+    .await
+}
+
+/// `RecoveryAuthnCodesFormAuthenticator.action`: a wrong or blank code renders the form again with its error.
+pub(super) async fn recovery_action(
+    run: &mut Run<'_>,
+    e: &Execution,
+) -> Result<Option<Challenge>, String> {
+    let mut user = second_factor_user(run, &e.id).await?;
+    let posted = Params(crate::oidc::form(run.request));
+    let answer = reset_credentials::recovery_codes_action(
+        run.realm,
+        run.request,
+        run.state,
+        &mut user,
+        &posted,
+        run.event,
+    )
+    .await?;
+    let Some(messages) = answer else {
+        mark_completed(run.state, &e.id);
+        return Ok(None);
+    };
+    let first = messages.into_iter().next();
+    let field = match first.as_ref().and_then(|m| m.field.as_deref()) {
+        Some("username") => "username",
+        _ => "recoveryCodeInput",
+    };
+    let message = first.map(|m| m.message).unwrap_or_default();
+    let response = recovery_page(run, &e.id, &user, Some((field, &message))).await;
+    Ok(Some(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
 }
