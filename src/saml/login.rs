@@ -180,6 +180,15 @@ fn attribute_type(mapper: &ProtocolMapper) -> Attribute {
     }
 }
 
+/// `LOGGER.error("Error during execution of ProtocolMapper script", ex)` of `ScriptBasedMapper`.
+fn log_script_error(exception: &str) {
+    crate::logging::request_record(
+        crate::logging::Level::Error,
+        "org.keycloak.protocol.saml.mappers.ScriptBasedMapper",
+        &format!("Error during execution of ProtocolMapper script: {exception}"),
+    );
+}
+
 /// `ScriptBasedMapper.transformAttributeStatement` of the deployed script `id`: an array or list result is one
 /// attribute with all values (`single`) or one attribute per value; any other result is one value by `toString()`; a
 /// script that fails (or answers `null`) leaves an attribute without a value after the logged error.
@@ -188,21 +197,25 @@ fn script_attributes(
     m: &ProtocolMapper,
     ctx: &crate::oidc::tokens::Context<'_>,
     out: &mut Vec<Attribute>,
-) {
-    use crate::scripts::Value as Js;
+) -> Result<(), Failure> {
+    use crate::scripts::{Failure as Fail, Value as Js};
     let Some(script) = crate::providers::scripts::saml_mapper(id) else {
-        return;
+        return Ok(());
     };
     let bindings = crate::scripts::oidc_bindings(ctx.user, ctx.realm);
-    let value = match crate::scripts::eval(&script.code, &bindings) {
-        Ok(Js::Null) => None,
-        Ok(value) => Some(value),
-        Err(e) => {
-            crate::logging::request_record(
-                crate::logging::Level::Error,
-                "org.keycloak.protocol.saml.mappers.ScriptBasedMapper",
-                &format!("Error during execution of ProtocolMapper script: {e}"),
+    let name = format!("attribute-mapper-script_{}", m.name);
+    let value = match crate::scripts::eval_named(&name, &script.code, &bindings) {
+        // `prepareEvaluatableScript` sits outside the `try`: the compilation failure reaches `KeycloakErrorHandler`.
+        Err(Fail::Compile(exception)) => return Err(Failure::Caught(exception)),
+        Ok(Js::Null) => {
+            log_script_error(
+                "java.lang.NullPointerException: Cannot invoke \"Object.getClass()\" because \"attributeValue\" is null",
             );
+            None
+        }
+        Ok(value) => Some(value),
+        Err(Fail::Execution(exception)) => {
+            log_script_error(&exception);
             None
         }
     };
@@ -237,6 +250,20 @@ fn script_attributes(
             values: vec![text(&other)],
             ..attribute_type(m)
         }),
+    }
+    Ok(())
+}
+
+/// Why the attribute statement was not built: an exception `SamlProtocol.authenticated` catches (`failed`, the error
+/// page) or any other failure.
+enum Failure {
+    Caught(String),
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(e: String) -> Self {
+        Self::Other(e)
     }
 }
 
@@ -274,7 +301,7 @@ async fn attributes(
     client: &Client,
     user: &User,
     sid: &str,
-) -> Result<Mapped, String> {
+) -> Result<Mapped, Failure> {
     let role_ids = crate::oidc::verify::user_role_ids(user).await?;
     let mut ctx = crate::oidc::tokens::Context::new(realm, client, user, &role_ids, None, "ac");
     let mappers = saml_mappers(&ctx);
@@ -390,7 +417,7 @@ async fn attributes(
                 });
             }
             id if crate::providers::scripts::saml_mapper(id).is_some() => {
-                script_attributes(id, m, &ctx, &mut out);
+                script_attributes(id, m, &ctx, &mut out)?;
             }
             _ => {}
         }
@@ -530,7 +557,16 @@ pub async fn authenticated(
         attributes: Vec::new(),
         extra_audiences: Vec::new(),
     };
-    let mapped = attributes(realm, client, user, sid).await?;
+    let mapped = match attributes(realm, client, user, sid).await {
+        Ok(mapped) => mapped,
+        Err(Failure::Caught(e)) => {
+            log_failed(&e);
+            return Ok(failed_to_process(
+                request, realm, client, tab, headers, html,
+            ));
+        }
+        Err(Failure::Other(e)) => return Err(e),
+    };
     login.attributes = mapped.attributes;
     login.extra_audiences = mapped.audiences;
     // `buildArtifactAuthenticatedResponse`: the unsigned response kept, an artifact sent; the resolve signs it.

@@ -545,8 +545,8 @@ async fn authenticate<'a>(
                 aud: aud.clone(),
                 ..Claims::default()
             };
-            if tokens::apply_mappers(&ctx, &mut claims, Target::Introspection).is_err() {
-                return Err("mapper failure".into());
+            if let Err(failure) = tokens::apply_mappers(&ctx, &mut claims, Target::Introspection) {
+                return Err(failure.text().into());
             }
             aud = claims.aud;
             roles = claims

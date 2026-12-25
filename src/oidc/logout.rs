@@ -399,7 +399,7 @@ pub async fn backchannel_logout_requests(
             &crate::crypto::secure_uuid(),
             now,
         )
-        .map_err(|_| "mapper failure".to_owned())?;
+        .map_err(tokens::MapperFailure::text)?;
         // `session.getContext().setClient(resource)`: the ID token algorithm of the receiving client.
         let alg = password::signature_algorithm(realm, client, "id.token.signed.response.alg");
         let logout_token = password::sign(realm, &alg, "logout+jwt", &token.to_json())?;

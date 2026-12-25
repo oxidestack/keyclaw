@@ -432,8 +432,8 @@ async fn issue_user_info(
     ctx.session_id = Some(stored.id.clone());
     tokens::load_mapper_inputs(&mut ctx).await?;
     let mut info = Claims::default();
-    if tokens::apply_mappers(&ctx, &mut info, Target::UserInfo).is_err() {
-        return Err("mapper failure".into());
+    if let Err(failure) = tokens::apply_mappers(&ctx, &mut info, Target::UserInfo) {
+        return Err(failure.text().into());
     }
     let jwe = super::authorize::response_jwe::encrypt_by;
     let userinfo = &super::authorize::response_jwe::USERINFO;
