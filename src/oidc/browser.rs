@@ -1070,10 +1070,14 @@ fn walk_level<'a>(
     }
     let alternatives: Vec<&Execution> =
         enabled.into_iter().filter(|e| e.requirement == 2).collect();
-    if alternatives
+    if let Some(done) = alternatives
         .iter()
-        .any(|e| ctx.completed.contains(&e.id.as_str()))
+        .find(|e| ctx.completed.contains(&e.id.as_str()))
     {
+        // A Kerberos login ahead of the walk sets the user like the pass-through (see `run`).
+        if matches!(done.authenticator.as_deref(), Some(PASSTHROUGH | SPNEGO)) {
+            reach_pass_through(ctx);
+        }
         return Some(Walked::Successful);
     }
     let resumed = alternatives.iter().position(|e| holds_completed(e, ctx));

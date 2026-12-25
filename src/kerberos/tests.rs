@@ -116,9 +116,9 @@ fn ap_req(server_key_etype: i32, ctime: i64, delegate: bool) -> Vec<u8> {
             tr_type: ExplicitContextTag0(int(0)),
             contents: ExplicitContextTag1(OctetStringAsn1(vec![])),
         }),
-        auth_time: ExplicitContextTag5(time(NOW - 60)),
+        auth_time: ExplicitContextTag5(time(ctime - 60)),
         starttime: Optional(None),
-        endtime: ExplicitContextTag7(time(NOW + 3600)),
+        endtime: ExplicitContextTag7(time(ctime + 3600)),
         renew_till: Optional(None),
         caddr: Optional(None),
         authorization_data: Optional(None),
@@ -259,4 +259,41 @@ fn keytab_of_the_upstream_test_suite_parses() {
             .all(|e| e.name == "HTTP/localhost" && e.realm == "KEYCLOAK.ORG")
     );
     assert_eq!(entries[4].key.len(), 32);
+}
+
+/// Writes a keytab and a fresh `Negotiate` token into `$KERBEROS_DUMP` (a directory), for driving a running server by hand.
+#[test]
+#[ignore]
+fn dump_token_for_manual_runs() {
+    use base64::Engine as _;
+    let Ok(dir) = std::env::var("KERBEROS_DUMP") else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let mut entry = Vec::new();
+    entry.extend(2u16.to_be_bytes());
+    for s in ["KEYCLOAK.ORG", "HTTP", "localhost"] {
+        entry.extend((s.len() as u16).to_be_bytes());
+        entry.extend(s.as_bytes());
+    }
+    entry.extend(1i32.to_be_bytes());
+    entry.extend(0i32.to_be_bytes());
+    entry.push(3);
+    entry.extend(18u16.to_be_bytes());
+    entry.extend(32u16.to_be_bytes());
+    entry.extend(SERVER_KEY);
+    entry.extend(3u32.to_be_bytes());
+    let mut keytab = vec![5, 2];
+    keytab.extend((entry.len() as i32).to_be_bytes());
+    keytab.extend(entry);
+    std::fs::write(format!("{dir}/http.keytab"), keytab).unwrap();
+    let token = spnego_token(&ap_req(18, now, false));
+    std::fs::write(
+        format!("{dir}/token.b64"),
+        base64::engine::general_purpose::STANDARD.encode(token),
+    )
+    .unwrap();
 }
