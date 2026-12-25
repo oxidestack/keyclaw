@@ -35,6 +35,9 @@
 //!   envelope around it (or, with `"ready": "http"`, once its main port answers) and its `steps` ran; the others run to their exit. All invocations share the home, so a `build`
 //!   persists for a later `start --optimized`.
 //! - `mask`: regexes whose matches become `<masked>`.
+//! - `exit_only` on an invocation (a string naming why): only the exit code is compared with the oracle's, for a
+//!   launcher setting that configures the JVM (`--debug`, `PRINT_ENV`): the oracle's JVM prints its own lines for it,
+//!   keyclaw has no JVM and prints a warning that it ignores it. Each use is a row in `docs/divergences.md`.
 //! - `unordered_stdout` on an invocation compares its stdout lines as a sorted list; each use is a row in
 //!   `docs/divergences.md`.
 //! - A step may `capture` values from its raw answer body (`{"token": "\"access_token\":\"([^\"]+)\""}`, the first
@@ -2399,7 +2402,12 @@ async fn process_scenarios_match_the_oracle() {
                     }
                 }
             }
-            for field in ["exit", "stdout", "stderr", "steps", "read_files", "syslog"] {
+            let fields: &[&str] = if invocation["exit_only"].is_string() {
+                &["exit"]
+            } else {
+                &["exit", "stdout", "stderr", "steps", "read_files", "syslog"]
+            };
+            for field in fields {
                 if want[field] != got[field] {
                     failures.push(format!(
                         "{name} invocation {i} {field}:\n  oracle:      {}\n  keyclaw: {}",
