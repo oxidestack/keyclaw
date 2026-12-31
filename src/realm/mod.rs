@@ -79,6 +79,16 @@ impl<'a> Row<'a> {
     }
 }
 
+/// A client scope's attributes. A row whose value is `NULL` is no attribute, as to Keycloak's entity (`getAttribute`
+/// answers null and the representation leaves it out); Oracle stores a value written empty that way.
+fn client_scope_attributes(tables: &Tables, scope_id: &str) -> HashMap<String, String> {
+    tables
+        .rows_where("client_scope_attributes", "scope_id", scope_id)
+        .iter()
+        .filter_map(|a| Some((a.str("name").to_owned(), a.opt("value")?.to_owned())))
+        .collect()
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Tables(pub Vec<Table>);
 
@@ -648,11 +658,7 @@ impl Realm {
                             name: s.str("name").to_owned(),
                             description: s.opt("description").map(str::to_owned),
                             protocol: s.opt("protocol").map(str::to_owned),
-                            attributes: tables
-                                .rows_where("client_scope_attributes", "scope_id", sid)
-                                .iter()
-                                .map(|a| (a.str("name").to_owned(), a.str("value").to_owned()))
-                                .collect(),
+                            attributes: client_scope_attributes(tables, sid),
                             mappers: mappers.remove(sid).unwrap_or_default(),
                             scope_mappings: tables
                                 .rows_where("client_scope_role_mapping", "scope_id", sid)
