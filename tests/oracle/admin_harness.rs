@@ -14,6 +14,9 @@ use crate::postgres_support::*;
 use serde_json::Value;
 use std::time::Duration;
 
+/// Set by `tests/oracle_swap.rs` for a start of the oracle without the bootstrap admin.
+pub static NO_BOOTSTRAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn port() -> Option<u16> {
     oracle_support::port()
 }
@@ -30,6 +33,14 @@ impl Db {
         Db {
             inner: oracle_support::Db::new(port),
         }
+    }
+
+    /// A fresh user called `name`, dropped with the value. One change set's checksum names the schema, so two
+    /// databases hold equal `DATABASECHANGELOG` rows only under one name.
+    pub fn named(port: u16, name: &str) -> Db {
+        let mut inner = oracle_support::Db::named(port, Some(name.to_owned()));
+        inner.keep = false;
+        Db { inner }
     }
 
     pub fn name(&self) -> &str {
@@ -211,14 +222,18 @@ pub fn oracle_full(
     let _ = o.remote(&format!("docker rm -f -v {ORACLE} >/dev/null 2>&1"));
     let run = format!(
         "docker run -d --name {ORACLE} --network host {} -v {}:/opt/keycloak/providers:ro -e KC_DB=oracle -e {} \
-         -e KC_DB_USERNAME={} -e KC_DB_PASSWORD=kc -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
-         -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin {image} start-dev --db=oracle --http-port={http} --http-management-port={} {}",
+         -e KC_DB_USERNAME={} -e KC_DB_PASSWORD=kc {bootstrap} {image} start-dev --db=oracle --http-port={http} --http-management-port={} {}",
         workdir.map(|w| format!("-w {w}")).unwrap_or_default(),
         quote(providers),
         quote("KC_DB_URL=jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1"),
         db.name(),
         http + 1000,
-        extra.join(" ")
+        extra.join(" "),
+        bootstrap = if NO_BOOTSTRAP.load(std::sync::atomic::Ordering::SeqCst) {
+            ""
+        } else {
+            "-e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin"
+        }
     );
     let (ok, text) = o.remote(&run);
     assert!(ok, "docker run of the oracle: {text}");
