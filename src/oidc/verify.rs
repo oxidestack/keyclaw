@@ -449,6 +449,14 @@ async fn transient_session(
     if !user_enabled(realm, &user).await? {
         return Ok(Err(USER_DISABLED));
     }
+    // `attachAuthenticationSession`: the single-request session's `createAuthenticationSession` puts itself into the
+    // context (`RootAuthenticationSessionAdapter.java:157`). keyclaw keeps none here, so the ids are made up for
+    // the MDC, their only reader.
+    for (key, len) in [("authenticationSessionId", 18), ("authenticationTabId", 8)] {
+        if crate::logging::mdc_wants(key) {
+            crate::logging::mdc_request_put(key, Some(&crypto::secure_id_b64(len)));
+        }
+    }
     let now = crate::clock::seconds(now_ms);
     Ok(Ok(StoredSession {
         id: crypto::uuid_v4(),
