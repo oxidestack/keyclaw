@@ -36,10 +36,17 @@ fn golden() -> String {
     format!("{head}-- MIGRATION_MODEL\nTAG|{version}\n-- database\n{db}")
 }
 
+/// The user the goldens were recorded under, fresh and dropped at the end: one change set's checksum names the schema.
+fn recording_user(port: u16) -> Db {
+    let mut db = Db::named(port, Some("KEYCLOAK".into()));
+    db.keep = false;
+    db
+}
+
 #[test]
 fn schema_equals_the_oracles() {
     let Some(port) = port() else { return };
-    let db = Db::new(port);
+    let db = recording_user(port);
     let first = db.run(&[]);
     assert!(first.started, "{first:?}");
     let after_first = mask_generated_names(&db.dump());
@@ -80,7 +87,7 @@ fn normalise(script: &str, user: &str) -> String {
 #[test]
 fn manual_export_equals_the_oracles_script() {
     let Some(port) = port() else { return };
-    let db = Db::new(port);
+    let db = recording_user(port);
     let file = std::env::temp_dir().join(format!(
         "kc1275-export-{}-{}.sql",
         std::process::id(),
