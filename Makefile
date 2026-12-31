@@ -119,7 +119,7 @@ oracle-stop:
 # oracle's index; the binary is cross-compiled); empty builds the Docker host's own. A multi-platform tag
 # needs Docker's containerd image store. The provenance labels name this repository's remote, commit and build time.
 # PLATFORM (the test targets' one platform) does not feed PLATFORMS: testing a platform never rebuilds the tag.
-SUBMODULES := upstream/keycloak crates/h2-rs crates/freemarker-rs crates/java-compat-rs crates/client-cli-rs
+SUBMODULES := upstream/keycloak crates/h2-rs crates/freemarker-rs crates/java-compat-rs crates/client-cli-rs crates/jgroups-rs
 PLATFORMS ?=
 IMAGE_SOURCE ?= $(patsubst %.git,%,$(shell git remote get-url $$(git remote | head -n 1) 2>/dev/null))
 image:
