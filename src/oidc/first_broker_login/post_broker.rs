@@ -280,6 +280,8 @@ async fn process(
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
         forwarded_info: None,
+        pending_error: None,
+        ldap_email_refused: false,
     };
     let result = Box::pin(super::drive(
         &mut run,

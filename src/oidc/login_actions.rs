@@ -999,7 +999,7 @@ async fn process(
                     message,
                 }
             }
-            passkeys::Action::Attempted => {
+            passkeys::Action::Attempted(_) => {
                 // `context.attempted()` on a required form: the flow ends without a user, its execution reset.
                 tab.execution = None;
                 headers.cookies(cookies);
@@ -2119,7 +2119,7 @@ async fn webauthn(
             save(&mut root, tab);
             return Ok(response);
         }
-        passkeys::Action::Attempted => {
+        passkeys::Action::Attempted(_) => {
             // `context.attempted()`: `processFlow` on over the other alternatives.
             let mut done = completed_executions(&root.id, &tab.tab_id);
             done.push(format!(

@@ -46,7 +46,7 @@ pub(super) fn is_attempted(run: &Run<'_>, id: &str) -> bool {
     attempted(run).iter().any(|c| c == id)
 }
 
-fn processed(run: &Run<'_>, e: &Execution) -> bool {
+pub(super) fn processed(run: &Run<'_>, e: &Execution) -> bool {
     completed(run.state).iter().any(|c| *c == e.id) || is_attempted(run, &e.id)
 }
 
