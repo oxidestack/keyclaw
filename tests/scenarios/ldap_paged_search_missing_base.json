@@ -1,0 +1,57 @@
+{
+  "note": "A paged user search whose usersDn the directory does not hold (NameNotFoundException at the search, not while the pagination is initialised): LDAPStorageProvider.paginatedSearchLDAP lets the failure out while the answer is written.",
+  "ldap": "ldap/default-users.ldif",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"nobase\", \"realm\": \"nobase\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"nobase-ldap\", \"name\": \"nobase-ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=Nope,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"false\"], \"pagination\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nobase/users?search=foo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nobase/users?username=foo&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

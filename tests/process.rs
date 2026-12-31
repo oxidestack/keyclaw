@@ -75,8 +75,8 @@
 //!   embedded ApacheDS, bind `uid=admin,ou=system` / `secret`, as `tests/oracle.rs`'s `ldap`) seeded from the LDIF for the
 //!   invocation's lifetime; its address is `{{ldap-host}}` (`host.docker.internal` for containers, `127.0.0.1` for
 //!   keyclaw) and `{{ldap-port}}` in the invocation's steps, and `{{ldap-host}}:{{ldap-port}}` in any output stands for
-//!   it. Steps drive the admin REST API (provider creation, `triggerFullSync`), so the sync's log records are compared
-//!   like any other; the sidecar is removed when the invocation ends. Needs Docker.
+//!   it (its `ldaps` port is `{{ldap-tls-port}}`). Steps drive the admin REST API (provider creation,
+//!   `triggerFullSync`), so the sync's log records are compared like any other; the sidecar is removed when the invocation ends. Needs Docker.
 //!   An LDAP map in a record (`LDAP Configuration: {k=[v], ...}`, `attributes from LDAP: {k=[v], ...}`) is a Java
 //!   `HashMap`'s print: its entries are compared sorted ([`ldap_maps_as_sets`]).
 //! - A step's `port` may also be `https` (the oracle's 8443, published like the other two; keyclaw's ephemeral HTTPS
@@ -1020,8 +1020,9 @@ struct Outcome {
     endpoint: Option<String>,
     /// The `smtp` sink's `host:port`, turned back into `{{smtp-host}}:{{smtp-port}}` in every output.
     smtp: Option<String>,
-    /// The `ldap` sidecar's `host:port`, turned back into `{{ldap-host}}:{{ldap-port}}` in every output.
-    ldap: Option<String>,
+    /// The `ldap` sidecar's addresses ([`LdapSidecar::addresses`]), turned back into `{{ldap-host}}:{{ldap-port}}`
+    /// and `{{ldap-host}}:{{ldap-tls-port}}` in every output.
+    ldap: Option<[String; 2]>,
     /// The address `{{self-url}}` stood for, turned back into the placeholder in every output.
     self_url: Option<String>,
     /// The source address the target sees for the harness's own requests, turned back into `{{client-ip}}` where an event
@@ -1083,10 +1084,12 @@ impl LdapSidecar {
     fn seed(&self, vars: &mut Vars) {
         vars.insert("ldap-host".to_owned(), self.1.clone());
         vars.insert("ldap-port".to_owned(), self.0.port.to_string());
+        vars.insert("ldap-tls-port".to_owned(), self.0.tls_port.to_string());
     }
 
-    fn address(&self) -> String {
-        format!("{}:{}", self.1, self.0.port)
+    /// The sidecar's `host:port` of the plain and of the `ldaps` listener.
+    fn addresses(&self) -> [String; 2] {
+        [self.0.port, self.0.tls_port].map(|port| format!("{}:{port}", self.1))
     }
 }
 
@@ -1691,7 +1694,7 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
             syslog,
             endpoint,
             smtp: smtp.as_ref().map(SmtpSink::address),
-            ldap: ldap.as_ref().map(LdapSidecar::address),
+            ldap: ldap.as_ref().map(LdapSidecar::addresses),
             self_url: self_url.clone(),
             client_ip: bridge_gateway(),
         };
@@ -1977,7 +1980,7 @@ async fn replay(name: &str, scenario: &Value) -> Result<Vec<Value>, String> {
                 syslog,
                 endpoint,
                 smtp: smtp.as_ref().map(SmtpSink::address),
-                ldap: ldap.as_ref().map(LdapSidecar::address),
+                ldap: ldap.as_ref().map(LdapSidecar::addresses),
                 self_url: ports
                     .as_ref()
                     .and(self_url.as_ref())
@@ -2103,8 +2106,9 @@ fn normalise(outcome: Outcome, scenario: &Value, home: Option<&Path>) -> Value {
                 "{{smtp-host}}, port: {{smtp-port}}",
             );
         }
-        if let Some(address) = &ldap {
-            s = s.replace(address.as_str(), "{{ldap-host}}:{{ldap-port}}");
+        if let Some([plain, tls]) = &ldap {
+            s = s.replace(plain.as_str(), "{{ldap-host}}:{{ldap-port}}");
+            s = s.replace(tls.as_str(), "{{ldap-host}}:{{ldap-tls-port}}");
         }
         if let Some(ip) = &client_ip {
             s = client_ip_placeholder(&s, ip);

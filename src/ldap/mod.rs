@@ -674,22 +674,72 @@ impl<'a> Provider<'a> {
             Err(e) => Err(e),
         };
         if let Err(e) = &found {
-            // `LDAPOperationManager.search`: `logger.errorf(e, "Could not query server using DN [%s] and filter [%s]")`.
-            let (text, root) =
-                e.java_text(&host_port(settings.urls.first().map_or("", String::as_str)));
-            let mut message =
-                format!("Could not query server using DN [{base}] and filter [{filter}]: {text}");
-            if let Some(root) = root {
-                message.push_str("\nCaused by: ");
-                message.push_str(root);
-            }
-            log_as(
-                crate::logging::Level::Error,
-                "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
-                &message,
-            );
+            self.log_query_failure(base, filter, e);
         }
         found
+    }
+
+    /// `LDAPOperationManager.search`: `logger.errorf(e, "Could not query server using DN [%s] and filter [%s]")`.
+    fn log_query_failure(&self, base: &str, filter: &str, e: &Failure) {
+        log_as(
+            crate::logging::Level::Error,
+            "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
+            &format!(
+                "Could not query server using DN [{base}] and filter [{filter}]: {}",
+                self.java_chain(e)
+            ),
+        );
+    }
+
+    /// The failure's `toString()` and its `Caused by:` lines ([`Failure::java_text`]).
+    fn java_chain(&self, e: &Failure) -> String {
+        let settings = self.settings();
+        let address = host_port(settings.urls.first().map_or("", String::as_str));
+        e.java_text(&address, settings.start_tls)
+            .join("\nCaused by: ")
+    }
+
+    /// The user search of `paginatedSearchLDAP` with `pagination`. `initPagination` opens the connection: a
+    /// `CommunicationException` or `NameNotFoundException` there is logged and answers nothing; any other failure,
+    /// and every failure of the search itself, is thrown (`Err`) while Jackson writes the answer.
+    async fn paged_user_search(
+        &self,
+        base: &str,
+        scope: i32,
+        conditions: &str,
+    ) -> Result<Vec<Entry>, ()> {
+        let filter = self.user_filter(conditions);
+        let operation = format!(
+            "LdapOperation: search\n baseDn: {base}\n filter: {filter}\n searchScope: {scope}\n returningAttrs: \
+             [{}]\n resultSize: 0",
+            self.query_attributes().join(", ")
+        );
+        let settings = self.settings();
+        let mut c = match directory::connect(&settings).await {
+            Ok(c) => c,
+            // A StartTLS handshake fails as an `AuthenticationException`.
+            Err(e)
+                if e.ends_paged_search()
+                    && !(settings.start_tls && matches!(e, Failure::SslHandshake(_))) =>
+            {
+                log_as(
+                    crate::logging::Level::Error,
+                    "org.keycloak.storage.ldap.LDAPStorageProvider",
+                    &format!(
+                        "Failed to init LDAP query pagination \
+                         org.keycloak.storage.ldap.idm.query.internal.LDAPQuery@{QUERY_HASH:x}: {}",
+                        self.java_chain(&e)
+                    ),
+                );
+                return Ok(Vec::new());
+            }
+            Err(_) => return Err(()),
+        };
+        let found = c
+            .search(base, scope, &filter, &self.returned_attributes(), operation)
+            .await;
+        c.close().await;
+        found.map_err(|e| self.log_query_failure(base, &filter, &e))
     }
 
     /// `LDAPQuery.getFirstResult`; several entries are a `ModelDuplicateException`.
@@ -732,12 +782,7 @@ impl<'a> Provider<'a> {
     /// `loadLDAPUserByUuid`: a query on the UUID attribute is `LDAPOperationManager.lookupById` (`fetchQueryResults`),
     /// the UUID condition with the custom filter, no object classes, the first entry found.
     async fn by_uuid(&self, uuid: &str) -> Result<Option<Entry>, Lookup> {
-        let attr = self.uuid_attribute();
-        let condition = format!("({attr}={})", directory::escape(uuid));
-        let filter = match self.custom_filter() {
-            Some(custom) => format!("(&{condition}{custom})"),
-            None => condition,
-        };
+        let filter = self.uuid_filter(uuid);
         let base = self.users_dn();
         let scope = self.search_scope();
         let operation = format!(
@@ -745,11 +790,35 @@ impl<'a> Provider<'a> {
              [{}]",
             self.query_attributes().join(", ")
         );
-        let mut found = self
-            .search(&base, scope, &filter, operation)
-            .await
-            .map_err(|e| self.lookup_failure(e))?;
+        let settings = self.settings();
+        // `lookupById` wraps a failure in a `ModelException` and logs nothing.
+        let found = match directory::connect(&settings).await {
+            Ok(mut c) => {
+                let found = c
+                    .search(
+                        &base,
+                        scope,
+                        &filter,
+                        &self.returned_attributes(),
+                        operation,
+                    )
+                    .await;
+                c.close().await;
+                found
+            }
+            Err(e) => Err(e),
+        };
+        let mut found = found.map_err(|e| self.lookup_failure(e))?;
         Ok((!found.is_empty()).then(|| found.swap_remove(0)))
+    }
+
+    /// `getFilterById`: the UUID condition with the custom filter.
+    fn uuid_filter(&self, uuid: &str) -> String {
+        let condition = format!("({}={})", self.uuid_attribute(), directory::escape(uuid));
+        match self.custom_filter() {
+            Some(custom) => format!("(&{condition}{custom})"),
+            None => condition,
+        }
     }
 
     /// `queryByEmail`: the email mapper's LDAP attribute.
@@ -1142,10 +1211,8 @@ pub(crate) async fn validate(realm: &Realm, user: &mut User) -> Option<Validatio
         Ok(Some(entry)) => entry,
         Ok(None) => return invalid(),
         Err(Lookup::Unavailable(message, cause)) => {
-            return failed(&format!(
-                "org.keycloak.storage.StorageUnavailableException: {message}: {}",
-                cause.message()
-            ));
+            let filter = p.uuid_filter(&local_uuid);
+            return failed(&p.unavailable_text(&message, &cause, Some(&filter)));
         }
         Err(Lookup::Error(message)) => return failed(&message),
     };
@@ -1393,19 +1460,30 @@ fn host_port(url: &str) -> String {
     }
 }
 
-/// The `Caused by:` lines of a `StorageUnavailableException` that `LDAPQuery.getResultList` wraps: the
-/// `ModelException` naming the query by its identity hash, then the `NamingException` and its root cause.
-fn unavailable_chain(e: &Failure, address: &str, query_hash: u32) -> String {
-    let (text, root) = e.java_text(address);
-    let mut out = format!(
-        "\nCaused by: org.keycloak.models.ModelException: Querying of LDAP failed \
-         org.keycloak.storage.ldap.idm.query.internal.LDAPQuery@{query_hash:x}\nCaused by: {text}"
-    );
-    if let Some(root) = root {
+/// The identity hash Java prints for an `LDAPQuery` (any value: it differs from run to run).
+const QUERY_HASH: u32 = 0x4510_f7aa;
+
+impl Provider<'_> {
+    /// A `StorageUnavailableException` as `logger.warnf(e, ...)` prints it: its own line, then the causes: the
+    /// `ModelException` of `LDAPQuery.getResultList`, that of `lookupById` (`lookup` holds its filter), and the
+    /// `NamingException` with its own causes.
+    fn unavailable_text(&self, message: &str, e: &Failure, lookup: Option<&str>) -> String {
+        let mut out = format!(
+            "org.keycloak.storage.StorageUnavailableException: {message}\nCaused by: \
+             org.keycloak.models.ModelException: Querying of LDAP failed \
+             org.keycloak.storage.ldap.idm.query.internal.LDAPQuery@{QUERY_HASH:x}"
+        );
+        if let Some(filter) = lookup {
+            out.push_str(&format!(
+                "\nCaused by: org.keycloak.models.ModelException: Could not query server using DN [{}] and filter \
+                 [{filter}]",
+                self.users_dn()
+            ));
+        }
         out.push_str("\nCaused by: ");
-        out.push_str(root);
+        out.push_str(&self.java_chain(e));
+        out
     }
-    out
 }
 
 /// `UserStorageManager`'s graceful degradation WARN for a provider that threw.
@@ -1746,8 +1824,8 @@ async fn resolve_uncached(realm: &Realm, by: By<'_>) -> Result<Option<Found>, Us
             (Err(Lookup::Unavailable(m, cause)), _) => {
                 degraded(&format!(
                     "User storage provider LDAPStorageProvider is unavailable. Continuing with other providers for \
-                     graceful degradation.: org.keycloak.storage.StorageUnavailableException: {m}: {}",
-                    cause.message()
+                     graceful degradation.: {}",
+                    p.unavailable_text(&m, &cause, None)
                 ));
                 None
             }
@@ -2071,9 +2149,8 @@ pub const PAGED_SEARCH_FAILED: &str =
 ///
 /// `queryProviders` reads the providers lazily, after the local users: once `before` users (those ahead of them) reach
 /// `needed` (the page's end), no provider is asked. A provider with `pagination` (`paginatedSearchLDAP`) answers a
-/// lazy stream, so only a refused or broken connection or a missing base DN (`CommunicationException`,
-/// `NameNotFoundException`) answers nothing; any other failure (a bind refused, a filter the directory rejects) is
-/// thrown while Jackson writes the answer, outside the degradation: [`PAGED_SEARCH_FAILED`].
+/// lazy stream, so only a connection that cannot be opened answers nothing; a bind refused or a failing search (a
+/// missing base DN too) is thrown while Jackson writes the answer, outside the degradation: [`PAGED_SEARCH_FAILED`].
 pub async fn searched(
     realm: &Realm,
     params: &[(String, String)],
@@ -2090,8 +2167,8 @@ pub async fn searched(
             .rev()
             .find(|(k, _)| k == "keycloak.session.realm.users.query.search")
             .map(|(_, v)| v.clone());
-        let found = match &search {
-            Some(s) => p.query(&search_filter(&p, s)).await,
+        let (base, scope, conditions) = match &search {
+            Some(s) => (p.users_dn(), p.search_scope(), search_filter(&p, s)),
             None => {
                 let renamed: Vec<(String, String)> = params
                     .iter()
@@ -2108,34 +2185,30 @@ pub async fn searched(
                     .collect();
                 match attribute_filter(&p, &renamed) {
                     None => continue,
-                    Some((conditions, Some(dn))) => p.query_at(&dn, 0, &conditions).await,
-                    Some((conditions, None)) => p.query(&conditions).await,
+                    Some((conditions, Some(dn))) => (dn, 0, conditions),
+                    Some((conditions, None)) => (p.users_dn(), p.search_scope(), conditions),
                 }
             }
         };
-        let entries = match found {
-            Ok(e) => e,
-            Err(e) if p.paginated() && !e.ends_paged_search() => {
-                return Err(PAGED_SEARCH_FAILED.to_owned());
-            }
-            Err(e) => {
-                degraded(&format!(
-                    "User storage provider LDAPStorageProvider failed during query operation. Continuing with other \
-                     providers for graceful degradation. This may indicate an issue with external user store \
-                     connectivity (e.g., LDAP server down).: {}",
-                    match p.lookup_failure(e) {
-                        Lookup::Unavailable(m, c) => format!(
-                            "org.keycloak.storage.StorageUnavailableException: {m}{}",
-                            unavailable_chain(
-                                &c,
-                                &host_port(p.settings().urls.first().map_or("", String::as_str)),
-                                0x4510_f7aa
-                            )
-                        ),
-                        Lookup::Error(m) => format!("org.keycloak.models.ModelException: {m}"),
-                    }
-                ));
-                continue;
+        let entries = if p.paginated() {
+            p.paged_user_search(&base, scope, &conditions)
+                .await
+                .map_err(|()| PAGED_SEARCH_FAILED.to_owned())?
+        } else {
+            match p.query_at(&base, scope, &conditions).await {
+                Ok(e) => e,
+                Err(e) => {
+                    degraded(&format!(
+                        "User storage provider LDAPStorageProvider failed during query operation. Continuing with \
+                         other providers for graceful degradation. This may indicate an issue with external user \
+                         store connectivity (e.g., LDAP server down).: {}",
+                        match p.lookup_failure(e) {
+                            Lookup::Unavailable(m, c) => p.unavailable_text(&m, &c, None),
+                            Lookup::Error(m) => format!("org.keycloak.models.ModelException: {m}"),
+                        }
+                    ));
+                    continue;
+                }
             }
         };
         for entry in &entries {
