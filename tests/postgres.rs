@@ -2778,6 +2778,23 @@ enum TlsServer {
     HostNoSslOnly,
     /// TLS with `server-future.crt`, a certificate of the same CA whose validity starts in 2099.
     NotYetValid,
+    /// TLS with `server-v1.crt`, a version 1 server certificate of the test CA (no subject alternative name).
+    ServerV1,
+    /// TLS with `server-v1ca.crt`, a certificate of the version 1 root `ca-v1.crt`.
+    ServerV1Root,
+    /// TLS with `server-v1ca-expired.crt`, a certificate of the version 1 root whose validity ended in 2020.
+    ServerV1RootExpired,
+    /// TLS with `server-v1mid.crt`, issued by a version 1 certificate of the test CA used as a CA, which the server
+    /// sends along.
+    ServerV1Issuer,
+    /// TLS with `server-v1.crt` and nothing above TLS 1.2.
+    ServerV1Tls12,
+    /// TLS with `server-v1-expired.crt`, a version 1 certificate of the test CA whose validity ended in 2020.
+    ServerV1Expired,
+    /// TLS with `server-v1-v1ca.crt`, a version 1 certificate of the version 1 root.
+    ServerV1OfV1Root,
+    /// TLS with `server-v1-name.crt`, a version 1 certificate of the test CA for another name.
+    ServerV1Name,
 }
 
 /// TLS to PostgreSQL: each case's JDBC URL properties, the host it connects to (`name`: the
@@ -3863,6 +3880,203 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::Tls,
         false,
     ),
+    (
+        "client_v1_cert",
+        "?sslmode=require&sslcert={certs}/client-v1.crt&sslkey={certs}/client-v1.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_v1_cert_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslcert={certs}/client-v1.crt&sslkey={certs}/client-v1.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_v1_p12",
+        "?sslmode=require&sslkey={certs}/client-v1-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "root_v1_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-v1.crt",
+        "name",
+        TlsServer::ServerV1Root,
+        false,
+    ),
+    (
+        "root_v1_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca-v1.crt",
+        "name",
+        TlsServer::ServerV1Root,
+        false,
+    ),
+    (
+        "root_v1_der",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-v1.der",
+        "name",
+        TlsServer::ServerV1Root,
+        false,
+    ),
+    (
+        "root_v1_single_cert_factory",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca-v1.crt",
+        "name",
+        TlsServer::ServerV1Root,
+        false,
+    ),
+    (
+        "root_v1_expired_server",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-v1.crt",
+        "name",
+        TlsServer::ServerV1RootExpired,
+        false,
+    ),
+    (
+        "root_v1_other_server",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-v1.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "root_v1_untrusted",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1Root,
+        false,
+    ),
+    (
+        "server_v1_require",
+        "?sslmode=require",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    ("server_v1_prefer", "", "name", TlsServer::ServerV1, false),
+    (
+        "server_v1_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "server_v1_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "server_v1_other_root",
+        "?sslmode=verify-ca&sslrootcert={certs}/other.crt",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "server_v1_single_cert",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/server-v1.crt",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "v1_issuer_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1Issuer,
+        false,
+    ),
+    (
+        "v1_issuer_require",
+        "?sslmode=require",
+        "name",
+        TlsServer::ServerV1Issuer,
+        false,
+    ),
+    (
+        "server_v1_verify_full_other_address",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "address",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "server_v1_twin_root",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-twin.crt",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "server_v1_both_roots",
+        "?sslmode=verify-ca&sslrootcert={certs}/both-twin.crt",
+        "name",
+        TlsServer::ServerV1,
+        false,
+    ),
+    (
+        "server_v1_tls12_require",
+        "?sslmode=require",
+        "name",
+        TlsServer::ServerV1Tls12,
+        false,
+    ),
+    (
+        "server_v1_tls12_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1Tls12,
+        false,
+    ),
+    (
+        "server_v1_expired_require",
+        "?sslmode=require",
+        "name",
+        TlsServer::ServerV1Expired,
+        false,
+    ),
+    (
+        "server_v1_expired_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1Expired,
+        false,
+    ),
+    (
+        "server_v1_expired_other_root",
+        "?sslmode=verify-ca&sslrootcert={certs}/other.crt",
+        "name",
+        TlsServer::ServerV1Expired,
+        false,
+    ),
+    (
+        "server_v1_of_v1_root",
+        "?sslmode=verify-full&sslrootcert={certs}/ca-v1.crt",
+        "name",
+        TlsServer::ServerV1OfV1Root,
+        false,
+    ),
+    (
+        "server_v1_other_name_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1Name,
+        false,
+    ),
+    (
+        "server_v1_other_name_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::ServerV1Name,
+        false,
+    ),
     // Back to a server without TLS after every TLS set-up above.
     ("plain_again_prefer", "", "name", TlsServer::Plain, false),
     (
@@ -4009,6 +4223,141 @@ fn tls_signed_dated(dir: &Path, name: &str, cn: &str, ca: &str, start: &str, end
             &csr,
             "-out",
             &crt,
+        ],
+    );
+}
+
+/// Rewrites `<name>.crt` as a version 1 certificate (no extensions), signed again with `<ca>.key`: which version
+/// `openssl` itself writes depends on its release.
+fn tls_to_v1(dir: &Path, name: &str, ca: &str) {
+    use base64::Engine;
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use x509_cert::der::{Decode, Encode, asn1::BitString};
+    let path = dir.join(format!("{name}.crt"));
+    let der = CertificateDer::from_pem_file(&path).unwrap();
+    let mut cert = x509_cert::Certificate::from_der(&der).unwrap();
+    cert.tbs_certificate.version = x509_cert::Version::V1;
+    cert.tbs_certificate.extensions = None;
+    std::fs::write(dir.join("tbs.der"), cert.tbs_certificate.to_der().unwrap()).unwrap();
+    let key = format!("{ca}.key");
+    openssl(
+        dir,
+        &[
+            "dgst", "-sha256", "-sign", &key, "-out", "tbs.sig", "tbs.der",
+        ],
+    );
+    cert.signature = BitString::from_bytes(&std::fs::read(dir.join("tbs.sig")).unwrap()).unwrap();
+    let base64 = base64::engine::general_purpose::STANDARD.encode(cert.to_der().unwrap());
+    let lines: Vec<&str> = base64
+        .as_bytes()
+        .chunks(64)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect();
+    std::fs::write(
+        path,
+        format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+            lines.join("\n")
+        ),
+    )
+    .unwrap();
+}
+
+/// The version 1 certificates of [`tls_certificates`]: the root `ca-v1.crt` with a server certificate and an expired
+/// one, a server certificate and a client certificate of the test CA (`client-v1`), and a version 1 certificate of
+/// the test CA that issues `server-v1mid.crt`.
+fn tls_v1_certificates(dir: &Path, server: &str) {
+    let version_3 = ["-days", "2", "-extfile", "ext.cnf"];
+    tls_ca(dir, "ca-v1", "keycloak-rs v1 CA");
+    tls_to_v1(dir, "ca-v1", "ca-v1");
+    openssl(
+        dir,
+        &[
+            "x509",
+            "-in",
+            "ca-v1.crt",
+            "-outform",
+            "DER",
+            "-out",
+            "ca-v1.der",
+        ],
+    );
+    tls_signed(dir, "server-v1ca", server, "ca-v1", &version_3);
+    tls_signed_dated(
+        dir,
+        "server-v1ca-expired",
+        server,
+        "ca-v1",
+        "20200101000000Z",
+        "20200102000000Z",
+    );
+    tls_signed(dir, "server-v1", server, "ca", &["-days", "2"]);
+    tls_to_v1(dir, "server-v1", "ca");
+    tls_signed(dir, "v1mid", "keycloak-rs v1 issuer", "ca", &["-days", "2"]);
+    tls_to_v1(dir, "v1mid", "ca");
+    tls_signed(dir, "server-v1mid", server, "v1mid", &version_3);
+    let chain = ["server-v1mid.crt", "v1mid.crt"]
+        .map(|f| std::fs::read_to_string(dir.join(f)).unwrap())
+        .concat();
+    std::fs::write(dir.join("server-v1mid.crt"), chain).unwrap();
+    tls_signed_dated(
+        dir,
+        "server-v1-expired",
+        server,
+        "ca",
+        "20200101000000Z",
+        "20200102000000Z",
+    );
+    tls_to_v1(dir, "server-v1-expired", "ca");
+    tls_signed(dir, "server-v1-v1ca", server, "ca-v1", &["-days", "2"]);
+    tls_to_v1(dir, "server-v1-v1ca", "ca-v1");
+    tls_signed(
+        dir,
+        "server-v1-name",
+        "other.invalid",
+        "ca",
+        &["-days", "2"],
+    );
+    tls_to_v1(dir, "server-v1-name", "ca");
+    // The test CA's name with another key, alone and beside the test CA.
+    tls_ca(dir, "ca-twin", "keycloak-rs test CA");
+    let both = ["ca-twin.crt", "ca.crt"]
+        .map(|f| std::fs::read_to_string(dir.join(f)).unwrap())
+        .concat();
+    std::fs::write(dir.join("both-twin.crt"), both).unwrap();
+    tls_signed(dir, "client-v1", DB_USER, "ca", &["-days", "2"]);
+    tls_to_v1(dir, "client-v1", "ca");
+    openssl(
+        dir,
+        &[
+            "pkcs8",
+            "-topk8",
+            "-inform",
+            "PEM",
+            "-outform",
+            "DER",
+            "-in",
+            "client-v1.key",
+            "-out",
+            "client-v1.pk8",
+            "-nocrypt",
+        ],
+    );
+    openssl(
+        dir,
+        &[
+            "pkcs12",
+            "-export",
+            "-name",
+            "user",
+            "-in",
+            "client-v1.crt",
+            "-inkey",
+            "client-v1.key",
+            "-out",
+            "client-v1-user.p12",
+            "-passout",
+            "pass:secret",
         ],
     );
 }
@@ -4180,6 +4529,9 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
         ),
     )
     .unwrap();
+    // A version 1 certificate names one host, in its CN: the name this run connects to (the container's on the
+    // oracle's network, `localhost` from the host).
+    tls_v1_certificates(dir, names[usize::from(!recording())]);
     // Readable by the oracle's user once copied into its container.
     for entry in std::fs::read_dir(dir).unwrap() {
         use std::os::unix::fs::PermissionsExt;
@@ -4258,12 +4610,33 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
             "server-expired.key",
             "server-future.crt",
             "server-future.key",
+            "server-v1.crt",
+            "server-v1.key",
+            "server-v1ca.crt",
+            "server-v1ca.key",
+            "server-v1ca-expired.crt",
+            "server-v1ca-expired.key",
+            "server-v1mid.crt",
+            "server-v1mid.key",
+            "server-v1-expired.crt",
+            "server-v1-expired.key",
+            "server-v1-v1ca.crt",
+            "server-v1-v1ca.key",
+            "server-v1-name.crt",
+            "server-v1-name.key",
             "ca.crt",
         ],
     );
     let (cert, key) = match server {
         TlsServer::Expired => ("server-expired.crt", "server-expired.key"),
         TlsServer::NotYetValid => ("server-future.crt", "server-future.key"),
+        TlsServer::ServerV1 | TlsServer::ServerV1Tls12 => ("server-v1.crt", "server-v1.key"),
+        TlsServer::ServerV1Expired => ("server-v1-expired.crt", "server-v1-expired.key"),
+        TlsServer::ServerV1OfV1Root => ("server-v1-v1ca.crt", "server-v1-v1ca.key"),
+        TlsServer::ServerV1Name => ("server-v1-name.crt", "server-v1-name.key"),
+        TlsServer::ServerV1Root => ("server-v1ca.crt", "server-v1ca.key"),
+        TlsServer::ServerV1RootExpired => ("server-v1ca-expired.crt", "server-v1ca-expired.key"),
+        TlsServer::ServerV1Issuer => ("server-v1mid.crt", "server-v1mid.key"),
         _ => ("server.crt", "server.key"),
     };
     let ca = if server == TlsServer::ClientCert {
@@ -4324,12 +4697,22 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
         "postgres",
         &format!("ALTER SYSTEM SET ssl_ca_file = '{ca}'"),
     );
+    let max_protocol = if server == TlsServer::ServerV1Tls12 {
+        "TLSv1.2"
+    } else {
+        ""
+    };
+    pg.psql(
+        "postgres",
+        &format!("ALTER SYSTEM SET ssl_max_protocol_version = '{max_protocol}'"),
+    );
     pg.psql("postgres", "ALTER SYSTEM SET ssl = on");
     pg.psql("postgres", "SELECT pg_reload_conf()");
     let deadline = Instant::now() + Duration::from_secs(60);
     while pg.psql("postgres", "SHOW ssl").trim() != "on"
         || pg.psql("postgres", "SHOW ssl_cert_file").trim() != format!("/etc/pg-tls/{cert}")
         || pg.psql("postgres", "SHOW ssl_ca_file").trim() != ca
+        || pg.psql("postgres", "SHOW ssl_max_protocol_version").trim() != max_protocol
     {
         assert!(
             Instant::now() < deadline,

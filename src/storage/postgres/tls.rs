@@ -22,6 +22,9 @@
 //!   `LibPQFactory` respectively, of which keyclaw knows the ones that ship with the oracle;
 //!   `sslnegotiation=direct` starts TLS without the SSLRequest, with the ALPN protocol `postgresql`.
 //!
+//! X.509 version 1 certificates are read, as the JDK reads them ([`version1`]): a client certificate, a trust anchor,
+//! and a server certificate, which a verifying mode accepts only from the anchor that signed it.
+//!
 //! The failures carry pgjdbc's lines as the oracle's `ExecutionExceptionHandler` prints them under `Failed to obtain
 //! JDBC connection`, including the JDK's PKIX text for a chain no root vouches for.
 
@@ -38,6 +41,9 @@ use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::url::{Datasource, SSL_MODES};
+use version1::Version1;
+
+mod version1;
 
 /// Marks a [`rustls::Error::General`] whose text is pgjdbc's failure lines, one per line.
 const LINES: &str = "pgjdbc\n";
@@ -49,6 +55,24 @@ const PKIX_LINES: [&str; 4] = [
     "(certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target",
     "PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target",
     "unable to find valid certification path to requested target",
+];
+
+/// The JDK's text for a server certificate issued by a certificate that is no CA.
+const BASIC_CONSTRAINTS_LINES: [&str; 5] = [
+    "SSL error: (certificate_unknown) PKIX path validation failed: java.security.cert.CertPathValidatorException: basic constraints check failed: this is not a CA certificate",
+    "(certificate_unknown) PKIX path validation failed: java.security.cert.CertPathValidatorException: basic constraints check failed: this is not a CA certificate",
+    "PKIX path validation failed: java.security.cert.CertPathValidatorException: basic constraints check failed: this is not a CA certificate",
+    "basic constraints check failed: this is not a CA certificate",
+    "basic constraints check failed: this is not a CA certificate",
+];
+
+/// The JDK's text for a certificate an anchor's name issued and its key did not sign.
+const SIGNATURE_LINES: [&str; 5] = [
+    "SSL error: (bad_certificate) PKIX path validation failed: java.security.cert.CertPathValidatorException: signature check failed",
+    "(bad_certificate) PKIX path validation failed: java.security.cert.CertPathValidatorException: signature check failed",
+    "PKIX path validation failed: java.security.cert.CertPathValidatorException: signature check failed",
+    "signature check failed",
+    "Signature does not match.",
 ];
 
 /// `sslfactory` values that are pgjdbc's default `LibPQFactory` (`SocketFactoryFactory.getSslSocketFactory`).
@@ -120,6 +144,15 @@ fn name_check(ds: &Datasource) -> NameCheck {
     }
 }
 
+/// The host a connection names, as the failures print it.
+fn host_of(server_name: &ServerName<'_>) -> String {
+    match server_name {
+        ServerName::DnsName(name) => name.as_ref().to_owned(),
+        ServerName::IpAddress(ip) => std::net::IpAddr::from(*ip).to_string(),
+        _ => String::new(),
+    }
+}
+
 /// The host name step of `verify-full`.
 fn check_name(
     check: &NameCheck,
@@ -130,10 +163,17 @@ fn check_name(
         NameCheck::Any => Ok(()),
         NameCheck::Refused(lines) => Err(lines_error(lines)),
         NameCheck::Matching(verifier) => {
-            let parsed = rustls::server::ParsedCertificate::try_from(end_entity)?;
-            match rustls::client::verify_server_name(&parsed, server_name) {
-                Ok(()) => Ok(()),
-                Err(_) => Err(host_name_error(server_name, verifier)),
+            let matches = match Version1::parse(end_entity) {
+                Some(cert) => cert.common_name_matches(&host_of(server_name)),
+                None => {
+                    let parsed = rustls::server::ParsedCertificate::try_from(end_entity)?;
+                    rustls::client::verify_server_name(&parsed, server_name).is_ok()
+                }
+            };
+            if matches {
+                Ok(())
+            } else {
+                Err(host_name_error(server_name, verifier))
             }
         }
     }
@@ -228,9 +268,12 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
      -> Arc<dyn ServerCertVerifier> {
         let mut store = rustls::RootCertStore::empty();
         let mut subjects = Vec::new();
+        let mut trusted = Vec::new();
         for root in roots {
             subjects.extend(subject_der(&root));
-            let _ = store.add(root);
+            if store.add(root.clone()).is_ok() {
+                trusted.push(root);
+            }
         }
         if store.is_empty() {
             return refusing(vec![
@@ -247,6 +290,8 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
                 host_name: host_name.clone(),
                 anchor,
                 subjects,
+                roots: trusted,
+                provider: provider.clone(),
             }),
             Err(e) => refusing(vec![format!("SSL error: {e}")]),
         }
@@ -375,6 +420,11 @@ fn lines_error(lines: &[String]) -> Error {
     Error::General(format!("{LINES}{}", lines.join("\n")))
 }
 
+/// Whether the JDK's `CertificateFactory` reads `cert`, as far as this goes: what rustls parses, and version 1.
+fn readable(cert: &CertificateDer<'_>) -> bool {
+    rustls::server::ParsedCertificate::try_from(cert).is_ok() || Version1::parse(cert).is_some()
+}
+
 /// Why a file holds no certificates the JDK's `CertificateFactory` can read.
 enum CertsError {
     /// No PEM block and no DER certificate (`No certificate data found`).
@@ -391,14 +441,14 @@ fn read_certificates(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>, Certs
     let mut certs = Vec::new();
     for item in CertificateDer::pem_slice_iter(bytes) {
         let cert = item.map_err(|_| CertsError::Malformed)?;
-        if rustls::server::ParsedCertificate::try_from(&cert).is_err() {
+        if !readable(&cert) {
             return Err(CertsError::Malformed);
         }
         certs.push(cert);
     }
     if certs.is_empty() {
         let der = CertificateDer::from(bytes.to_vec());
-        if rustls::server::ParsedCertificate::try_from(&der).is_err() {
+        if !readable(&der) {
             return Err(CertsError::NoData);
         }
         certs.push(der);
@@ -460,16 +510,14 @@ fn single_certificate(arg: Option<&str>) -> Result<CertificateDer<'static>, Vec<
     };
     let text = |pem: Vec<u8>| -> Result<CertificateDer<'static>, Vec<String>> {
         match CertificateDer::pem_slice_iter(&pem).next() {
-            Some(Ok(cert)) if rustls::server::ParsedCertificate::try_from(&cert).is_ok() => {
-                Ok(cert)
-            }
+            Some(Ok(cert)) if readable(&cert) => Ok(cert),
             Some(_) => Err(fail(&[
                 "Unable to initialize, java.io.IOException: extra data at the end",
                 "extra data at the end",
             ])),
             None => {
                 let der = CertificateDer::from(pem);
-                if rustls::server::ParsedCertificate::try_from(&der).is_ok() {
+                if readable(&der) {
                     Ok(der)
                 } else {
                     Err(fail(&[
@@ -537,6 +585,10 @@ fn verify_tls12(
     cert: &CertificateDer<'_>,
     dss: &DigitallySignedStruct,
 ) -> Result<HandshakeSignatureValid, Error> {
+    if let Some(cert) = Version1::parse(cert) {
+        let algorithms = &provider.signature_verification_algorithms;
+        return version1::verify_tls12_signature(&cert, message, dss, algorithms);
+    }
     rustls::crypto::verify_tls12_signature(
         message,
         cert,
@@ -551,6 +603,10 @@ fn verify_tls13(
     cert: &CertificateDer<'_>,
     dss: &DigitallySignedStruct,
 ) -> Result<HandshakeSignatureValid, Error> {
+    if let Some(cert) = Version1::parse(cert) {
+        let algorithms = &provider.signature_verification_algorithms;
+        return version1::verify_tls13_signature(&cert, message, dss, algorithms);
+    }
     rustls::crypto::verify_tls13_signature(
         message,
         cert,
@@ -610,11 +666,7 @@ impl ServerCertVerifier for Trusting {
 
 /// The host name verifier `verifier`'s refusal of `server_name`.
 fn host_name_error(server_name: &ServerName<'_>, verifier: &str) -> Error {
-    let host = match server_name {
-        ServerName::DnsName(name) => name.as_ref().to_owned(),
-        ServerName::IpAddress(ip) => std::net::IpAddr::from(*ip).to_string(),
-        _ => String::new(),
-    };
+    let host = host_of(server_name);
     lines_error(&[format!(
         "The hostname {host} could not be verified by hostnameverifier {verifier}."
     )])
@@ -631,6 +683,9 @@ struct Verifying {
     /// The subjects of the trust anchors, DER: the JDK builds the path first, so a certificate nobody vouches for is an
     /// unknown issuer whatever its validity (WebPKI checks the validity first).
     subjects: Vec<Vec<u8>>,
+    /// The trust anchors, which a version 1 server certificate must come from directly.
+    roots: Vec<CertificateDer<'static>>,
+    provider: Arc<CryptoProvider>,
 }
 
 impl Verifying {
@@ -651,8 +706,46 @@ impl Verifying {
         Ok(ServerCertVerified::assertion())
     }
 
-    /// The validity period of the trusted end-entity certificate itself.
-    fn anchor_validity(end_entity: &CertificateDer<'_>, now: UnixTime) -> Result<(), Error> {
+    /// The JDK's refusal of a path through a version 1 certificate that a trust anchor signed: it is no CA.
+    fn version1_issuer(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+    ) -> Option<Error> {
+        let issuer = issuer_der(end_entity)?;
+        let algorithms = &self.provider.signature_verification_algorithms;
+        intermediates
+            .iter()
+            .filter(|c| subject_der(c).as_ref() == Some(&issuer))
+            .filter_map(Version1::parse)
+            .any(|c| self.roots.iter().any(|root| c.issued_by(root, algorithms)))
+            .then(|| lines_error(&BASIC_CONSTRAINTS_LINES.map(str::to_owned)))
+    }
+
+    /// A version 1 server certificate: signed by a trust anchor itself, and within its validity.
+    fn verify_version1(
+        &self,
+        cert: &Version1<'_>,
+        end_entity: &CertificateDer<'_>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let algorithms = &self.provider.signature_verification_algorithms;
+        if !self
+            .roots
+            .iter()
+            .any(|root| cert.issued_by(root, algorithms))
+        {
+            return Err(if self.roots.iter().any(|root| cert.names(root)) {
+                lines_error(&SIGNATURE_LINES.map(str::to_owned))
+            } else {
+                Error::InvalidCertificate(CertificateError::UnknownIssuer)
+            });
+        }
+        Self::validity(end_entity, now)
+    }
+
+    /// The validity period of an end-entity certificate webpki does not check.
+    fn validity(end_entity: &CertificateDer<'_>, now: UnixTime) -> Result<(), Error> {
         use x509_cert::der::Decode;
         let Ok(parsed) = x509_cert::Certificate::from_der(end_entity.as_ref()) else {
             return Ok(());
@@ -697,8 +790,14 @@ impl ServerCertVerifier for Verifying {
             .as_ref()
             .is_some_and(|a| a.as_ref() == end_entity.as_ref())
         {
-            Self::anchor_validity(end_entity, now)?;
+            Self::validity(end_entity, now)?;
             return self.name_step(end_entity, server_name);
+        }
+        if let Some(cert) = Version1::parse(end_entity) {
+            return match self.verify_version1(&cert, end_entity, now) {
+                Ok(()) => self.name_step(end_entity, server_name),
+                Err(e) => Err(self.version1_issuer(end_entity, intermediates).unwrap_or(e)),
+            };
         }
         match self.inner.verify_server_cert(
             end_entity,
@@ -719,7 +818,7 @@ impl ServerCertVerifier for Verifying {
             )) if !self.issuer_trusted(intermediates.last().unwrap_or(end_entity)) => {
                 Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
             }
-            other => other,
+            Err(e) => Err(self.version1_issuer(end_entity, intermediates).unwrap_or(e)),
         }
     }
 
@@ -729,7 +828,7 @@ impl ServerCertVerifier for Verifying {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        self.inner.verify_tls12_signature(message, cert, dss)
+        verify_tls12(&self.provider, message, cert, dss)
     }
 
     fn verify_tls13_signature(
@@ -738,7 +837,7 @@ impl ServerCertVerifier for Verifying {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        self.inner.verify_tls13_signature(message, cert, dss)
+        verify_tls13(&self.provider, message, cert, dss)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
