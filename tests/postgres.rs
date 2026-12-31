@@ -4273,23 +4273,41 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
         TlsServer::HostNoSslOnly => "hostnossl all all all scram-sha-256",
         _ => "host all all all scram-sha-256",
     };
-    let hba_path = dir.join("pg_hba.conf");
-    std::fs::write(&hba_path, format!("local all all trust\n{hba}\n")).unwrap();
+    let hba_contents = format!("local all all trust\n{hba}\n");
     let hba_file = pg.psql("postgres", "SHOW hba_file").trim().to_owned();
-    docker_checked(&[
-        "cp",
-        hba_path.to_str().unwrap(),
-        &format!("{}:{hba_file}", pg.name),
-    ]);
-    docker_checked(&[
-        "exec",
-        "-u",
-        "0",
-        &pg.name,
-        "chown",
-        "postgres:postgres",
-        &hba_file,
-    ]);
+    // Written through `exec`, not `docker cp`: with the data directory on a tmpfs (KEYCLOAK_RS_PG_TMPFS=1, CI) `cp`
+    // cannot see the mount and fails with "Could not find the file".
+    let mut writer = std::process::Command::new("docker")
+        .args([
+            "exec",
+            "-i",
+            "-u",
+            "0",
+            &pg.name,
+            "sh",
+            "-c",
+            "cat > \"$0\" && chown postgres:postgres \"$0\"",
+            &hba_file,
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("docker exec");
+    {
+        use std::io::Write;
+        writer
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(hba_contents.as_bytes())
+            .unwrap();
+    }
+    let written = writer.wait_with_output().unwrap();
+    assert!(
+        written.status.success(),
+        "writing {hba_file}: {}",
+        String::from_utf8_lossy(&written.stderr)
+    );
     pg.psql(
         "postgres",
         &format!("ALTER SYSTEM SET ssl_cert_file = '/etc/pg-tls/{cert}'"),
