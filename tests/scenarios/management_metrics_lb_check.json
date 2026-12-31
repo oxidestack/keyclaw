@@ -1,0 +1,58 @@
+{
+  "note": "with the multi-site feature, /lb-check (LoadBalancerResource) tags its requests in http_server_requests_seconds with its own uri template, whatever the method or a trailing slash; a path below it matches no resource. The masks leave the http_server_requests_seconds_count series of the scrape: the other families depend on the Infinispan setup and are compared by the other management_metrics scenarios.",
+  "infinispan": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=multi-site",
+      "--cache=ispn",
+      "--cache-remote-host={{infinispan-host}}",
+      "--cache-remote-port={{infinispan-port}}",
+      "--cache-remote-username=keycloak",
+      "--cache-remote-password=Password1!",
+      "--cache-remote-tls-enabled=false",
+      "--spi-cache-embedded-default-site-name=ISPN",
+      "--spi-load-balancer-check-remote-poll-interval=500"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true"
+    }
+  },
+  "sort_metrics": true,
+  "mask_content_length": true,
+  "mask": [
+    "(?ms)\\A(?P<masked>.*?)^http_server_requests_seconds_count\\{",
+    "(?ms)^http_server_requests_seconds_sum\\{(?P<masked>.*)\\z",
+    "node=\"(?P<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/lb-check"
+    },
+    {
+      "method": "HEAD",
+      "path": "/lb-check"
+    },
+    {
+      "method": "POST",
+      "path": "/lb-check"
+    },
+    {
+      "method": "GET",
+      "path": "/lb-check/"
+    },
+    {
+      "method": "GET",
+      "path": "/lb-check/nope"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}
