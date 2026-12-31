@@ -799,11 +799,7 @@ fn same_parts(
         "realm {name}: kept client scopes {kept_ids:?}, rows {scope_ids:?}"
     );
     for s in client_scopes {
-        let attributes: std::collections::HashMap<String, String> = tables
-            .rows_where("client_scope_attributes", "scope_id", &s.id)
-            .iter()
-            .map(|a| (a.str("name").to_owned(), a.str("value").to_owned()))
-            .collect();
+        let attributes = super::client_scope_attributes(tables, &s.id);
         ensure!(
             attributes == s.attributes,
             "realm {name}: client scope {} attributes",
