@@ -195,18 +195,7 @@ pub fn log_uncaught(exception: &str) {
     );
 }
 
-/// Whether a failed commit met a unique constraint the in-process checks did not see (a concurrent create): Hibernate's
-/// `ConstraintViolationException`, which Keycloak turns into `ModelDuplicateException`. PostgreSQL says
-/// `duplicate key value violates unique constraint`; the dev-file store's H2 reports `DUPLICATE_KEY_1`; MariaDB and
-/// MySQL refuse with errno 1062 (SQLState 23000, `Duplicate entry '<value>' for key '<index>'`); SQL Server with
-/// error 2627 or 2601; Oracle with ORA-00001.
-pub fn unique_violation(error: &str) -> bool {
-    error.contains("duplicate key")
-        || crate::storage::h2::is_unique_violation(error)
-        || crate::storage::mysql::is_unique_violation(error)
-        || crate::storage::mssql::is_unique_violation(error)
-        || crate::storage::oracle::is_unique_violation(error)
-}
+pub use crate::store::unique_violation;
 
 /// `KeycloakErrorHandler` for an uncaught exception: its ERROR line and the 500 `unknown_error` answer.
 pub fn uncaught(exception: &str) -> Response {
