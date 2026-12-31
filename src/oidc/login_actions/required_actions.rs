@@ -355,9 +355,11 @@ pub async fn kc_action_reauthentication(
         // `UpdatePassword.getMaxAuthAge`: the password policy's `maxAuthAge`, else the configured one.
         "UPDATE_PASSWORD" => match password_policy_max_auth_age(realm)? {
             Some(age) => age,
-            None => configured_max_auth_age(realm, provider_id).await?,
+            None => {
+                crate::stack::debug_boxed(|| configured_max_auth_age(realm, provider_id)).await?
+            }
         },
-        _ => configured_max_auth_age(realm, provider_id).await?,
+        _ => crate::stack::debug_boxed(|| configured_max_auth_age(realm, provider_id)).await?,
     };
     Ok(auth_time + max_age < crate::clock::current_time())
 }
@@ -395,7 +397,9 @@ async fn configured_max_auth_age(realm: &Realm, provider_id: &str) -> Result<i64
     else {
         return Ok(KC_ACTION_MAX_AGE);
     };
-    match required_action_config(realm, &model.alias, "max_auth_age").await? {
+    match crate::stack::debug_boxed(|| required_action_config(realm, &model.alias, "max_auth_age"))
+        .await?
+    {
         Some(v) => {
             let age: i64 = v.parse().map_err(|_| {
                 format!("java.lang.NumberFormatException: For input string: \"{v}\"")
@@ -419,7 +423,7 @@ pub async fn sso_required_action(
 ) -> Result<SsoRequired, String> {
     let mut state = state(root_id, &tab.tab_id);
     let scopes = up::form::requested_scope_names(realm, client, tab.note("scope"));
-    evaluate_triggers(realm, user, &mut state, &[], scopes).await?;
+    crate::stack::debug_boxed(|| evaluate_triggers(realm, user, &mut state, &[], scopes)).await?;
     if let Some(refused) = state.note(READ_ONLY_REFUSED) {
         return Ok(SsoRequired::Refused(refused.to_owned()));
     }
@@ -463,18 +467,20 @@ pub async fn answer_refused_sso(
     let mut tab = tab.clone();
     tab.execution = None;
     // Recorded: the page carries no `history.replaceState` script (the login POST's does).
-    browser::tab_error_page(
-        request,
-        realm,
-        client,
-        root_id,
-        &tab,
-        headers,
-        false,
-        400,
-        "unexpectedErrorHandlingRequestMessage",
-        &[],
-    )
+    crate::stack::debug_boxed(|| {
+        browser::tab_error_page(
+            request,
+            realm,
+            client,
+            root_id,
+            &tab,
+            headers,
+            false,
+            400,
+            "unexpectedErrorHandlingRequestMessage",
+            &[],
+        )
+    })
     .await
 }
 
@@ -592,7 +598,11 @@ pub async fn next_required_action(
     if let Some((alias, _)) = first_applicable(phase.realm, &phase.user, &phase.state) {
         return Ok(Some(alias));
     }
-    if super::consent::required(phase.realm, phase.client, &phase.tab, &phase.user, event).await? {
+    if crate::stack::debug_boxed(|| {
+        super::consent::required(phase.realm, phase.client, &phase.tab, &phase.user, event)
+    })
+    .await?
+    {
         return Ok(Some(super::consent::OAUTH_GRANT.to_owned()));
     }
     Ok(None)
@@ -708,9 +718,11 @@ pub async fn after_authentication(
     headers: Headers,
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
-    after_authentication_in(
-        request, realm, client, root, tab, user, executions, cookies, headers, event, true,
-    )
+    crate::stack::debug_boxed(|| {
+        after_authentication_in(
+            request, realm, client, root, tab, user, executions, cookies, headers, event, true,
+        )
+    })
     .await
 }
 
@@ -741,7 +753,9 @@ pub async fn after_authentication_in<'h>(
         state,
         user,
     };
-    if let Some(answer) = answer_refused_trigger(&phase, &headers, event).await {
+    if let Some(answer) =
+        crate::stack::debug_boxed(|| answer_refused_trigger(&phase, &headers, event)).await
+    {
         return Ok(answer);
     }
     // `nextRequiredAction` (the `kc_action` last).
@@ -756,7 +770,10 @@ pub async fn after_authentication_in<'h>(
                 html,
             ))
         }
-        None => finished(phase, cookies, headers, event, false, html).await,
+        None => {
+            crate::stack::debug_boxed(|| finished(phase, cookies, headers, event, false, html))
+                .await
+        }
     }
 }
 
@@ -1124,7 +1141,7 @@ async fn finished<'h>(
         invalidate_token(k);
     }
     if phase.state.note(END_AFTER_REQUIRED_ACTIONS).is_some() {
-        let mut forms = forms_for(&phase, true).await?;
+        let mut forms = crate::stack::debug_boxed(|| forms_for(&phase, true)).await?;
         forms.messages = vec![FormMessage::new("accountUpdatedMessage")];
         forms.message_type = MessageType::Success;
         if phase
@@ -1187,9 +1204,11 @@ async fn finished<'h>(
         .unwrap_or_default();
     // A login by the identity cookie (`SSO_AUTH`) ends as one: the SSO session, read from the cookie again.
     let sso = match phase.state.note(SSO_AUTH) {
-        Some(_) => crate::oidc::identity::authenticate(phase.request, phase.realm, &mut cookies)
-            .await?
-            .filter(|s| s.user.id == phase.user.id),
+        Some(_) => crate::stack::debug_boxed(|| {
+            crate::oidc::identity::authenticate(phase.request, phase.realm, &mut cookies)
+        })
+        .await?
+        .filter(|s| s.user.id == phase.user.id),
         None => None,
     };
     let authenticated = match sso {
@@ -1205,18 +1224,20 @@ async fn finished<'h>(
     };
     // The state goes after the redirect, which reads the last processed execution of it.
     put_state(&phase.root.id, &phase.tab.tab_id, phase.state.clone());
-    let response = browser::finish(
-        phase.request,
-        phase.realm,
-        phase.client,
-        &phase.root.id,
-        &phase.tab,
-        authenticated,
-        cookies,
-        headers,
-        event,
-        html,
-    )
+    let response = crate::stack::debug_boxed(|| {
+        browser::finish(
+            phase.request,
+            phase.realm,
+            phase.client,
+            &phase.root.id,
+            &phase.tab,
+            authenticated,
+            cookies,
+            headers,
+            event,
+            html,
+        )
+    })
     .await;
     remove_state(&phase.root.id, &phase.tab.tab_id);
     response
@@ -1243,7 +1264,8 @@ fn is_system_client(realm: &Realm, client: &Client) -> bool {
 async fn forms_for(phase: &Phase<'_>, detached: bool) -> Result<LoginForms, String> {
     let mut forms = LoginForms::new(RealmView::of(phase.realm));
     forms.realm.localization_texts =
-        crate::email::templates::localization_texts(&phase.realm.id).await?;
+        crate::stack::debug_boxed(|| crate::email::templates::localization_texts(&phase.realm.id))
+            .await?;
     forms.locale_inputs =
         browser::locale_inputs(phase.request, Some(&phase.tab), Some(&phase.user));
     forms.request_path = Some(phase.request.path().to_owned());
@@ -1267,9 +1289,10 @@ async fn forms_for(phase: &Phase<'_>, detached: bool) -> Result<LoginForms, Stri
         tab: phase.tab.clone(),
         state: phase.state.clone(),
     };
-    forms.organization =
+    forms.organization = crate::stack::debug_boxed(|| {
         crate::oidc::organization::login_view(phase.realm, &organization, None, Some(&phase.user))
-            .await?;
+    })
+    .await?;
     Ok(forms)
 }
 
@@ -1290,7 +1313,7 @@ async fn update_password_page(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some("UPDATE_PASSWORD".into());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -1354,15 +1377,17 @@ async fn action_page(
     headers: Headers,
     replace_history: bool,
 ) -> Response {
-    action_form(
-        phase,
-        provider_id,
-        page,
-        Vec::new(),
-        Vec::new(),
-        headers,
-        replace_history,
-    )
+    crate::stack::debug_boxed(|| {
+        action_form(
+            phase,
+            provider_id,
+            page,
+            Vec::new(),
+            Vec::new(),
+            headers,
+            replace_history,
+        )
+    })
     .await
 }
 
@@ -1383,7 +1408,7 @@ async fn action_form(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some(provider_id.to_owned());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -1521,7 +1546,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             r
         }
     };
-    event.flush().await;
+    crate::stack::debug_boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -1606,7 +1631,9 @@ async fn process(
     }
     // `SessionCodeChecks.initialVerifyAuthSession`: `session_checks::handle` answers a request without its
     // authentication session before this endpoint sees it.
-    let Some((root, tab)) = session_checks::found_tab(request, realm, &q).await? else {
+    let Some((root, tab)) =
+        crate::stack::debug_boxed(|| session_checks::found_tab(request, realm, &q)).await?
+    else {
         return Err("required-action request without its authentication session".into());
     };
     let Some(client) = realm.any_client_by_id(&tab.client_uuid) else {
@@ -1631,9 +1658,11 @@ async fn process(
         None => {
             if action.is_some() && action != tab.execution.as_deref() {
                 headers.cookies(cookies);
-                return Ok(session_checks::page_expired(
-                    request, realm, client, &root.id, &tab, headers, false,
-                )
+                return Ok(crate::stack::debug_boxed(|| {
+                    session_checks::page_expired(
+                        request, realm, client, &root.id, &tab, headers, false,
+                    )
+                })
                 .await);
             }
             false
@@ -1654,25 +1683,27 @@ async fn process(
                     let location = session_checks::flow_url(request, realm, &tab, &path, action);
                     return Ok(headers.redirect(realm, &location, request.method == "POST"));
                 }
-                return Ok(session_checks::page_expired(
-                    request, realm, client, &root.id, &tab, headers, false,
-                )
+                return Ok(crate::stack::debug_boxed(|| {
+                    session_checks::page_expired(
+                        request, realm, client, &root.id, &tab, headers, false,
+                    )
+                })
                 .await);
             }
             true
         }
     };
     let user = match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::debug_boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     };
     let (true, Some(user)) = (tab.action == REQUIRED_ACTIONS, user) else {
         // `verifyRequiredAction`: the session is not in its required actions.
         event.error("invalid_code");
         headers.cookies(cookies);
-        return Ok(session_checks::page_expired(
-            request, realm, client, &root.id, &tab, headers, false,
-        )
+        return Ok(crate::stack::debug_boxed(|| {
+            session_checks::page_expired(request, realm, client, &root.id, &tab, headers, false)
+        })
         .await);
     };
     // `verifyRequiredAction`: `isActionActive(USER)`.
@@ -1730,7 +1761,10 @@ async fn process_phase(
     init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
     event.event("CUSTOM_REQUIRED_ACTION");
     if !action_request {
-        return next_action_after_authentication(phase, cookies, headers, event, false).await;
+        return crate::stack::debug_boxed(|| {
+            next_action_after_authentication(phase, cookies, headers, event, false)
+        })
+        .await;
     }
     let action = action.unwrap_or_default().to_owned();
     event.detail("custom_required_action", Some(&action));
@@ -1753,7 +1787,10 @@ async fn process_phase(
         init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
         event.event("LOGIN");
         phase.tab.execution = None;
-        return next_action_after_authentication(phase, cookies, headers, event, true).await;
+        return crate::stack::debug_boxed(|| {
+            next_action_after_authentication(phase, cookies, headers, event, true)
+        })
+        .await;
     }
     match action.as_str() {
         "UPDATE_PASSWORD" => {
@@ -1773,25 +1810,37 @@ async fn process_phase(
                     init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
                     event.event("LOGIN");
                     phase.state.remove_required_action(&action);
-                    remove_user_required_action(&mut phase.user, &action).await?;
+                    crate::stack::debug_boxed(|| {
+                        remove_user_required_action(&mut phase.user, &action)
+                    })
+                    .await?;
                     set_kc_action_status(&mut phase.tab, &action, "success");
                     phase.tab.execution = None;
-                    next_action_after_authentication(phase, cookies, headers, event, true).await
+                    crate::stack::debug_boxed(|| {
+                        next_action_after_authentication(phase, cookies, headers, event, true)
+                    })
+                    .await
                 }
             }
         }
         "TERMS_AND_CONDITIONS" => {
             phase.state.set_note(LAST_PROCESSED_EXECUTION, &action);
-            if terms_and_conditions_action(&mut phase, &posted).await? {
+            if crate::stack::debug_boxed(|| terms_and_conditions_action(&mut phase, &posted))
+                .await?
+            {
                 // `Status.SUCCESS`.
                 event.success();
                 init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
                 event.event("LOGIN");
                 phase.state.remove_required_action(&action);
-                remove_user_required_action(&mut phase.user, &action).await?;
+                crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, &action))
+                    .await?;
                 set_kc_action_status(&mut phase.tab, &action, "success");
                 phase.tab.execution = None;
-                next_action_after_authentication(phase, cookies, headers, event, true).await
+                crate::stack::debug_boxed(|| {
+                    next_action_after_authentication(phase, cookies, headers, event, true)
+                })
+                .await
             } else {
                 // `Status.FAILURE`: `interruptionResponse(CONSENT_DENIED)`.
                 event.detail("custom_required_action", Some(&action));
@@ -1811,14 +1860,16 @@ async fn process_phase(
                 Err(messages) => {
                     // `context.challenge(createResponse(context, formData, errors))`.
                     headers.cookies(cookies);
-                    let response = update_profile_page(
-                        &mut phase,
-                        &action,
-                        Some(&posted),
-                        messages,
-                        headers,
-                        true,
-                    )
+                    let response = crate::stack::debug_boxed(|| {
+                        update_profile_page(
+                            &mut phase,
+                            &action,
+                            Some(&posted),
+                            messages,
+                            headers,
+                            true,
+                        )
+                    })
                     .await;
                     phase.save();
                     Ok(response)
@@ -1829,10 +1880,16 @@ async fn process_phase(
                     init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
                     event.event("LOGIN");
                     phase.state.remove_required_action(&action);
-                    remove_user_required_action(&mut phase.user, &action).await?;
+                    crate::stack::debug_boxed(|| {
+                        remove_user_required_action(&mut phase.user, &action)
+                    })
+                    .await?;
                     set_kc_action_status(&mut phase.tab, &action, "success");
                     phase.tab.execution = None;
-                    next_action_after_authentication(phase, cookies, headers, event, true).await
+                    crate::stack::debug_boxed(|| {
+                        next_action_after_authentication(phase, cookies, headers, event, true)
+                    })
+                    .await
                 }
             }
         }
@@ -1866,11 +1923,14 @@ async fn process_phase(
                 init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
                 event.event("LOGIN");
                 phase.state.remove_required_action(&action);
-                remove_user_required_action(&mut phase.user, &action).await?;
+                crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, &action))
+                    .await?;
                 set_kc_action_status(&mut phase.tab, &action, "success");
                 phase.tab.execution = None;
-                return next_action_after_authentication(phase, cookies, headers, event, true)
-                    .await;
+                return crate::stack::debug_boxed(|| {
+                    next_action_after_authentication(phase, cookies, headers, event, true)
+                })
+                .await;
             }
             if blank(phase.user.email.as_deref()) {
                 return Err(
@@ -1899,10 +1959,16 @@ async fn process_phase(
                     init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
                     event.event("LOGIN");
                     phase.state.remove_required_action(&action);
-                    remove_user_required_action(&mut phase.user, &action).await?;
+                    crate::stack::debug_boxed(|| {
+                        remove_user_required_action(&mut phase.user, &action)
+                    })
+                    .await?;
                     set_kc_action_status(&mut phase.tab, &action, "success");
                     phase.tab.execution = None;
-                    next_action_after_authentication(phase, cookies, headers, event, true).await
+                    crate::stack::debug_boxed(|| {
+                        next_action_after_authentication(phase, cookies, headers, event, true)
+                    })
+                    .await
                 }
             }
         }
@@ -1919,10 +1985,14 @@ async fn process_phase(
             init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
             event.event("LOGIN");
             phase.state.remove_required_action(&action);
-            remove_user_required_action(&mut phase.user, &action).await?;
+            crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, &action))
+                .await?;
             set_kc_action_status(&mut phase.tab, &action, "success");
             phase.tab.execution = None;
-            next_action_after_authentication(phase, cookies, headers, event, true).await
+            crate::stack::debug_boxed(|| {
+                next_action_after_authentication(phase, cookies, headers, event, true)
+            })
+            .await
         }
         "delete_credential" => {
             phase.state.set_note(LAST_PROCESSED_EXECUTION, &action);
@@ -1962,10 +2032,16 @@ async fn process_phase(
                     init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
                     event.event("LOGIN");
                     phase.state.remove_required_action(&action);
-                    remove_user_required_action(&mut phase.user, &action).await?;
+                    crate::stack::debug_boxed(|| {
+                        remove_user_required_action(&mut phase.user, &action)
+                    })
+                    .await?;
                     set_kc_action_status(&mut phase.tab, &action, "success");
                     phase.tab.execution = None;
-                    next_action_after_authentication(phase, cookies, headers, event, true).await
+                    crate::stack::debug_boxed(|| {
+                        next_action_after_authentication(phase, cookies, headers, event, true)
+                    })
+                    .await
                 }
             }
         }
@@ -2045,10 +2121,19 @@ pub async fn evaluate_triggers(
             continue;
         }
         match provider.provider_id.as_str() {
-            "VERIFY_EMAIL" => verify_email_trigger(realm, user, state).await?,
-            "UPDATE_EMAIL" => update_email_trigger(user).await?,
-            "VERIFY_PROFILE" => verify_profile_trigger(realm, user, state, scopes.clone()).await?,
-            "UPDATE_PASSWORD" => update_password_trigger(realm, user, state).await?,
+            "VERIFY_EMAIL" => {
+                crate::stack::debug_boxed(|| verify_email_trigger(realm, user, state)).await?
+            }
+            "UPDATE_EMAIL" => crate::stack::debug_boxed(|| update_email_trigger(user)).await?,
+            "VERIFY_PROFILE" => {
+                crate::stack::debug_boxed(|| {
+                    verify_profile_trigger(realm, user, state, scopes.clone())
+                })
+                .await?
+            }
+            "UPDATE_PASSWORD" => {
+                crate::stack::debug_boxed(|| update_password_trigger(realm, user, state)).await?
+            }
             _ => {}
         }
     }
@@ -2127,18 +2212,20 @@ async fn answer_refused_trigger(
     let mut tab = phase.tab.clone();
     tab.execution = None;
     Some(
-        browser::tab_error_page(
-            phase.request,
-            phase.realm,
-            phase.client,
-            &phase.root.id,
-            &tab,
-            headers.clone(),
-            true,
-            400,
-            "unexpectedErrorHandlingRequestMessage",
-            &[],
-        )
+        crate::stack::debug_boxed(|| {
+            browser::tab_error_page(
+                phase.request,
+                phase.realm,
+                phase.client,
+                &phase.root.id,
+                &tab,
+                headers.clone(),
+                true,
+                400,
+                "unexpectedErrorHandlingRequestMessage",
+                &[],
+            )
+        })
         .await,
     )
 }
@@ -2179,7 +2266,7 @@ async fn verify_email_trigger(
                 ],
             }],
         );
-        store::backend().execute(&writes).await?;
+        crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
     }
     Ok(())
 }
@@ -2261,9 +2348,12 @@ async fn verify_email_process(
     // No mail for the challenge of a `kc_action=VERIFY_EMAIL` (`isCurrentActionTriggeredFromAIA`).
     let aia_challenge = is_challenge && phase.tab.note(KC_ACTION) == Some("VERIFY_EMAIL");
     if phase.state.note(VERIFY_EMAIL_KEY) == Some(email.as_str()) || aia_challenge {
-        return Ok(verify_email_page(phase, Vec::new(), headers, replace_history).await);
+        return Ok(crate::stack::debug_boxed(|| {
+            verify_email_page(phase, Vec::new(), headers, replace_history)
+        })
+        .await);
     }
-    add_cooldown(phase.realm, "VERIFY_EMAIL", &phase.user.id).await?;
+    crate::stack::debug_boxed(|| add_cooldown(phase.realm, "VERIFY_EMAIL", &phase.user.id)).await?;
     phase.state.set_note(VERIFY_EMAIL_KEY, &email);
     // `sendVerifyEmail`: the token carries the session (`oasid`), the link its tab.
     let lifespan = user_action_lifespan(phase.realm, crate::action_token::VERIFY_EMAIL);
@@ -2290,13 +2380,18 @@ async fn verify_email_process(
         enc(&phase.tab.tab_id),
         enc(&phase.tab.client_data)
     );
-    match send_verify_mail(phase, &email, &link, lifespan / 60).await? {
+    match crate::stack::debug_boxed(|| send_verify_mail(phase, &email, &link, lifespan / 60))
+        .await?
+    {
         Ok(()) => {
             event.send_copy(|c| {
                 c.event("SEND_VERIFY_EMAIL").detail("email", Some(&email));
                 c.success();
             });
-            Ok(verify_email_page(phase, Vec::new(), headers, replace_history).await)
+            Ok(crate::stack::debug_boxed(|| {
+                verify_email_page(phase, Vec::new(), headers, replace_history)
+            })
+            .await)
         }
         Err((message, cause)) => {
             let user_id = phase.user.id.clone();
@@ -2308,13 +2403,13 @@ async fn verify_email_process(
                 c.error("email_send_failed");
             });
             // The error event is sent at once, so its line comes before the failure log record.
-            event.log_errors_now().await;
+            crate::stack::debug_boxed(|| event.log_errors_now()).await;
             crate::admin::log_error_in(
                 "org.keycloak.authentication.requiredactions.VerifyEmail",
                 &format!("Failed to send verification email: {cause}"),
             );
             // `context.failure(EMAIL_SENT_ERROR)` with the error page.
-            let mut forms = forms_for(phase, false).await?;
+            let mut forms = crate::stack::debug_boxed(|| forms_for(phase, false)).await?;
             forms.messages = vec![FormMessage::new("emailSendErrorMessage")];
             forms.message_type = MessageType::Error;
             forms.status = Some(500);
@@ -2354,7 +2449,8 @@ async fn send_verify_mail(
     link: &str,
     minutes: i64,
 ) -> Result<Result<(), (String, String)>, String> {
-    let view = crate::email::templates::realm_view(phase.realm).await?;
+    let view =
+        crate::stack::debug_boxed(|| crate::email::templates::realm_view(phase.realm)).await?;
     let mut forms = LoginForms::new(RealmView::of(phase.realm));
     forms.locale_inputs =
         browser::locale_inputs(phase.request, Some(&phase.tab), Some(&phase.user));
@@ -2416,7 +2512,7 @@ async fn verify_email_page(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some("VERIFY_EMAIL".into());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -2545,7 +2641,7 @@ async fn update_profile_page(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some(action.to_owned());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -2622,12 +2718,12 @@ async fn verify_profile_trigger(
     state: &mut TabState,
     scopes: Vec<String>,
 ) -> Result<(), String> {
-    if up::form::verify_profile_errors(realm, user, scopes)
+    if crate::stack::debug_boxed(|| up::form::verify_profile_errors(realm, user, scopes))
         .await?
         .is_empty()
     {
         state.remove_required_action("VERIFY_PROFILE");
-        remove_user_required_action(user, "VERIFY_PROFILE").await
+        crate::stack::debug_boxed(|| remove_user_required_action(user, "VERIFY_PROFILE")).await
     } else {
         state.add_required_action("VERIFY_PROFILE");
         Ok(())
@@ -2671,7 +2767,7 @@ async fn update_profile_action(
     let new_email = posted.first("email");
     let email_updated = new_email.is_some_and(|e| phase.user.email.as_deref().unwrap_or("") != e);
     if email_updated
-        && update_email_verify_enabled(phase.realm).await?
+        && crate::stack::debug_boxed(|| update_email_verify_enabled(phase.realm)).await?
         && !phase
             .user
             .required_actions
@@ -2689,12 +2785,12 @@ async fn update_profile_action(
                 ],
             }],
         );
-        store::backend().execute(&adds).await?;
+        crate::stack::debug_boxed(|| store::backend().execute(&adds)).await?;
     }
     let writes = update_profile_writes(phase, &profile, event);
     if !writes.is_empty() {
         let writes = through_storage(&phase.user, writes);
-        store::backend().execute(&writes).await?;
+        crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
     }
     Ok(Ok(()))
 }
@@ -2873,7 +2969,7 @@ async fn terms_and_conditions_action(
             ],
         });
     }
-    store::backend().execute(&writes).await?;
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
     Ok(accepted)
 }
 
@@ -2893,7 +2989,7 @@ pub async fn remove_user_required_action(user: &mut User, action: &str) -> Resul
             ],
         }],
     );
-    store::backend().execute(&writes).await
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await
 }
 
 /// `UpdatePassword.processAction`: `None` on success (the password stored), else the form's messages (the events
@@ -2936,14 +3032,16 @@ async fn update_password_action(
     // `AuthenticatorUtil.logoutOtherSessions(context)` before the credential update (`UpdatePassword.java:143`).
     if posted.first("logout-sessions") == Some("on") {
         let (user_id, root_id) = (phase.user.id.clone(), phase.root.id.clone());
-        logout_other_sessions(
-            phase.request,
-            phase.realm,
-            &user_id,
-            &root_id,
-            event,
-            ("logout_triggered_by_required_action", "UPDATE_PASSWORD"),
-        )
+        crate::stack::debug_boxed(|| {
+            logout_other_sessions(
+                phase.request,
+                phase.realm,
+                &user_id,
+                &root_id,
+                event,
+                ("logout_triggered_by_required_action", "UPDATE_PASSWORD"),
+            )
+        })
         .await?;
     }
     let user = &phase.user;
@@ -2991,18 +3089,21 @@ async fn update_password_action(
         // federated user's (no `CredentialInputUpdater`) goes to the federated storage, not `credential` (a foreign
         // key on `user_entity`).
         let to_map = match user.federation_link.as_deref() {
-            Some(link) => crate::providers::custom_storage::is_user_map(link).await?,
+            Some(link) => {
+                crate::stack::debug_boxed(|| crate::providers::custom_storage::is_user_map(link))
+                    .await?
+            }
             None => false,
         };
         if to_map {
             crate::providers::custom_storage::map_set_password(&user.username, new);
         } else {
             let writes = through_storage(user, password_writes(phase.realm, user, new));
-            store::backend().execute(&writes).await?;
+            crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
         }
     }
     // The credentials as stored now: the next `actionRequired`'s triggers read the new password's created date.
-    if let Some(stored) = crate::users::by_id(&phase.user.id).await? {
+    if let Some(stored) = crate::stack::debug_boxed(|| crate::users::by_id(&phase.user.id)).await? {
         phase.user.credentials = stored.credentials;
     }
     // `deprecatedEvent.success()`: the clone typed `UPDATE_PASSWORD`, sent before the engine's
@@ -3127,7 +3228,7 @@ async fn has_delete_account_role(realm: &Realm, user: &User) -> Result<bool, Str
     else {
         return Ok(false);
     };
-    let mapped = crate::oidc::verify::user_role_ids(user).await?;
+    let mapped = crate::stack::debug_boxed(|| crate::oidc::verify::user_role_ids(user)).await?;
     let effective = crate::realm::client_policies::expand_role_ids(realm, mapped);
     Ok(effective.contains(&role.id))
 }
@@ -3145,27 +3246,31 @@ async fn delete_account_challenge(
         AttributeValue::Bool(phase.tab.note(KC_ACTION) == Some("delete_account")),
     )];
     Ok(
-        if has_delete_account_role(phase.realm, &phase.user).await? {
-            action_form(
-                phase,
-                "delete_account",
-                Page::DeleteAccountConfirm,
-                Vec::new(),
-                attributes,
-                headers,
-                replace_history,
-            )
+        if crate::stack::debug_boxed(|| has_delete_account_role(phase.realm, &phase.user)).await? {
+            crate::stack::debug_boxed(|| {
+                action_form(
+                    phase,
+                    "delete_account",
+                    Page::DeleteAccountConfirm,
+                    Vec::new(),
+                    attributes,
+                    headers,
+                    replace_history,
+                )
+            })
             .await
         } else {
-            action_form(
-                phase,
-                "delete_account",
-                Page::Error,
-                vec![FormMessage::new("deletingAccountForbidden")],
-                Vec::new(),
-                headers,
-                replace_history,
-            )
+            crate::stack::debug_boxed(|| {
+                action_form(
+                    phase,
+                    "delete_account",
+                    Page::Error,
+                    vec![FormMessage::new("deletingAccountForbidden")],
+                    Vec::new(),
+                    headers,
+                    replace_history,
+                )
+            })
             .await
         },
     )
@@ -3182,7 +3287,7 @@ async fn delete_account_action(
 ) -> Result<Response, String> {
     let client_id = phase.client.client_id.clone();
     let user_id = phase.user.id.clone();
-    if !has_delete_account_role(phase.realm, &phase.user).await? {
+    if !crate::stack::debug_boxed(|| has_delete_account_role(phase.realm, &phase.user)).await? {
         event
             .event("DELETE_ACCOUNT_ERROR")
             .client(Some(&client_id))
@@ -3197,20 +3302,23 @@ async fn delete_account_action(
             "triggered_from_aia".into(),
             AttributeValue::Bool(phase.tab.note(KC_ACTION) == Some("delete_account")),
         )];
-        let response = action_form(
-            &mut phase,
-            "delete_account",
-            Page::DeleteAccountConfirm,
-            vec![FormMessage::new("deletingAccountForbidden")],
-            attributes,
-            headers,
-            true,
-        )
+        let response = crate::stack::debug_boxed(|| {
+            action_form(
+                &mut phase,
+                "delete_account",
+                Page::DeleteAccountConfirm,
+                vec![FormMessage::new("deletingAccountForbidden")],
+                attributes,
+                headers,
+                true,
+            )
+        })
         .await;
         phase.save();
         return Ok(response);
     }
-    let mut writes = crate::admin::users::removal_writes(&user_id).await?;
+    let mut writes =
+        crate::stack::debug_boxed(|| crate::admin::users::removal_writes(&user_id)).await?;
     writes.extend(
         crate::authz::stored::object_removal_writes(
             phase.realm,
@@ -3218,7 +3326,7 @@ async fn delete_account_action(
         )
         .await?,
     );
-    store::backend().execute(&writes).await?;
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
     crate::admin::attack_detection::user_removed(phase.realm, &user_id);
     event
         .event("DELETE_ACCOUNT")
@@ -3227,7 +3335,7 @@ async fn delete_account_action(
         .detail(details::USERNAME, Some(&phase.user.username));
     event.success();
     // `context.form()` before the session goes: the page keeps its code and action.
-    let mut forms = forms_for(&phase, false).await?;
+    let mut forms = crate::stack::debug_boxed(|| forms_for(&phase, false)).await?;
     forms.auth_session_id = None;
     forms
         .attributes
@@ -3318,7 +3426,7 @@ async fn check_credential_removable(
         Some(true) => {}
     }
     let flow = boxed(|| browser::browser_flow(realm)).await?;
-    let configs = browser::execution_configs(realm).await?;
+    let configs = crate::stack::debug_boxed(|| browser::execution_configs(realm)).await?;
     let requested = crate::oidc::acr::credential_types_to_loa(&flow, &configs)
         .get(kind)
         .copied()
@@ -3347,11 +3455,18 @@ async fn remove_credential(
         // `<type>-id` placeholder path as for a local user: `disableCredentialType` of the user storage provider
         // is a no-op for the removeable types (oracle, scenario `required_action_delete_credential_federated`).
         return match id.strip_suffix("-id") {
-            Some(kind) => check_credential_removable(realm, kind, current_loa).await,
+            Some(kind) => {
+                crate::stack::debug_boxed(|| check_credential_removable(realm, kind, current_loa))
+                    .await
+            }
             None => Ok(Err("Credential not found".into())),
         };
     };
-    if let Err(message) = check_credential_removable(realm, &credential.kind, current_loa).await? {
+    if let Err(message) = crate::stack::debug_boxed(|| {
+        check_credential_removable(realm, &credential.kind, current_loa)
+    })
+    .await?
+    {
         return Ok(Err(message));
     }
     let mut writes: Vec<Write> = user
@@ -3371,7 +3486,7 @@ async fn remove_credential(
         table: "credential",
         key: vec![("id", json!(id))],
     });
-    store::backend().execute(&writes).await?;
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
     Ok(Ok(()))
 }
 
@@ -3401,7 +3516,11 @@ async fn delete_credential_action(
     let current_loa =
         crate::oidc::acr::AcrStore::load(&phase.state, &phase.tab, crate::clock::current_time())
             .current();
-    match remove_credential(phase.realm, &phase.user, &id, current_loa).await? {
+    match crate::stack::debug_boxed(|| {
+        remove_credential(phase.realm, &phase.user, &id, current_loa)
+    })
+    .await?
+    {
         Ok(()) => {
             if deprecated {
                 event.send_copy(|e| {
@@ -3414,10 +3533,16 @@ async fn delete_credential_action(
             init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
             event.event("LOGIN");
             phase.state.remove_required_action("delete_credential");
-            remove_user_required_action(&mut phase.user, "delete_credential").await?;
+            crate::stack::debug_boxed(|| {
+                remove_user_required_action(&mut phase.user, "delete_credential")
+            })
+            .await?;
             set_kc_action_status(&mut phase.tab, "delete_credential", "success");
             phase.tab.execution = None;
-            next_action_after_authentication(phase, cookies, headers, event, true).await
+            crate::stack::debug_boxed(|| {
+                next_action_after_authentication(phase, cookies, headers, event, true)
+            })
+            .await
         }
         Err(message) => {
             event.detail("reason", Some(&message));
@@ -3429,7 +3554,7 @@ async fn delete_credential_action(
                 });
             }
             headers.cookies(cookies);
-            let mut forms = forms_for(&phase, false).await?;
+            let mut forms = crate::stack::debug_boxed(|| forms_for(&phase, false)).await?;
             forms.messages = vec![FormMessage::new(&message)];
             forms.message_type = MessageType::Error;
             forms.status = Some(400);
@@ -3492,7 +3617,7 @@ async fn idp_link_display_name(
     };
     let user_roles = crate::realm::client_policies::expand_role_ids(
         realm,
-        crate::oidc::verify::user_role_ids(&phase.user).await?,
+        crate::stack::debug_boxed(|| crate::oidc::verify::user_role_ids(&phase.user)).await?,
     );
     let client = phase.client;
     let client_scope = if client.full_scope_allowed {
@@ -3566,10 +3691,14 @@ async fn idp_link_action(
             init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
             event.event("LOGIN");
             phase.state.remove_required_action(&action);
-            remove_user_required_action(&mut phase.user, &action).await?;
+            crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, &action))
+                .await?;
             set_kc_action_status(&mut phase.tab, &action, "success");
             phase.tab.execution = None;
-            next_action_after_authentication(phase, cookies, headers, event, true).await
+            crate::stack::debug_boxed(|| {
+                next_action_after_authentication(phase, cookies, headers, event, true)
+            })
+            .await
         }
         Some("CANCELLED") => {
             set_kc_action_status(&mut phase.tab, &action, "cancelled");
@@ -3577,7 +3706,10 @@ async fn idp_link_action(
             init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
             event.event("LOGIN");
             phase.tab.execution = None;
-            next_action_after_authentication(phase, cookies, headers, event, true).await
+            crate::stack::debug_boxed(|| {
+                next_action_after_authentication(phase, cookies, headers, event, true)
+            })
+            .await
         }
         Some("ERROR") => {
             // `errorPage`: the serialized `FormMessage` as a `400` error page, the message the event's error.
@@ -3653,7 +3785,10 @@ pub(crate) async fn resume_idp_link(
         user,
     };
     let q = query(request);
-    process_phase(phase, &q, Some("idp_link"), true, cookies, headers, event).await
+    crate::stack::debug_boxed(|| {
+        process_phase(phase, &q, Some("idp_link"), true, cookies, headers, event)
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3685,7 +3820,7 @@ async fn update_email_trigger(user: &mut User) -> Result<(), String> {
         return Ok(());
     }
     if user.required_actions.iter().any(|a| a == "UPDATE_EMAIL") {
-        remove_user_required_action(user, "VERIFY_EMAIL").await?;
+        crate::stack::debug_boxed(|| remove_user_required_action(user, "VERIFY_EMAIL")).await?;
     }
     Ok(())
 }
@@ -3713,7 +3848,7 @@ async fn update_email_page(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some("UPDATE_EMAIL".into());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -3778,15 +3913,18 @@ async fn update_email_challenge(
         (!phase.request.method.eq_ignore_ascii_case("GET")).then(|| Params(form(phase.request)));
     if let Some(new_email) = posted.as_ref().and_then(|p| p.first("email")) {
         let new_email = new_email.to_owned();
-        remove_user_required_action(&mut phase.user, "VERIFY_EMAIL").await?;
-        return send_email_update_confirmation(
-            phase,
-            event,
-            headers,
-            false,
-            &new_email,
-            replace_history,
-        )
+        crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, "VERIFY_EMAIL"))
+            .await?;
+        return crate::stack::debug_boxed(|| {
+            send_email_update_confirmation(
+                phase,
+                event,
+                headers,
+                false,
+                &new_email,
+                replace_history,
+            )
+        })
         .await;
     }
     if let Some(pending) = phase.user.first_attribute(EMAIL_PENDING) {
@@ -3796,24 +3934,28 @@ async fn update_email_challenge(
             message: "emailVerificationPending".into(),
             parameters: vec![pending],
         };
-        return Ok(update_email_page(
+        return Ok(crate::stack::debug_boxed(|| {
+            update_email_page(
+                phase,
+                vec![message],
+                MessageType::Info,
+                Some(&form),
+                headers,
+                replace_history,
+            )
+        })
+        .await);
+    }
+    Ok(crate::stack::debug_boxed(|| {
+        update_email_page(
             phase,
-            vec![message],
-            MessageType::Info,
-            Some(&form),
+            Vec::new(),
+            MessageType::Warning,
+            None,
             headers,
             replace_history,
         )
-        .await);
-    }
-    Ok(update_email_page(
-        phase,
-        Vec::new(),
-        MessageType::Warning,
-        None,
-        headers,
-        replace_history,
-    )
+    })
     .await)
 }
 
@@ -3848,7 +3990,8 @@ pub async fn update_email_now(
     new_email: Option<&str>,
     event: &mut EventBuilder,
 ) -> Result<(), String> {
-    remove_user_required_action(&mut phase.user, "UPDATE_EMAIL").await?;
+    crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, "UPDATE_EMAIL"))
+        .await?;
     let user = phase.user.clone();
     let attributes = vec![
         (up::USERNAME.to_owned(), vec![Some(user.username.clone())]),
@@ -3870,7 +4013,7 @@ pub async fn update_email_now(
         ],
     });
     let writes = through_storage(&phase.user, writes);
-    store::backend().execute(&writes).await
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await
 }
 
 /// A configuration value of the realm's required action `alias` (`RequiredActionConfigModel`).
@@ -3932,15 +4075,16 @@ async fn update_email_verify_enabled(realm: &Realm) -> Result<bool, String> {
     if config.iter().next().is_none() {
         return Ok(false);
     }
-    update_email_verifies(realm).await
+    crate::stack::debug_boxed(|| update_email_verifies(realm)).await
 }
 
 /// `UpdateEmail.isVerifyEmailEnabled(realm, config)`: the action's `verifyEmail` (`Boolean.parseBoolean`) or the
 /// realm's `verifyEmail`.
 async fn update_email_verifies(realm: &Realm) -> Result<bool, String> {
-    let forced = required_action_config(realm, "UPDATE_EMAIL", "verifyEmail")
-        .await?
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let forced =
+        crate::stack::debug_boxed(|| required_action_config(realm, "UPDATE_EMAIL", "verifyEmail"))
+            .await?
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
     Ok(forced || realm.column_bool("verify_email"))
 }
 
@@ -3958,14 +4102,24 @@ pub async fn logout_other_sessions(
 ) -> Result<(), String> {
     let now_ms = crate::clock::current_time_millis();
     for offline in [false, true] {
-        let sessions = crate::oidc::session::user_sessions(&realm.id, user_id, offline).await?;
+        let sessions = crate::stack::debug_boxed(|| {
+            crate::oidc::session::user_sessions(&realm.id, user_id, offline)
+        })
+        .await?;
         for s in sessions
             .iter()
             .filter(|s| s.session.id != root_id)
             .filter(|s| crate::oidc::verify::session_alive(realm, &s.session, now_ms))
         {
-            crate::oidc::logout::backchannel_logout_all(request, realm, &s.session, now_ms / 1000)
-                .await?;
+            crate::stack::debug_boxed(|| {
+                crate::oidc::logout::backchannel_logout_all(
+                    request,
+                    realm,
+                    &s.session,
+                    now_ms / 1000,
+                )
+            })
+            .await?;
             store::backend()
                 .execute(&crate::oidc::session::remove_user_session_writes(
                     &s.session.id,
@@ -3994,17 +4148,22 @@ async fn update_email_action(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     let new_email = posted.first("email").map(str::to_owned);
-    let errors = validate_email_update(phase.realm, &phase.user, new_email.as_deref()).await?;
+    let errors = crate::stack::debug_boxed(|| {
+        validate_email_update(phase.realm, &phase.user, new_email.as_deref())
+    })
+    .await?;
     if !errors.is_empty() {
         headers.cookies(cookies);
-        let response = update_email_page(
-            &mut phase,
-            errors,
-            MessageType::Error,
-            Some(posted),
-            headers,
-            true,
-        )
+        let response = crate::stack::debug_boxed(|| {
+            update_email_page(
+                &mut phase,
+                errors,
+                MessageType::Error,
+                Some(posted),
+                headers,
+                true,
+            )
+        })
         .await;
         phase.save();
         return Ok(response);
@@ -4012,42 +4171,51 @@ async fn update_email_action(
     let logout = posted.first("logout-sessions") == Some("on");
     let unchanged_verified =
         phase.user.email.as_deref() == new_email.as_deref() && phase.user.email_verified;
-    if !update_email_verifies(phase.realm).await?
+    if !crate::stack::debug_boxed(|| update_email_verifies(phase.realm)).await?
         || blank(new_email.as_deref())
         || unchanged_verified
     {
         if logout {
             let (user_id, root_id) = (phase.user.id.clone(), phase.root.id.clone());
-            logout_other_sessions(
-                phase.request,
-                phase.realm,
-                &user_id,
-                &root_id,
-                event,
-                ("logout_triggered_by_required_action", "UPDATE_EMAIL"),
-            )
+            crate::stack::debug_boxed(|| {
+                logout_other_sessions(
+                    phase.request,
+                    phase.realm,
+                    &user_id,
+                    &root_id,
+                    event,
+                    ("logout_triggered_by_required_action", "UPDATE_EMAIL"),
+                )
+            })
             .await?;
         }
-        update_email_now(&mut phase, new_email.as_deref(), event).await?;
+        crate::stack::debug_boxed(|| update_email_now(&mut phase, new_email.as_deref(), event))
+            .await?;
         // `Status.SUCCESS`.
         event.success();
         init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
         event.event("LOGIN");
         phase.state.remove_required_action("UPDATE_EMAIL");
-        remove_user_required_action(&mut phase.user, "UPDATE_EMAIL").await?;
+        crate::stack::debug_boxed(|| remove_user_required_action(&mut phase.user, "UPDATE_EMAIL"))
+            .await?;
         set_kc_action_status(&mut phase.tab, "UPDATE_EMAIL", "success");
         phase.tab.execution = None;
-        return next_action_after_authentication(phase, cookies, headers, event, true).await;
+        return crate::stack::debug_boxed(|| {
+            next_action_after_authentication(phase, cookies, headers, event, true)
+        })
+        .await;
     }
     headers.cookies(cookies);
-    let response = send_email_update_confirmation(
-        &mut phase,
-        event,
-        headers,
-        logout,
-        new_email.as_deref().unwrap_or_default(),
-        true,
-    )
+    let response = crate::stack::debug_boxed(|| {
+        send_email_update_confirmation(
+            &mut phase,
+            event,
+            headers,
+            logout,
+            new_email.as_deref().unwrap_or_default(),
+            true,
+        )
+    })
     .await?;
     phase.save();
     Ok(response)
@@ -4079,14 +4247,16 @@ async fn send_email_update_confirmation(
             message: "emailVerifySendCooldown".into(),
             parameters: vec![remaining.to_string()],
         };
-        return Ok(update_email_page(
-            phase,
-            vec![message],
-            MessageType::Error,
-            Some(&form),
-            headers,
-            replace_history,
-        )
+        return Ok(crate::stack::debug_boxed(|| {
+            update_email_page(
+                phase,
+                vec![message],
+                MessageType::Error,
+                Some(&form),
+                headers,
+                replace_history,
+            )
+        })
         .await);
     }
     let lifespan = user_action_lifespan(phase.realm, crate::action_token::UPDATE_EMAIL);
@@ -4114,7 +4284,11 @@ async fn send_email_update_confirmation(
     event
         .event("SEND_VERIFY_EMAIL")
         .detail("email", Some(new_email));
-    match send_update_email_mail(phase, new_email, &link, lifespan / 60).await? {
+    match crate::stack::debug_boxed(|| {
+        send_update_email_mail(phase, new_email, &link, lifespan / 60)
+    })
+    .await?
+    {
         Ok(()) => {}
         Err((message, cause)) => {
             let _ = message;
@@ -4123,7 +4297,7 @@ async fn send_email_update_confirmation(
                 "org.keycloak.authentication.requiredactions.UpdateEmail",
                 &format!("Failed to send email for email update: {cause}"),
             );
-            let mut forms = forms_for(phase, false).await?;
+            let mut forms = crate::stack::debug_boxed(|| forms_for(phase, false)).await?;
             forms.messages = vec![FormMessage::new("emailSendErrorMessage")];
             forms.message_type = MessageType::Error;
             forms.status = Some(500);
@@ -4148,7 +4322,7 @@ async fn send_email_update_confirmation(
         }
     }
     event.success();
-    add_cooldown(phase.realm, "UPDATE_EMAIL", &cooldown_key).await?;
+    crate::stack::debug_boxed(|| add_cooldown(phase.realm, "UPDATE_EMAIL", &cooldown_key)).await?;
     // `setPendingEmailVerification`: `setSingleAttribute(EMAIL_PENDING, newEmail)`.
     let user_id = phase.user.id.clone();
     phase.user.attributes.retain(|(n, _)| n != EMAIL_PENDING);
@@ -4169,7 +4343,7 @@ async fn send_email_update_confirmation(
         ])
         .await?;
     // `createForm(INFO)`: no `authenticationSession` bean.
-    let mut forms = forms_for(phase, false).await?;
+    let mut forms = crate::stack::debug_boxed(|| forms_for(phase, false)).await?;
     forms.auth_session_id = None;
     forms.attributes.push((
         "messageHeader".into(),
@@ -4208,7 +4382,8 @@ async fn send_update_email_mail(
     link: &str,
     minutes: i64,
 ) -> Result<Result<(), (String, String)>, String> {
-    let view = crate::email::templates::realm_view(phase.realm).await?;
+    let view =
+        crate::stack::debug_boxed(|| crate::email::templates::realm_view(phase.realm)).await?;
     let mut forms = LoginForms::new(RealmView::of(phase.realm));
     forms.locale_inputs =
         browser::locale_inputs(phase.request, Some(&phase.tab), Some(&phase.user));
@@ -4311,7 +4486,7 @@ async fn config_totp_page(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some(ACTION.into());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -4451,14 +4626,16 @@ async fn update_totp_action(
     }
     if posted.first("logout-sessions") == Some("on") {
         let (user_id, root_id) = (phase.user.id.clone(), phase.root.id.clone());
-        logout_other_sessions(
-            phase.request,
-            phase.realm,
-            &user_id,
-            &root_id,
-            event,
-            ("logout_triggered_by_required_action", "CONFIGURE_TOTP"),
-        )
+        crate::stack::debug_boxed(|| {
+            logout_other_sessions(
+                phase.request,
+                phase.realm,
+                &user_id,
+                &root_id,
+                event,
+                ("logout_triggered_by_required_action", "CONFIGURE_TOTP"),
+            )
+        })
         .await?;
     }
     // `CredentialHelper.createOTPCredential`: the stored credential (`ModelDuplicateException` on a label another
@@ -4470,17 +4647,25 @@ async fn update_totp_action(
     store::backend()
         .execute(&through_storage(&phase.user, vec![write]))
         .await?;
-    if let Some(stored) = crate::users::by_id(&phase.user.id).await? {
+    if let Some(stored) = crate::stack::debug_boxed(|| crate::users::by_id(&phase.user.id)).await? {
         phase.user.credentials = stored.credentials;
     }
-    if !otp_form::is_valid(phase.realm, &phase.user, &id, code).await? {
+    if !crate::stack::debug_boxed(|| otp_form::is_valid(phase.realm, &phase.user, &id, code))
+        .await?
+    {
         return fail("totp", "invalidTotpMessage");
     }
     // `add-recovery-codes`: `CONFIGURE_RECOVERY_AUTHN_CODES` added to the user when the recovery-codes form is in a
     // flow, the action is enabled and the user has neither the action nor recovery codes.
-    let add = required_action_config(phase.realm, "CONFIGURE_TOTP", "add-recovery-codes").await?;
+    let add = crate::stack::debug_boxed(|| {
+        required_action_config(phase.realm, "CONFIGURE_TOTP", "add-recovery-codes")
+    })
+    .await?;
     if add.is_some_and(|v| v.eq_ignore_ascii_case("true"))
-        && super::recovery_codes::enabled_in_authentication_flow(phase.realm).await?
+        && crate::stack::debug_boxed(|| {
+            super::recovery_codes::enabled_in_authentication_flow(phase.realm)
+        })
+        .await?
     {
         const RECOVERY: &str = "CONFIGURE_RECOVERY_AUTHN_CODES";
         let Some(provider) = phase
@@ -4536,7 +4721,7 @@ async fn recovery_codes_page(
         .unwrap_or_else(auth_session::new_code);
     phase.tab.active_code = Some(code.clone());
     phase.tab.execution = Some(ACTION.into());
-    let mut forms = match forms_for(phase, false).await {
+    let mut forms = match crate::stack::debug_boxed(|| forms_for(phase, false)).await {
         Ok(f) => f,
         Err(e) => {
             crate::oidc::log_uncaught(&e);
@@ -4617,25 +4802,27 @@ async fn recovery_codes_action(
     let label = posted.first("userLabel");
     if posted.first("logout-sessions") == Some("on") {
         let (user_id, root_id) = (phase.user.id.clone(), phase.root.id.clone());
-        logout_other_sessions(
-            phase.request,
-            phase.realm,
-            &user_id,
-            &root_id,
-            event,
-            (
-                "logout_triggered_by_required_action",
-                "CONFIGURE_RECOVERY_AUTHN_CODES",
-            ),
-        )
+        crate::stack::debug_boxed(|| {
+            logout_other_sessions(
+                phase.request,
+                phase.realm,
+                &user_id,
+                &root_id,
+                event,
+                (
+                    "logout_triggered_by_required_action",
+                    "CONFIGURE_RECOVERY_AUTHN_CODES",
+                ),
+            )
+        })
         .await?;
     }
     let writes = through_storage(
         &phase.user,
         recovery_codes::credential_writes(&phase.user, &codes, at, label),
     );
-    store::backend().execute(&writes).await?;
-    if let Some(stored) = crate::users::by_id(&phase.user.id).await? {
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
+    if let Some(stored) = crate::stack::debug_boxed(|| crate::users::by_id(&phase.user.id)).await? {
         phase.user.credentials = stored.credentials;
     }
     Ok(true)

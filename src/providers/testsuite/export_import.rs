@@ -111,7 +111,7 @@ pub async fn handle(request: &Request, realm: &Realm, sub: &str) -> Response {
     let params = Params::of(request);
     let method = request.method.as_str();
     let method = if method == "HEAD" { "GET" } else { method };
-    let answer = answer(request, realm, &params, method, sub).await;
+    let answer = crate::stack::debug_boxed(|| answer(request, realm, &params, method, sub)).await;
     // `@Produces(MediaType.APPLICATION_JSON)` on the methods returning an entity type (upstream/keycloak/testsuite/
     // integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/
     // rest/resource/TestingExportImportResource.java): `getUsersPerFile` :75, `getDir` :91, `setDir` :99,
@@ -139,8 +139,8 @@ async fn answer(
         ("OPTIONS", _) => {
             crate::admin::automatic_options(request, Some(realm), "HEAD, GET, OPTIONS, PUT")
         }
-        ("GET", "run-import") => run(request, realm, false).await,
-        ("GET", "run-export") => run(request, realm, true).await,
+        ("GET", "run-import") => crate::stack::debug_boxed(|| run(request, realm, false)).await,
+        ("GET", "run-export") => crate::stack::debug_boxed(|| run(request, realm, true)).await,
         ("GET", "get-users-per-file") => {
             let value = get(USERS_PER_FILE).unwrap_or_else(|| "50".to_owned());
             match value.trim().parse::<i32>() {
@@ -253,7 +253,7 @@ fn test_dir() -> Result<String, String> {
 /// `new ExportImportManager(session)` then `runImport()` / `runExport()` over the `keycloak.migration.*` properties
 /// (`crate::exportimport`), each provider created as its factory does from the properties.
 async fn run(request: &Request, realm: &Realm, export: bool) -> Response {
-    match manager(export).await {
+    match crate::stack::debug_boxed(|| manager(export)).await {
         Ok(()) => no_content(request, realm),
         Err(exception) => uncaught(realm, &exception),
     }
@@ -286,7 +286,7 @@ pub(super) async fn manager(export: bool) -> Result<(), String> {
                 // The manager has an export provider and no import provider: nothing to import.
                 return Ok(());
             }
-            match ei::export(&settings, ctx(true)).await {
+            match crate::stack::debug_boxed(|| ei::export(&settings, ctx(true))).await {
                 Ok(()) => Ok(()),
                 Err(f) => failed(f),
             }
@@ -309,7 +309,7 @@ pub(super) async fn manager(export: bool) -> Result<(), String> {
             if export {
                 return export_without_provider();
             }
-            match prepared.run(ctx(true)).await {
+            match crate::stack::debug_boxed(|| prepared.run(ctx(true))).await {
                 Ok(()) => Ok(()),
                 Err(f) => failed(f),
             }
@@ -333,7 +333,7 @@ pub(super) async fn manager(export: bool) -> Result<(), String> {
                     return export_without_provider();
                 }
                 for mut p in providers {
-                    if let Err(f) = p.run(ctx(true)).await {
+                    if let Err(f) = crate::stack::debug_boxed(|| p.run(ctx(true))).await {
                         return failed(f);
                     }
                 }

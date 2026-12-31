@@ -163,7 +163,10 @@ pub async fn handle(request: &Request) -> Option<Response> {
     let q = super::query(request);
     // `resetCredentialsPOST` with a `key`: `handleActionToken`, as `login-actions/action-token` does.
     if request.method == "POST" && q.first("key").is_some() {
-        return Some(crate::oidc::action_token::handle_key(request, &realm).await);
+        return Some(
+            crate::stack::debug_boxed(|| crate::oidc::action_token::handle_key(request, &realm))
+                .await,
+        );
     }
     let mut event = EventBuilder::new(&realm, request);
     let answer = match boxed(|| process(request, &realm, &q, &mut event)).await {
@@ -173,7 +176,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             crate::theme::resources::server_error(&realm, "unknown_error")
         }
     };
-    event.flush().await;
+    crate::stack::debug_boxed(|| event.flush()).await;
     Some(answer)
 }
 
@@ -245,7 +248,9 @@ async fn current_tab(
     client: &Client,
     tab_id: Option<&str>,
 ) -> Result<Option<AuthSession>, String> {
-    let Some(root) = crate::oidc::authorize::current_root(request, realm).await? else {
+    let Some(root) =
+        crate::stack::debug_boxed(|| crate::oidc::authorize::current_root(request, realm)).await?
+    else {
         return Ok(None);
     };
     Ok(root
@@ -299,8 +304,8 @@ pub(crate) async fn create_system_client(realm: &Realm) -> Result<std::sync::Arc
             ("always_display_in_console", json!(false)),
         ],
     }];
-    store::backend().execute(&writes).await?;
-    crate::realm::apply_writes(&realm.id, &writes).await?;
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
+    crate::stack::debug_boxed(|| crate::realm::apply_writes(&realm.id, &writes)).await?;
     crate::realm::realm_by_id(&realm.id).ok_or_else(|| format!("the realm {} is gone", realm.id))
 }
 
@@ -339,7 +344,7 @@ async fn app_link(
                 .filter(|c| c.enabled)
                 .or_else(|| realm.client_by_client_id(SYSTEM_CLIENT));
             let Some(system) = system else {
-                let fresh = create_system_client(realm).await?;
+                let fresh = crate::stack::debug_boxed(|| create_system_client(realm)).await?;
                 return Box::pin(app_link(request, &fresh, q, cookies, event)).await;
             };
             (system, Some(base.join("/account/")))
@@ -362,7 +367,8 @@ async fn app_link(
         }
     };
     let mut root = auth_session::create_root(realm);
-    let value = auth_session::signed_cookie_value(realm, &root.id).await?;
+    let value =
+        crate::stack::debug_boxed(|| auth_session::signed_cookie_value(realm, &root.id)).await?;
     cookies.set("AUTH_SESSION_ID", &value);
     cookies.set_with(
         "KC_AUTH_SESSION_HASH",
@@ -417,7 +423,7 @@ async fn app_link(
         no_auth_method: None,
         reset_flow: Vec::new(),
     };
-    run.process_flow(None, None, event).await
+    crate::stack::debug_boxed(|| run.process_flow(None, None, event)).await
 }
 
 /// `AuthorizationEndpoint.buildForgotCredential` (`GET|POST .../protocol/openid-connect/forgot-credentials`): the
@@ -468,7 +474,7 @@ pub async fn start(
         no_auth_method: None,
         reset_flow: Vec::new(),
     };
-    run.process_flow(None, None, event).await
+    crate::stack::debug_boxed(|| run.process_flow(None, None, event)).await
 }
 
 /// `resetCredentials(...)`: `SessionCodeChecks` (`initialVerify`, `verifyActiveAndValidAction(AUTHENTICATE)`),
@@ -520,9 +526,11 @@ async fn reset_credentials(
             };
             if other {
                 headers.cookies(cookies);
-                let response = session_checks::page_expired(
-                    request, realm, client, &root.id, &tab, headers, false,
-                )
+                let response = crate::stack::debug_boxed(|| {
+                    session_checks::page_expired(
+                        request, realm, client, &root.id, &tab, headers, false,
+                    )
+                })
                 .await;
                 save_tab_untouched(&mut root, &tab);
                 return Ok(response);
@@ -548,9 +556,11 @@ async fn reset_credentials(
                     return Ok(headers.redirect(realm, &location, request.method == "POST"));
                 }
                 headers.cookies(cookies);
-                return Ok(session_checks::page_expired(
-                    request, realm, client, &root.id, &tab, headers, false,
-                )
+                return Ok(crate::stack::debug_boxed(|| {
+                    session_checks::page_expired(
+                        request, realm, client, &root.id, &tab, headers, false,
+                    )
+                })
                 .await);
             }
             true
@@ -570,9 +580,9 @@ async fn reset_credentials(
     if tab.action != "AUTHENTICATE" {
         headers.cookies(cookies);
         if tab.action == required_actions::REQUIRED_ACTIONS {
-            let response = session_checks::page_expired(
-                request, realm, client, &root.id, &tab, headers, false,
-            )
+            let response = crate::stack::debug_boxed(|| {
+                session_checks::page_expired(request, realm, client, &root.id, &tab, headers, false)
+            })
             .await;
             save_tab_untouched(&mut root, &tab);
             return Ok(response);
@@ -592,18 +602,20 @@ async fn reset_credentials(
         event.error("not_allowed");
         save_tab_untouched(&mut root, &tab);
         headers.cookies(cookies);
-        return Ok(browser::tab_error_page(
-            request,
-            realm,
-            client,
-            &root.id,
-            &tab,
-            headers,
-            false,
-            400,
-            "resetCredentialNotAllowedMessage",
-            &[],
-        )
+        return Ok(crate::stack::debug_boxed(|| {
+            browser::tab_error_page(
+                request,
+                realm,
+                client,
+                &root.id,
+                &tab,
+                headers,
+                false,
+                400,
+                "resetCredentialNotAllowedMessage",
+                &[],
+            )
+        })
         .await);
     }
     if transition {
@@ -648,11 +660,13 @@ async fn reset_credentials(
         no_auth_method: None,
         reset_flow: Vec::new(),
     };
-    run.process_flow(
-        action_request.then_some(execution).flatten(),
-        Some(&posted),
-        event,
-    )
+    crate::stack::debug_boxed(|| {
+        run.process_flow(
+            action_request.then_some(execution).flatten(),
+            Some(&posted),
+            event,
+        )
+    })
     .await
 }
 
@@ -670,7 +684,7 @@ pub async fn continue_after_token(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     let state = required_actions::state(&root.id, &tab.tab_id);
-    let user = authenticated_user(realm, &state).await?;
+    let user = crate::stack::debug_boxed(|| authenticated_user(realm, &state)).await?;
     let run = Run {
         request,
         realm,
@@ -694,7 +708,7 @@ pub async fn continue_after_token(
         no_auth_method: None,
         reset_flow: Vec::new(),
     };
-    run.process_flow(None, None, event).await
+    crate::stack::debug_boxed(|| run.process_flow(None, None, event)).await
 }
 
 /// `BrowserHistoryHelper.saveResponseAndRedirect` for the fork's page: `getLastExecutionUrl` of the clone, which has
@@ -738,7 +752,7 @@ fn app_initiated_history(
 /// The tab's authenticated user (`getAuthenticatedUser`).
 async fn authenticated_user(realm: &Realm, state: &TabState) -> Result<Option<User>, String> {
     Ok(match state.user_id.as_deref() {
-        Some(id) => crate::users::by_id_in(&realm.id, id).await?,
+        Some(id) => crate::stack::debug_boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
         None => None,
     })
 }
@@ -772,7 +786,7 @@ async fn reset_flow(realm: &Realm) -> Result<Vec<Execution>, String> {
         .column_str("reset_credentials_flow")
         .ok_or("the realm has no reset credentials flow")?
         .to_owned();
-    browser::flow_of(&flow_id).await
+    crate::stack::debug_boxed(|| browser::flow_of(&flow_id)).await
 }
 
 /// What an authenticator needs of a user's credentials (`Authenticator.requiresUser`, `configuredFor`,
@@ -947,11 +961,14 @@ pub(crate) async fn recovery_codes_action(
         state.set_note(SESSION_INVALID, "true");
         return Ok(locked_answer);
     }
-    let valid = use_recovery_code(user, &input).await?;
+    let valid = crate::stack::debug_boxed(|| use_recovery_code(user, &input)).await?;
     if !valid {
         event.error("invalid_user_credentials");
         // `failureChallenge`: `logFailure`.
-        crate::admin::attack_detection::failed_login_after(realm, request, &user.id, event).await?;
+        crate::stack::debug_boxed(|| {
+            crate::admin::attack_detection::failed_login_after(realm, request, &user.id, event)
+        })
+        .await?;
         return Ok(invalid());
     }
     Ok(None)
@@ -965,8 +982,8 @@ async fn use_recovery_code(user: &mut User, input: &str) -> Result<bool, String>
     // Two requests with the same code: the database serialises their updates of the credential row, so the later
     // one reads what the earlier left and the code is gone for it. The credential is read again under the lock.
     static USING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _serial = USING.lock().await;
-    if let Some(fresh) = crate::users::by_id(&user.id).await? {
+    let _serial = crate::stack::debug_boxed(|| USING.lock()).await;
+    if let Some(fresh) = crate::stack::debug_boxed(|| crate::users::by_id(&user.id)).await? {
         user.credentials = fresh.credentials;
     }
     let Some(credential) = recovery_credential(user).cloned() else {
@@ -1021,7 +1038,7 @@ async fn use_recovery_code(user: &mut User, input: &str) -> Result<bool, String>
             ],
         });
     }
-    store::backend().execute(&writes).await?;
+    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
     Ok(true)
 }
 
@@ -1277,7 +1294,8 @@ impl Run<'_> {
     /// Loads what the conditions read synchronously.
     async fn prepare(&mut self) -> Result<(), String> {
         if self.configs.is_empty() {
-            self.configs = browser::execution_configs(self.realm).await?;
+            self.configs =
+                crate::stack::debug_boxed(|| browser::execution_configs(self.realm)).await?;
         }
         if self.flow_executions.is_empty() {
             let rows = crate::store::backend()
@@ -1306,10 +1324,13 @@ impl Run<'_> {
                 }
             }
             let mut all = Vec::new();
-            ids(&reset_flow(self.realm).await?, &mut all);
+            ids(
+                &crate::stack::debug_boxed(|| reset_flow(self.realm)).await?,
+                &mut all,
+            );
             self.top_executions = all;
         }
-        self.load_group_roles().await
+        crate::stack::debug_boxed(|| self.load_group_roles()).await
     }
 
     /// The roles of the user's groups (`RoleUtils.hasRoleFromGroup`: the groups' parents' too), loaded once per user.
@@ -1322,7 +1343,9 @@ impl Run<'_> {
         }
         let mut roles = Vec::new();
         for g in &user.groups {
-            roles.extend(crate::users::group_role_ids_with_parents(g).await?);
+            roles.extend(
+                crate::stack::debug_boxed(|| crate::users::group_role_ids_with_parents(g)).await?,
+            );
         }
         self.group_roles = (user.id.clone(), roles);
         Ok(())
@@ -1370,7 +1393,7 @@ impl Run<'_> {
         event: &mut EventBuilder,
     ) -> Result<Option<Next>, String> {
         use crate::oidc::organization as org;
-        let configs = browser::execution_configs(self.realm).await?;
+        let configs = crate::stack::debug_boxed(|| browser::execution_configs(self.realm)).await?;
         let requires_membership = configs
             .get(&e.id)
             .and_then(|c| c.get(org::REQUIRES_USER_MEMBERSHIP))
@@ -1399,7 +1422,7 @@ impl Run<'_> {
         self.state = copy.state;
         if self.user.as_ref().map(|u| &u.id) != self.state.user_id.as_ref() {
             self.user = match self.state.user_id.clone() {
-                Some(id) => crate::users::by_id(&id).await?,
+                Some(id) => crate::stack::debug_boxed(|| crate::users::by_id(&id)).await?,
                 None => None,
             };
         }
@@ -1420,12 +1443,14 @@ impl Run<'_> {
                 ..
             } => {
                 event.rollback();
-                crate::admin::attack_detection::failed_login_after(
-                    self.realm,
-                    self.request,
-                    &user_id,
-                    event,
-                )
+                crate::stack::debug_boxed(|| {
+                    crate::admin::attack_detection::failed_login_after(
+                        self.realm,
+                        self.request,
+                        &user_id,
+                        event,
+                    )
+                })
                 .await?;
                 // `context.failure(challenge)`: the failing execution is the tab's current one.
                 self.tab.execution = Some(e.id.clone());
@@ -1504,7 +1529,8 @@ impl Run<'_> {
             }
             Err(m) => return Err(m),
         };
-        let user = authenticated_user(self.realm, &self.state).await?;
+        let user =
+            crate::stack::debug_boxed(|| authenticated_user(self.realm, &self.state)).await?;
         if user.is_some() {
             self.set_user(user);
         }
@@ -1526,7 +1552,7 @@ impl Run<'_> {
                 self.set_user(None);
                 self.tab.execution = None;
                 let flow = self.reset_flow.clone();
-                Some(self.walk(&flow, event).await?)
+                Some(crate::stack::debug_boxed(|| self.walk(&flow, event)).await?)
             }
         })
     }
@@ -1604,15 +1630,17 @@ impl Run<'_> {
                 let headers = std::mem::take(&mut self.headers);
                 let mut headers = headers;
                 headers.cookies(self.cookies);
-                return Ok(session_checks::page_expired(
-                    self.request,
-                    self.realm,
-                    self.client,
-                    &self.root.id,
-                    &self.tab,
-                    headers,
-                    true,
-                )
+                return Ok(crate::stack::debug_boxed(|| {
+                    session_checks::page_expired(
+                        self.request,
+                        self.realm,
+                        self.client,
+                        &self.root.id,
+                        &self.tab,
+                        headers,
+                        true,
+                    )
+                })
                 .await);
             }
             let id = action.unwrap_or_default().to_owned();
@@ -1646,20 +1674,22 @@ impl Run<'_> {
                     let history = self.action_url(None);
                     let mut headers = std::mem::take(&mut self.headers);
                     headers.cookies(self.cookies);
-                    return Ok(browser::tab_error_page_with(
-                        self.request,
-                        self.realm,
-                        self.client,
-                        &self.root.id,
-                        &self.tab,
-                        headers,
-                        true,
-                        400,
-                        "invalidUserMessage",
-                        &[],
-                        true,
-                        Some(&history),
-                    )
+                    return Ok(crate::stack::debug_boxed(|| {
+                        browser::tab_error_page_with(
+                            self.request,
+                            self.realm,
+                            self.client,
+                            &self.root.id,
+                            &self.tab,
+                            headers,
+                            true,
+                            400,
+                            "invalidUserMessage",
+                            &[],
+                            true,
+                            Some(&history),
+                        )
+                    })
                     .await);
                 };
                 let next = match boxed(|| self.leaf(next, event)).await? {
@@ -1709,16 +1739,18 @@ impl Run<'_> {
             ) {
                 use super::script_authenticator::Ran;
                 let user = self.user.clone();
-                let ran = super::script_authenticator::invoke(
-                    "action",
-                    e,
-                    self.request,
-                    self.realm,
-                    self.client,
-                    &self.tab,
-                    user.as_ref(),
-                    posted,
-                )
+                let ran = crate::stack::debug_boxed(|| {
+                    super::script_authenticator::invoke(
+                        "action",
+                        e,
+                        self.request,
+                        self.realm,
+                        self.client,
+                        &self.tab,
+                        user.as_ref(),
+                        posted,
+                    )
+                })
                 .await;
                 let next = match ran {
                     Ran::Success => {
@@ -1799,35 +1831,45 @@ impl Run<'_> {
                 if let Some(f) = forwarded {
                     errors.insert(0, FormMessage::new(&f));
                 }
-                self.challenge(&id, errors).await
+                crate::stack::debug_boxed(|| self.challenge(&id, errors)).await
             }
-            Next::Fork(message) => self.fork(message.to_owned(), None, event).await,
-            Next::Script(id, stop) => self.script_stop(&id, stop, event).await,
-            Next::Denied => self.error_page(401, "access-denied", false).await,
+            Next::Fork(message) => {
+                crate::stack::debug_boxed(|| self.fork(message.to_owned(), None, event)).await
+            }
+            Next::Script(id, stop) => {
+                crate::stack::debug_boxed(|| self.script_stop(&id, stop, event)).await
+            }
+            Next::Denied => {
+                crate::stack::debug_boxed(|| self.error_page(401, "access-denied", false)).await
+            }
             // `handleBrowserException`: the generic answer, `INVALID_USER_CREDENTIALS`.
             Next::Failed | Next::Attempted => {
                 event.error("invalid_user_credentials");
-                self.error_page(400, "invalidUserMessage", false).await
+                crate::stack::debug_boxed(|| self.error_page(400, "invalidUserMessage", false))
+                    .await
             }
             Next::FlowError {
                 event: error,
                 message,
             } => {
                 event.error(error);
-                self.error_page(400, message, false).await
+                crate::stack::debug_boxed(|| self.error_page(400, message, false)).await
             }
             Next::SetupRequired => {
                 event.error("invalid_user_credentials");
-                self.error_page(400, "credentialSetupRequired", false).await
+                crate::stack::debug_boxed(|| self.error_page(400, "credentialSetupRequired", false))
+                    .await
             }
-            Next::Negotiate => self.error_page(401, "kerberosNotSetUp", true).await,
+            Next::Negotiate => {
+                crate::stack::debug_boxed(|| self.error_page(401, "kerberosNotSetUp", true)).await
+            }
             Next::SessionLimit(message, denials) => {
                 // One `context.getEvent().error(...)` per `handleLimitExceeded` denial (2 for a realm limit, 1 for a
                 // client limit), as in the browser flow; the flow's failure adds none (recorded from 26.5.3).
                 for _ in 0..denials {
                     event.error("generic_authentication_error");
                 }
-                self.error_page(403, &message, false).await
+                crate::stack::debug_boxed(|| self.error_page(403, &message, false)).await
             }
             Next::Redirect(location) => {
                 event.rollback();
@@ -1859,12 +1901,16 @@ impl Run<'_> {
                 Ok(response)
             }
             Next::OrgError(status, message, parameters) => {
-                self.error_page_with(status, message, &parameters, false)
-                    .await
+                crate::stack::debug_boxed(|| {
+                    self.error_page_with(status, message, &parameters, false)
+                })
+                .await
             }
             Next::UnknownAuthenticator => {
-                self.error_page(400, "unexpectedErrorHandlingRequestMessage", false)
-                    .await
+                crate::stack::debug_boxed(|| {
+                    self.error_page(400, "unexpectedErrorHandlingRequestMessage", false)
+                })
+                .await
             }
             Next::Thrown(exception) => {
                 crate::logging::log(&crate::logging::Record {
@@ -1876,8 +1922,10 @@ impl Run<'_> {
                     message: &format!("KC-SERVICES0013: Failed authentication: {exception}"),
                 });
                 event.error("invalid_user_credentials");
-                self.error_page(400, "unexpectedErrorHandlingRequestMessage", false)
-                    .await
+                crate::stack::debug_boxed(|| {
+                    self.error_page(400, "unexpectedErrorHandlingRequestMessage", false)
+                })
+                .await
             }
             Next::DirectGrantFailure => {
                 event.error("invalid_user_credentials");
@@ -1903,7 +1951,7 @@ impl Run<'_> {
                 Ok(response)
             }
             Next::Answer(response) => Ok(response),
-            Next::Complete => self.complete(event).await,
+            Next::Complete => crate::stack::debug_boxed(|| self.complete(event)).await,
         }
     }
 
@@ -1917,8 +1965,8 @@ impl Run<'_> {
 
     /// `DefaultAuthenticationFlow.processFlow` from the top: the executions not yet successful, in order.
     async fn walk(&mut self, flow: &[Execution], event: &mut EventBuilder) -> Result<Next, String> {
-        self.prepare().await?;
-        let level = match self.level(flow, event).await {
+        crate::stack::debug_boxed(|| self.prepare()).await?;
+        let level = match crate::stack::debug_boxed(|| self.level(flow, event)).await {
             Err(e) if e == RUNTIME_EXCEPTION => return Ok(Next::UnknownAuthenticator),
             other => other?,
         };
@@ -1977,7 +2025,7 @@ impl Run<'_> {
                     // "If the flow has been processed before it will not be removed to consider its status."
                     if e.requirement == CONDITIONAL && is_flow && !self.completed().contains(&e.id)
                     {
-                        self.load_group_roles().await?;
+                        crate::stack::debug_boxed(|| self.load_group_roles()).await?;
                     }
                     if e.requirement == CONDITIONAL
                         && is_flow
@@ -1987,7 +2035,7 @@ impl Run<'_> {
                         continue;
                     }
                     ran = true;
-                    match self.single(e, is_flow, event).await? {
+                    match crate::stack::debug_boxed(|| self.single(e, is_flow, event)).await? {
                         Level::Stop(next) => return Ok(Level::Stop(next)),
                         Level::Done(ok) => successful &= ok,
                     }
@@ -2016,7 +2064,7 @@ impl Run<'_> {
                 if !is_flow {
                     // `processSingleFlowExecutionModel` (`calledFromFlow`): the first option of the selection list
                     // that is no flow and not processed replaces the execution; none left moves to the next one.
-                    let flow = reset_flow(self.realm).await?;
+                    let flow = crate::stack::debug_boxed(|| reset_flow(self.realm)).await?;
                     let options = resolve(&flow, &ResetWalk(self), &e.id);
                     if !options.is_empty() {
                         let first = options.into_iter().find(|o| {
@@ -2031,7 +2079,7 @@ impl Run<'_> {
                         e = found;
                     }
                 }
-                match self.single(e, is_flow, event).await? {
+                match crate::stack::debug_boxed(|| self.single(e, is_flow, event)).await? {
                     // An alternative's `CREDENTIAL_SETUP_REQUIRED` is consumed (`ATTEMPTED`, collected in the flow's
                     // exception list): the next alternative runs.
                     Level::Stop(Next::SetupRequired) => {}
@@ -2060,20 +2108,24 @@ impl Run<'_> {
             return Ok(Level::Done(false));
         }
         if is_flow {
-            return Ok(match self.level(&e.children, event).await? {
-                Level::Stop(next) => Level::Stop(next),
-                Level::Done(true) => {
-                    self.succeeded(&e.id);
-                    Level::Done(true)
-                }
-                Level::Done(false) => Level::Done(false),
-            });
+            return Ok(
+                match crate::stack::debug_boxed(|| self.level(&e.children, event)).await? {
+                    Level::Stop(next) => Level::Stop(next),
+                    Level::Done(true) => {
+                        self.succeeded(&e.id);
+                        Level::Done(true)
+                    }
+                    Level::Done(false) => Level::Done(false),
+                },
+            );
         }
-        Ok(match self.leaf(e, event).await? {
-            Some(Next::Attempted) => Level::Done(false),
-            Some(next) => Level::Stop(next),
-            None => Level::Done(true),
-        })
+        Ok(
+            match crate::stack::debug_boxed(|| self.leaf(e, event)).await? {
+                Some(Next::Attempted) => Level::Done(false),
+                Some(next) => Level::Stop(next),
+                None => Level::Done(true),
+            },
+        )
     }
 
     /// One authenticator of the flow: `Some` where it stops the flow (its form, the fork), `None` when it succeeded.
@@ -2094,9 +2146,9 @@ impl Run<'_> {
                 .note(crate::oidc::broker::BROKERED_CONTEXT_NOTE)
                 .is_some()
         {
-            return self.brokered(e, false, event).await;
+            return crate::stack::debug_boxed(|| self.brokered(e, false, event)).await;
         }
-        match self.leaf_unchecked(e, event).await {
+        match crate::stack::debug_boxed(|| self.leaf_unchecked(e, event)).await {
             Err(m) if m == UNKNOWN_USER_EXCEPTION => Ok(Some(Next::Failed)),
             // `sendChallenge`: the failing execution is the tab's current one (the page a later request expires to).
             Ok(Some(Next::DirectGrantFailure)) => {
@@ -2172,10 +2224,10 @@ impl Run<'_> {
                 // `ConditionalOtpFormAuthenticator.setRequiredActions`: `CONFIGURE_TOTP` only where the realm's
                 // conditional OTP configurations require an OTP for the user.
                 if auth == CONDITIONAL_OTP_FORM
-                    && self.has_config(e).await?
+                    && crate::stack::debug_boxed(|| self.has_config(e)).await?
                     && e.requirement == REQUIRED
                 {
-                    if self.conditional_otp_required(user).await? {
+                    if crate::stack::debug_boxed(|| self.conditional_otp_required(user)).await? {
                         self.state.add_required_action("CONFIGURE_TOTP");
                     }
                     self.succeeded(&e.id);
@@ -2218,7 +2270,7 @@ impl Run<'_> {
             // is set, then a re-authentication (`prompt=login`, `max_age`) or a step-up is `attempted()`, an
             // organization's scope `attempted()` too, else the SSO session is the login (`SSO_AUTH`, `success()`).
             COOKIE => {
-                let flow = reset_flow(self.realm).await?;
+                let flow = crate::stack::debug_boxed(|| reset_flow(self.realm)).await?;
                 let cookie = boxed(|| {
                     crate::oidc::authorize::cookie_authenticate(
                         self.request,
@@ -2248,8 +2300,10 @@ impl Run<'_> {
                 }
                 self.set_user(Some(user));
                 if !sso
-                    || crate::oidc::organization::is_organization_context(self.realm, &self.tab)
-                        .await?
+                    || crate::stack::debug_boxed(|| {
+                        crate::oidc::organization::is_organization_context(self.realm, &self.tab)
+                    })
+                    .await?
                 {
                     return Ok(Some(Next::Attempted));
                 }
@@ -2280,7 +2334,7 @@ impl Run<'_> {
             }
             X509_USERNAME => return Ok(Some(Next::Attempted)),
             SESSION_LIMITS => {
-                if !self.has_config(e).await? {
+                if !crate::stack::debug_boxed(|| self.has_config(e)).await? {
                     return Ok(Some(Next::Attempted));
                 }
                 if let Some(next) = boxed(|| self.session_limits(e, event)).await? {
@@ -2544,16 +2598,21 @@ impl Run<'_> {
         let config = self.configs.get(&e.id).cloned().unwrap_or_default();
         // `authenticateIdentityCookie`: an SSO session makes the user session (and, when it holds a session of this
         // client, the client session) an existing one.
-        let sso = identity::authenticate(self.request, self.realm, &mut self.cookies).await?;
-        let (outcome, denials) = session_limits::authenticate_counted(
-            self.request,
-            self.realm,
-            &self.client.id,
-            &user.id,
-            &config,
-            sso.as_ref().map(|sso| sso.session.id.as_str()),
-            event,
-        )
+        let sso = crate::stack::debug_boxed(|| {
+            identity::authenticate(self.request, self.realm, &mut self.cookies)
+        })
+        .await?;
+        let (outcome, denials) = crate::stack::debug_boxed(|| {
+            session_limits::authenticate_counted(
+                self.request,
+                self.realm,
+                &self.client.id,
+                &user.id,
+                &config,
+                sso.as_ref().map(|sso| sso.session.id.as_str()),
+                event,
+            )
+        })
         .await?;
         Ok(match outcome {
             session_limits::Outcome::Passed => None,
@@ -2590,7 +2649,7 @@ impl Run<'_> {
     /// `ConditionalOtpFormAuthenticator.isOTPRequired`: whether any conditional OTP configuration of the realm
     /// requires an OTP for the user (the setup action of a user without one).
     async fn conditional_otp_required(&self, user: &User) -> Result<bool, String> {
-        let configs = browser::execution_configs(self.realm).await?;
+        let configs = crate::stack::debug_boxed(|| browser::execution_configs(self.realm)).await?;
         Ok(conditional_otp::required(configs.values(), |config| {
             self.conditional_otp_votes(user, config)
         }))
@@ -2646,7 +2705,9 @@ impl Run<'_> {
             Some((u, p)) => (u.to_owned(), Some(p.to_owned())),
             None => (text.clone(), None),
         };
-        let user = crate::users::by_username(&self.realm.id, &username).await?;
+        let user =
+            crate::stack::debug_boxed(|| crate::users::by_username(&self.realm.id, &username))
+                .await?;
         event.detail("username", Some(&username));
         self.tab.attempted_username = Some(username);
         let Some(user) = user else {
@@ -2656,8 +2717,10 @@ impl Run<'_> {
         let Some(password) = password else {
             return Err(RUNTIME_EXCEPTION.into());
         };
-        let (valid, rehash) =
-            crate::oidc::password::validate_password(self.realm, &user, Some(&password)).await?;
+        let (valid, rehash) = crate::stack::debug_boxed(|| {
+            crate::oidc::password::validate_password(self.realm, &user, Some(&password))
+        })
+        .await?;
         if !valid {
             event.user(Some(&user.id));
             event.error("invalid_user_credentials");
@@ -2946,7 +3009,7 @@ impl Run<'_> {
                 "org.keycloak.authentication.AuthenticationFlowException: UNKNOWN_USER".into(),
             );
         };
-        let configs = browser::execution_configs(self.realm).await?;
+        let configs = crate::stack::debug_boxed(|| browser::execution_configs(self.realm)).await?;
         let option = configs
             .get(&e.id)
             .and_then(|c| c.get(ACTION_ON_OTP_RESET))
@@ -2960,7 +3023,7 @@ impl Run<'_> {
             Some(REMOVE_ALL) => {
                 let writes = removal_writes(&user.credentials, otps.iter().map(|c| c.id.as_str()));
                 if !writes.is_empty() {
-                    store::backend().execute(&writes).await?;
+                    crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
                 }
                 if let Some(u) = &mut self.user {
                     u.credentials.retain(|c| c.kind != "otp");
@@ -2988,15 +3051,17 @@ impl Run<'_> {
         };
         // `otp_form::action` keeps its `SESSION_INVALID` note in the stored state: store the run's first, read it back.
         required_actions::put_state(&self.root.id, &self.tab.tab_id, self.state.clone());
-        let outcome = super::otp_form::action(
-            self.request,
-            self.realm,
-            &self.root.id,
-            &self.tab.tab_id,
-            &user,
-            posted,
-            event,
-        )
+        let outcome = crate::stack::debug_boxed(|| {
+            super::otp_form::action(
+                self.request,
+                self.realm,
+                &self.root.id,
+                &self.tab.tab_id,
+                &user,
+                posted,
+                event,
+            )
+        })
         .await?;
         self.state = required_actions::state(&self.root.id, &self.tab.tab_id);
         Ok(match outcome {
@@ -3200,7 +3265,7 @@ impl Run<'_> {
                     ("version", json!(credential.version + 1)),
                 ],
             }];
-            store::backend().execute(&writes).await?;
+            crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
             if let Some(u) = self.user.as_mut()
                 && let Some(c) = u.credentials.iter_mut().find(|c| c.id == credential.id)
             {
@@ -3306,14 +3371,16 @@ impl Run<'_> {
         let Some(mut user) = self.user.clone() else {
             return Err(UNKNOWN_USER_EXCEPTION.into());
         };
-        let answer = recovery_codes_action(
-            self.realm,
-            self.request,
-            &mut self.state,
-            &mut user,
-            posted,
-            event,
-        )
+        let answer = crate::stack::debug_boxed(|| {
+            recovery_codes_action(
+                self.realm,
+                self.request,
+                &mut self.state,
+                &mut user,
+                posted,
+                event,
+            )
+        })
         .await?;
         self.user = Some(user);
         Ok(answer)
@@ -3331,8 +3398,10 @@ impl Run<'_> {
                 "org.keycloak.authentication.AuthenticationFlowException: UNKNOWN_USER".into(),
             );
         };
-        self.validate_password(&user, posted, event, "invalidPasswordMessage")
-            .await
+        crate::stack::debug_boxed(|| {
+            self.validate_password(&user, posted, event, "invalidPasswordMessage")
+        })
+        .await
     }
 
     /// `AbstractUsernameFormAuthenticator.validatePassword`: `invalid_message` is `getDefaultChallengeMessage`.
@@ -3362,12 +3431,17 @@ impl Run<'_> {
         if let Some(message) = self.brute_force_message(user, event) {
             return Ok(Some(vec![message]));
         }
-        let (valid, rehash) = password::validate_password(self.realm, user, Some(pass)).await?;
+        let (valid, rehash) =
+            crate::stack::debug_boxed(|| password::validate_password(self.realm, user, Some(pass)))
+                .await?;
         if !valid {
             event.user(Some(&user.id));
             event.error("invalid_user_credentials");
             // `failureChallenge`: `logFailure`.
-            attack_detection::failed_login_after(self.realm, self.request, &user.id, event).await?;
+            crate::stack::debug_boxed(|| {
+                attack_detection::failed_login_after(self.realm, self.request, &user.id, event)
+            })
+            .await?;
             return Ok(invalid());
         }
         if let Some(w) = rehash {
@@ -3438,7 +3512,7 @@ impl Run<'_> {
             let username = username.trim().to_owned();
             event.detail(details::USERNAME, Some(&username));
             self.tab.attempted_username = Some(username.clone());
-            match password::find_user(self.realm, &username).await? {
+            match crate::stack::debug_boxed(|| password::find_user(self.realm, &username)).await? {
                 Ok(Some(u)) => u,
                 Ok(None) => {
                     password::dummy_hash(self.realm);
@@ -3452,9 +3526,10 @@ impl Run<'_> {
             }
         };
         if with_password {
-            let failed = self
-                .validate_password(&user, posted, event, default_message)
-                .await?;
+            let failed = crate::stack::debug_boxed(|| {
+                self.validate_password(&user, posted, event, default_message)
+            })
+            .await?;
             if failed.is_some() {
                 if !set_before {
                     self.set_user(None);
@@ -3490,7 +3565,7 @@ impl Run<'_> {
         message: &str,
         negotiate: bool,
     ) -> Result<Response, String> {
-        self.error_page_with(status, message, &[], negotiate).await
+        crate::stack::debug_boxed(|| self.error_page_with(status, message, &[], negotiate)).await
     }
 
     /// [`Run::error_page`] with the message's parameters.
@@ -3506,20 +3581,22 @@ impl Run<'_> {
         let history = self.action_url(None);
         let mut headers = std::mem::take(&mut self.headers);
         headers.cookies(self.cookies);
-        let mut response = browser::tab_error_page_with(
-            self.request,
-            self.realm,
-            self.client,
-            &self.root.id,
-            &self.tab,
-            headers,
-            self.action,
-            status,
-            message,
-            &parameters,
-            true,
-            Some(&history),
-        )
+        let mut response = crate::stack::debug_boxed(|| {
+            browser::tab_error_page_with(
+                self.request,
+                self.realm,
+                self.client,
+                &self.root.id,
+                &self.tab,
+                headers,
+                self.action,
+                status,
+                message,
+                &parameters,
+                true,
+                Some(&history),
+            )
+        })
         .await;
         if negotiate {
             // `Response.status(401).header(WWW_AUTHENTICATE, "Negotiate")`: among the sorted trailing headers.
@@ -3570,7 +3647,7 @@ impl Run<'_> {
         };
         let writes = removal_writes(&user.credentials, std::iter::once(id));
         if !writes.is_empty() {
-            store::backend().execute(&writes).await?;
+            crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
         }
         if let Some(u) = &mut self.user {
             u.credentials.retain(|c| c.id != id);
@@ -3591,17 +3668,20 @@ impl Run<'_> {
                 .as_str()
                 .map(str::to_owned)
         }) {
-            let user = crate::users::by_id_in(&self.realm.id, &id).await?;
+            let user =
+                crate::stack::debug_boxed(|| crate::users::by_id_in(&self.realm.id, &id)).await?;
             self.set_user(user);
             return Ok(false);
         }
         if let Some(id) = self.state.note(ACTION_TOKEN_USER).map(str::to_owned) {
-            let user = crate::users::by_id(&id).await?;
+            let user = crate::stack::debug_boxed(|| crate::users::by_id(&id)).await?;
             self.set_user(user);
             return Ok(true);
         }
-        if let Some(sso) =
-            identity::authenticate(self.request, self.realm, &mut self.cookies).await?
+        if let Some(sso) = crate::stack::debug_boxed(|| {
+            identity::authenticate(self.request, self.realm, &mut self.cookies)
+        })
+        .await?
         {
             self.tab.attempted_username = Some(sso.user.username.clone());
             self.set_user(Some(sso.user));
@@ -3618,25 +3698,37 @@ impl Run<'_> {
         event: &mut EventBuilder,
     ) -> Result<Option<Vec<FormMessage>>, String> {
         match e.authenticator.as_deref().unwrap_or_default() {
-            CHOOSE_USER => self.choose_user_action(posted, event).await,
-            RESET_OTP => self.reset_otp_action(posted).await,
-            OTP_FORM | CONDITIONAL_OTP_FORM => self.otp_form_action(posted, event).await,
-            RECOVERY_CODES => self.recovery_codes_action(posted, event).await,
+            CHOOSE_USER => {
+                crate::stack::debug_boxed(|| self.choose_user_action(posted, event)).await
+            }
+            RESET_OTP => crate::stack::debug_boxed(|| self.reset_otp_action(posted)).await,
+            OTP_FORM | CONDITIONAL_OTP_FORM => {
+                crate::stack::debug_boxed(|| self.otp_form_action(posted, event)).await
+            }
+            RECOVERY_CODES => {
+                crate::stack::debug_boxed(|| self.recovery_codes_action(posted, event)).await
+            }
             WEBAUTHN | WEBAUTHN_PASSWORDLESS => {
-                self.webauthn_action(
-                    e.authenticator.as_deref() == Some(WEBAUTHN_PASSWORDLESS),
-                    posted,
-                    event,
-                )
+                crate::stack::debug_boxed(|| {
+                    self.webauthn_action(
+                        e.authenticator.as_deref() == Some(WEBAUTHN_PASSWORDLESS),
+                        posted,
+                        event,
+                    )
+                })
                 .await
             }
-            PASSWORD_FORM => self.password_form_action(posted, event).await,
+            PASSWORD_FORM => {
+                crate::stack::debug_boxed(|| self.password_form_action(posted, event)).await
+            }
             USERNAME_FORM | USERNAME_PASSWORD_FORM => {
-                self.username_form_action(
-                    e.authenticator.as_deref() == Some(USERNAME_PASSWORD_FORM),
-                    posted,
-                    event,
-                )
+                crate::stack::debug_boxed(|| {
+                    self.username_form_action(
+                        e.authenticator.as_deref() == Some(USERNAME_PASSWORD_FORM),
+                        posted,
+                        event,
+                    )
+                })
                 .await
             }
             // `ClickThroughAuthenticator.action`: `cancel` challenges again, anything else succeeds.
@@ -3687,7 +3779,11 @@ impl Run<'_> {
         let username = username.trim().to_owned();
         // `getUserByUsername`, then `getUserByEmail`: neither is caught, a `ModelDuplicateException` (two local users
         // with the email, or an `ldap` import's) ends the flow in `handleBrowserException`.
-        let mut user = match crate::users::lookup_username(&self.realm.id, &username).await {
+        let mut user = match crate::stack::debug_boxed(|| {
+            crate::users::lookup_username(&self.realm.id, &username)
+        })
+        .await
+        {
             Ok(user) => user,
             Err(crate::users::UserError::Duplicate(d)) => return Err(self.throw(d.to_string())),
             Err(crate::users::UserError::Failed(e)) => return Err(e),
@@ -3696,7 +3792,11 @@ impl Run<'_> {
             && self.realm.column_bool("login_with_email_allowed")
             && username.contains('@')
         {
-            user = match crate::users::lookup_email(&self.realm.id, &username).await {
+            user = match crate::stack::debug_boxed(|| {
+                crate::users::lookup_email(&self.realm.id, &username)
+            })
+            .await
+            {
                 Ok(Ok(u)) => u,
                 Ok(Err(())) => {
                     return Err(self.throw(format!(
@@ -3758,7 +3858,7 @@ impl Run<'_> {
         };
         let username = self.tab.attempted_username.clone();
         if self.state.note(ACTION_TOKEN_USER) == Some(user.id.as_str()) {
-            if self.force_login(e, &user).await? {
+            if crate::stack::debug_boxed(|| self.force_login(e, &user)).await? {
                 self.state
                     .set_note(required_actions::END_AFTER_REQUIRED_ACTIONS, "true");
             }
@@ -3799,7 +3899,8 @@ impl Run<'_> {
             enc(&self.tab.client_data)
         );
         let minutes = lifespan / 60;
-        let sent = self.send_mail(&user, &email, &link, minutes).await?;
+        let sent =
+            crate::stack::debug_boxed(|| self.send_mail(&user, &email, &link, minutes)).await?;
         let root_id = self.root.id.clone();
         match sent {
             Ok(()) => event.send_copy(|c| {
@@ -3819,7 +3920,7 @@ impl Run<'_> {
                     c.error("email_send_failed");
                 });
                 // The error event is sent at once, so its line comes before KC-SERVICES0026.
-                event.log_errors_now().await;
+                crate::stack::debug_boxed(|| event.log_errors_now()).await;
                 crate::admin::log_error_in(
                     "org.keycloak.services",
                     &format!("KC-SERVICES0026: Failed to send password reset email: {cause}"),
@@ -3833,10 +3934,12 @@ impl Run<'_> {
     /// realm's, else `accessCodeLifespanUserAction`.
     /// Whether the execution has an authenticator configuration (`context.getAuthenticatorConfig() != null`).
     async fn has_config(&self, e: &Execution) -> Result<bool, String> {
-        Ok(browser::execution_configs(self.realm)
-            .await?
-            .get(&e.id)
-            .is_some_and(|c| !c.is_empty()))
+        Ok(
+            crate::stack::debug_boxed(|| browser::execution_configs(self.realm))
+                .await?
+                .get(&e.id)
+                .is_some_and(|c| !c.is_empty()),
+        )
     }
 
     fn lifespan(&self) -> i64 {
@@ -3859,7 +3962,7 @@ impl Run<'_> {
     /// `ResetCredentialEmail.forceLogin`: the execution's `force-login` (default `only-federated`: a user of a
     /// federation provider or of a user storage).
     async fn force_login(&self, e: &Execution, user: &User) -> Result<bool, String> {
-        let configs = browser::execution_configs(self.realm).await?;
+        let configs = crate::stack::debug_boxed(|| browser::execution_configs(self.realm)).await?;
         let value = configs.get(&e.id).and_then(|c| c.get(FORCE_LOGIN)).cloned();
         match value.as_deref() {
             None => Ok(user.federation_link.is_some() || user.id.starts_with("f:")),
@@ -3883,7 +3986,8 @@ impl Run<'_> {
         link: &str,
         minutes: i64,
     ) -> Result<Result<(), (String, String)>, String> {
-        let view = crate::email::templates::realm_view(self.realm).await?;
+        let view =
+            crate::stack::debug_boxed(|| crate::email::templates::realm_view(self.realm)).await?;
         // `session.getContext().resolveLocale(user)` with the authentication session.
         let mut forms = LoginForms::new(RealmView::of(self.realm));
         forms.locale_inputs = browser::locale_inputs(self.request, Some(&self.tab), Some(user));
@@ -3948,7 +4052,7 @@ impl Run<'_> {
         id: &str,
         errors: Vec<FormMessage>,
     ) -> Result<Response, String> {
-        let flow = reset_flow(self.realm).await?;
+        let flow = crate::stack::debug_boxed(|| reset_flow(self.realm)).await?;
         let selector = self
             .state
             .note(browser::selection::SELECTOR_SCREEN)
@@ -3987,8 +4091,10 @@ impl Run<'_> {
             self.tab.attempted_username = Some(hint.to_owned());
         }
         let mut forms = LoginForms::new(RealmView::of(self.realm));
-        forms.realm.localization_texts =
-            crate::email::templates::localization_texts(&self.realm.id).await?;
+        forms.realm.localization_texts = crate::stack::debug_boxed(|| {
+            crate::email::templates::localization_texts(&self.realm.id)
+        })
+        .await?;
         forms.locale_inputs = browser::locale_inputs(self.request, Some(&self.tab), None);
         forms.request_path = Some(self.request.path().to_owned());
         forms.client = Some(browser::client_view_for(
@@ -4205,7 +4311,8 @@ impl Run<'_> {
         required_actions::put_state(&self.root.id, &clone.tab_id, state);
         let mut headers = std::mem::take(&mut self.headers);
         headers.cookies(self.cookies);
-        let flow = browser::browser_flow_for(self.realm, self.client).await?;
+        let flow = crate::stack::debug_boxed(|| browser::browser_flow_for(self.realm, self.client))
+            .await?;
         let response = match browser::start(&flow)? {
             browser::Step::Challenge(e, form) => {
                 clone.execution = Some(e.id.clone());
@@ -4216,29 +4323,33 @@ impl Run<'_> {
                     form_data: std::mem::take(&mut self.form_data),
                     ..FormState::default()
                 };
-                browser::form_page(
-                    self.request,
-                    self.realm,
-                    self.client,
-                    &self.root.id,
-                    &mut clone,
-                    form,
-                    state,
-                    headers,
-                )
+                crate::stack::debug_boxed(|| {
+                    browser::form_page(
+                        self.request,
+                        self.realm,
+                        self.client,
+                        &self.root.id,
+                        &mut clone,
+                        form,
+                        state,
+                        headers,
+                    )
+                })
                 .await
             }
             browser::Step::NoUser => {
-                browser::unknown_user_page(
-                    self.request,
-                    self.realm,
-                    self.client,
-                    &self.root.id,
-                    &clone,
-                    headers,
-                    self.action,
-                    event,
-                )
+                crate::stack::debug_boxed(|| {
+                    browser::unknown_user_page(
+                        self.request,
+                        self.realm,
+                        self.client,
+                        &self.root.id,
+                        &clone,
+                        headers,
+                        self.action,
+                        event,
+                    )
+                })
                 .await
             }
         };
@@ -4265,7 +4376,7 @@ impl Run<'_> {
                 message,
             } => {
                 event.error(error);
-                self.error_page(400, message, false).await
+                crate::stack::debug_boxed(|| self.error_page(400, message, false)).await
             }
             Stop::Fork {
                 field,
@@ -4274,7 +4385,7 @@ impl Run<'_> {
                 ..
             } => {
                 let error = (!success).then(|| (field, message.clone()));
-                self.fork(message, error, event).await
+                crate::stack::debug_boxed(|| self.fork(message, error, event)).await
             }
             Stop::Challenge { response, code, .. } => {
                 if let Some(code) = code {
@@ -4282,8 +4393,10 @@ impl Run<'_> {
                 }
                 let response =
                     super::script_authenticator::challenge_response(self.realm, response);
-                self.finish(Next::Page(id.to_owned(), response), None, event)
-                    .await
+                crate::stack::debug_boxed(|| {
+                    self.finish(Next::Page(id.to_owned(), response), None, event)
+                })
+                .await
             }
         }
     }
@@ -4333,35 +4446,39 @@ impl Run<'_> {
             self.save();
             let mut headers = std::mem::take(&mut self.headers);
             headers.cookies(self.cookies);
-            return Ok(browser::unknown_user_page(
-                self.request,
-                self.realm,
-                self.client,
-                &self.root.id,
-                &self.tab,
-                headers,
-                self.action,
-                event,
-            )
+            return Ok(crate::stack::debug_boxed(|| {
+                browser::unknown_user_page(
+                    self.request,
+                    self.realm,
+                    self.client,
+                    &self.root.id,
+                    &self.tab,
+                    headers,
+                    self.action,
+                    event,
+                )
+            })
             .await);
         };
         self.tab.execution = None;
         let executions = self.completed();
         self.save();
         let headers = std::mem::take(&mut self.headers);
-        required_actions::after_authentication_in(
-            self.request,
-            self.realm,
-            self.client,
-            self.root,
-            self.tab,
-            user,
-            executions,
-            self.cookies,
-            headers,
-            event,
-            self.action,
-        )
+        crate::stack::debug_boxed(|| {
+            required_actions::after_authentication_in(
+                self.request,
+                self.realm,
+                self.client,
+                self.root,
+                self.tab,
+                user,
+                executions,
+                self.cookies,
+                headers,
+                event,
+                self.action,
+            )
+        })
         .await
     }
 }
