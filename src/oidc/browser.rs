@@ -3754,28 +3754,45 @@ pub async fn finish_with<'h>(
             let mut client_notes = client_notes;
             client_notes.insert(super::acr::SSO_AUTH.to_owned(), JValue::str("true"));
             let first = first_offline_access(realm, client, &user, scope, Some(&stored)).await?;
-            let mut writes =
-                attach_client_writes(&stored, &user, realm, client, client_notes, now, first)
-                    .await?;
-            // `CookieAuthenticator` succeeds through `setSuccessful`, `AuthenticatorUtils.updateCompletedExecutions`:
-            // the cookie execution joins the user session's `authenticators-completed` (the previous entries kept).
-            if let Some(cookie) = find_execution(
-                &browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await?,
-                "auth-cookie",
-            ) {
-                let merged = session::authenticators_completed_merged(
-                    stored
-                        .notes
-                        .get("authenticators-completed")
-                        .and_then(Value::as_str),
-                    &cookie.id,
+            // Concurrent logins of one session create the same client session row: upstream's persistent-session
+            // writer merges them (`JpaUserSessionPersisterProvider.createClientSession` updates an existing row), so
+            // the request whose insert loses reads the committed row and writes onto it.
+            let mut retried = false;
+            loop {
+                let mut writes = attach_client_writes(
+                    &stored,
+                    &user,
+                    realm,
+                    client,
+                    client_notes.clone(),
                     now,
-                );
-                writes.extend(
-                    user_note_writes(&stored.id, &[("authenticators-completed", &merged)]).await?,
-                );
+                    first,
+                )
+                .await?;
+                // `CookieAuthenticator` succeeds through `setSuccessful`, `AuthenticatorUtils.updateCompletedExecutions`:
+                // the cookie execution joins the user session's `authenticators-completed` (the previous entries kept).
+                if let Some(cookie) = find_execution(
+                    &browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await?,
+                    "auth-cookie",
+                ) {
+                    let merged = session::authenticators_completed_merged(
+                        stored
+                            .notes
+                            .get("authenticators-completed")
+                            .and_then(Value::as_str),
+                        &cookie.id,
+                        now,
+                    );
+                    writes.extend(
+                        user_note_writes(&stored.id, &[("authenticators-completed", &merged)])
+                            .await?,
+                    );
+                }
+                match store::backend().execute(&writes).await {
+                    Err(e) if !retried && store::unique_violation(&e) => retried = true,
+                    done => break done?,
+                }
             }
-            store::backend().execute(&writes).await?;
             let remember = stored.remember_me;
             session_ip = Some(stored.ip_address.clone());
             (user, stored.id.clone(), state_checker, auth_time, remember)
