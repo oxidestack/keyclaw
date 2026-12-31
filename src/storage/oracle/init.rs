@@ -14,6 +14,7 @@
 
 use std::collections::HashSet;
 
+use md5::{Digest, Md5};
 use oracledb::Connection;
 
 use super::connect::open_blocking;
@@ -60,6 +61,65 @@ pub(crate) struct Row {
     pub(crate) labels: Option<String>,
     pub(crate) liquibase: String,
     pub(crate) tag: Option<String>,
+}
+
+/// The checksum of `2.5.0-unicode-oracle` as recorded, under the user [`RECORDED_SCHEMA`].
+pub(crate) const RECORDED_UNICODE_CHECKSUM: &str = "9:34e382512b546bcc34ba4b05428667d7";
+
+/// The checksums of that change set's changes before and after its one `<sql>` change.
+const UNICODE_BEFORE_SQL: [&str; 14] = [
+    "8faa6d5744627d652be3bcc89de388c1",
+    "70b98c1e786469408c7690d65decc1d2",
+    "a11b7ee67cb346a8f5ba40f2d29f08a0",
+    "b4dbf1a5a4a46ba3fe7ae8e25a1e8e3d",
+    "e9740b2412a4a494f11cf92c9cb6a2ae",
+    "592ea547f6f9907f899737438d15c5ca",
+    "a7cf844a99cec51093ea782aa5621c2c",
+    "24aad737cf878f6a7c7330a2086292a5",
+    "35a4b6d25b33576a29bb8bd251282953",
+    "d82bd364e2d0c8d3a9e6d9c311e7eec8",
+    "98660c58fdec2331447eef0c98e1f511",
+    "e538a625d2da91c7df72b0e848b6d37d",
+    "93cd32f5173b3a9aa3a632a7357a2743",
+    "18039f59484aa220eb41360c87dbfb86",
+];
+const UNICODE_AFTER_SQL: [&str; 4] = [
+    "14c790904bc4f9e9c16710c07e10a824",
+    "ffae61cfb13a22a186f3290882d1a9e6",
+    "b2978a887c9eb92c7343b43a9ff963e3",
+    "e01788f0aaee16c78468a6d011d4c0f6",
+];
+
+/// The checksum of `2.5.0-unicode-oracle` in `schema`. Its `<sql>` names `${database.defaultSchemaName}`, so it differs
+/// per schema. Liquibase's version 9: the MD5 of every change's checksum, each followed by `:`; the SQL change's is the
+/// MD5 of its statement with all white space removed.
+pub(crate) fn unicode_checksum(schema: &str) -> String {
+    let sql = format!("UPDATE{schema}.COMPONENT_CONFIGSETVALUE_NEW=VALUE,VALUE=NULL");
+    let sql = md5_hex(&sql);
+    let changes: String = UNICODE_BEFORE_SQL
+        .iter()
+        .copied()
+        .chain([sql.as_str()])
+        .chain(UNICODE_AFTER_SQL)
+        .map(|c| format!("9:{c}:"))
+        .collect();
+    format!("9:{}", md5_hex(&changes))
+}
+
+fn md5_hex(text: &str) -> String {
+    Md5::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The checksum Liquibase writes for `r` in `schema`.
+pub(crate) fn checksum(r: &Row, schema: &str) -> String {
+    if r.md5 == RECORDED_UNICODE_CHECKSUM {
+        unicode_checksum(schema)
+    } else {
+        r.md5.clone()
+    }
 }
 
 /// The oracle's `DATABASECHANGELOG` rows, in execution order.
@@ -354,7 +414,7 @@ pub(crate) fn initialize(conn: &Connection, schema: &str) -> Result<usize, Failu
         }
         sql.push_str(&format!(
             "EXECUTE IMMEDIATE {};\nCOMMIT;\nEND;",
-            literal(&changelog_insert(&r, exectype, &deployment))
+            literal(&changelog_insert(&r, exectype, &deployment, schema))
         ));
         run(conn, &sql)?;
         run_count += 1;
@@ -370,14 +430,14 @@ pub(crate) fn nullable(v: &Option<String>) -> String {
     v.as_deref().map_or("NULL".into(), literal)
 }
 
-fn changelog_insert(r: &Row, exectype: &str, deployment: &str) -> String {
+fn changelog_insert(r: &Row, exectype: &str, deployment: &str, schema: &str) -> String {
     format!(
         "INSERT INTO DATABASECHANGELOG (ID, AUTHOR, FILENAME, DATEEXECUTED, ORDEREXECUTED, MD5SUM, DESCRIPTION, COMMENTS, EXECTYPE, CONTEXTS, LABELS, LIQUIBASE, DEPLOYMENT_ID, TAG) VALUES ({}, {}, {}, SYSTIMESTAMP, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
         literal(&r.key.0),
         literal(&r.key.1),
         literal(&r.key.2),
         r.order,
-        literal(&r.md5),
+        literal(&checksum(r, schema)),
         literal(&r.description),
         literal(&r.comments),
         literal(exectype),
@@ -463,6 +523,16 @@ pub(crate) fn log_completed() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both values are the oracle's, started on the users `KEYCLOAK` and `KC1275_1_0`.
+    #[test]
+    fn the_unicode_change_sets_checksum_names_the_schema() {
+        assert_eq!(unicode_checksum("KEYCLOAK"), RECORDED_UNICODE_CHECKSUM);
+        assert_eq!(
+            unicode_checksum("KC1275_1_0"),
+            "9:ab895fd9a312f58d84c71e01d71f3472"
+        );
+    }
 
     #[test]
     fn the_script_and_the_oracles_rows_agree() {
