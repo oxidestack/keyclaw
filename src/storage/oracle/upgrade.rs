@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use oracledb::Connection;
 
 use super::init::{
-    ChangeSet, Row, blocks, drop_changes, literal, nullable, ran_changesets, rows, run, script,
-    sql_failure, statements,
+    ChangeSet, Row, blocks, checksum, drop_changes, literal, nullable, ran_changesets, rows, run,
+    script, sql_failure, statements,
 };
 use crate::logging;
 use crate::storage::model_upgrade;
@@ -314,13 +314,13 @@ fn delete_models(ids: Vec<String>, q: &str) -> Vec<String> {
         .collect()
 }
 
-fn insert_changelog(r: &Row, exectype: &str, order: i32, deployment: &str) -> String {
+fn insert_changelog(r: &Row, exectype: &str, order: i32, deployment: &str, schema: &str) -> String {
     format!(
         "INSERT INTO DATABASECHANGELOG (ID, AUTHOR, FILENAME, DATEEXECUTED, ORDEREXECUTED, MD5SUM, DESCRIPTION, COMMENTS, EXECTYPE, CONTEXTS, LABELS, LIQUIBASE, DEPLOYMENT_ID, TAG) VALUES ({}, {}, {}, SYSTIMESTAMP, {order}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
         literal(&r.key.0),
         literal(&r.key.1),
         literal(&r.key.2),
-        literal(&r.md5),
+        literal(&checksum(r, schema)),
         literal(&r.description),
         literal(&r.comments),
         literal(exectype),
@@ -431,7 +431,7 @@ fn change_set(
     }
     sql.push_str(&format!(
         "EXECUTE IMMEDIATE {};\nCOMMIT;\nEND;",
-        literal(&insert_changelog(r, &r.exectype, order, deployment))
+        literal(&insert_changelog(r, &r.exectype, order, deployment, schema))
     ));
     run(conn, &sql)
 }

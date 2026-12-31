@@ -10,7 +10,10 @@ use std::path::Path;
 
 use oracledb::Connection;
 
-use super::init::{RECORDED_SCHEMA, create_tables, schema_of, script, sql_failure};
+use super::init::{
+    RECORDED_SCHEMA, RECORDED_UNICODE_CHECKSUM, create_tables, schema_of, script, sql_failure,
+    unicode_checksum,
+};
 use super::url::Datasource;
 use crate::logging;
 use crate::storage::postgres::export::absolute;
@@ -40,7 +43,9 @@ pub(crate) fn render(ds: &Datasource, ran_at: &str, deployment: &str) -> String 
         } else if bare.starts_with("-- Against: ") {
             out.push_str(&format!("-- Against: {schema}@{}\n", ds.url));
         } else if let Some(head) = deployment_split(bare) {
-            let head = head.replace(&format!("{RECORDED_SCHEMA}."), &format!("{schema}."));
+            let head = head
+                .replace(&format!("{RECORDED_SCHEMA}."), &format!("{schema}."))
+                .replace(RECORDED_UNICODE_CHECKSUM, &unicode_checksum(&schema));
             out.push_str(&format!("{head}'{deployment}');\n"));
         } else {
             out.push_str(&line.replace(&format!("{RECORDED_SCHEMA}."), &format!("{schema}.")));
