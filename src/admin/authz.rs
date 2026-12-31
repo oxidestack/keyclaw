@@ -191,7 +191,7 @@ impl Ctx<'_> {
     /// Writes the staged rows and the event, then reloads.
     async fn commit(self, ev: Option<super::events::AdminEventBuilder>) -> Result<(), Response> {
         let (_, writes) = self.st.finish();
-        commit(self.target, writes, ev.as_ref()).await
+        crate::stack::debug_boxed(|| commit(self.target, writes, ev.as_ref())).await
     }
 
     fn event(
@@ -248,16 +248,19 @@ impl Ctx<'_> {
 async fn rows(target: &Realm, client: &str) -> Result<Tables, String> {
     let backend = store::backend();
     let by_realm = || vec![("realm_id", json!(target.id))];
-    let mut tables = crate::authz::stored::lookup_rows(&target.id).await?;
+    let mut tables =
+        crate::stack::debug_boxed(|| crate::authz::stored::lookup_rows(&target.id)).await?;
     for table in ["client", "client_scope"] {
         let rows = backend.select(table, &by_realm()).await?;
         let mut t = rows.0;
         t.name = table.to_owned();
         tables.0.push(t);
     }
-    tables
-        .0
-        .extend(crate::authz::stored::resource_server_rows(client).await?.0);
+    tables.0.extend(
+        crate::stack::debug_boxed(|| crate::authz::stored::resource_server_rows(client))
+            .await?
+            .0,
+    );
     Ok(tables)
 }
 
@@ -273,7 +276,7 @@ pub async fn handle(
     let Some((&"resource-server", tail)) = rest.split_first() else {
         return error(Some(target), 404, NOT_FOUND);
     };
-    let tables = match rows(target, &client.id).await {
+    let tables = match crate::stack::debug_boxed(|| rows(target, &client.id)).await {
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
@@ -298,12 +301,16 @@ pub async fn handle(
     };
     let answer = match (tail, method) {
         ([], "GET") => server_get(&cx),
-        ([], "PUT") => server_update(cx).await,
+        ([], "PUT") => crate::stack::debug_boxed(|| server_update(cx)).await,
         (["settings"], "GET") => settings(&cx),
-        (["import"], "POST") => import(cx).await,
-        (["scope", rest @ ..], _) => scopes(cx, rest, method).await,
-        (["resource", rest @ ..], _) => resources(cx, rest, method).await,
-        (["policy", rest @ ..], _) => policies(cx, rest, method, false).await,
+        (["import"], "POST") => crate::stack::debug_boxed(|| import(cx)).await,
+        (["scope", rest @ ..], _) => crate::stack::debug_boxed(|| scopes(cx, rest, method)).await,
+        (["resource", rest @ ..], _) => {
+            crate::stack::debug_boxed(|| resources(cx, rest, method)).await
+        }
+        (["policy", rest @ ..], _) => {
+            crate::stack::debug_boxed(|| policies(cx, rest, method, false)).await
+        }
         (["permission", rest @ ..], _) => {
             if let Err(r) = cx.view() {
                 return r;
@@ -316,7 +323,7 @@ pub async fn handle(
             ) {
                 return r;
             }
-            policies(cx, rest, method, true).await
+            crate::stack::debug_boxed(|| policies(cx, rest, method, true)).await
         }
         ([] | ["settings"] | ["import"], _) => not_allowed(target),
         _ => {
@@ -461,7 +468,7 @@ async fn server_update(mut cx: Ctx<'_>) -> Response {
         write(&server_rep(&cx)),
     );
     let (target, request) = (cx.target, cx.request);
-    match cx.commit(Some(ev)).await {
+    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
         Ok(()) => super::no_content(request, Some(target)),
         Err(r) => r,
     }
@@ -492,7 +499,7 @@ fn settings(cx: &Ctx) -> Response {
 /// `ExportUtils.exportClient`'s authorization settings for a realm export: what the settings endpoint answers, read
 /// without its checks (the endpoint refuses the admin permissions client, an export writes it).
 pub async fn export_settings(target: &Realm, client: &str) -> Result<String, String> {
-    let st = Staging::stored(rows(target, client).await?);
+    let st = Staging::stored(crate::stack::debug_boxed(|| rows(target, client)).await?);
     let schema = target.attribute(crate::authz::admin_permissions::ENABLED_ATTRIBUTE)
         == Some("true")
         && target.attribute(crate::authz::admin_permissions::CLIENT_ATTRIBUTE) == Some(client);
@@ -832,7 +839,7 @@ async fn import(mut cx: Ctx<'_>) -> Response {
         write(&server_rep(&cx)),
     );
     let (target, request) = (cx.target, cx.request);
-    match cx.commit(Some(ev)).await {
+    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
         Ok(()) => super::no_content(request, Some(target)),
         Err(r) => r,
     }
@@ -855,7 +862,10 @@ async fn by_name(st: &Staging, table: &str, rs: &str) -> Result<Vec<String>, Str
         .filter(|r| r.s("resource_server_id") == rs)
         .map(|r| (r.s("name").to_owned(), r.s("id").to_owned()))
         .collect();
-    crate::storage::collation::sort_by_key(&mut rows, |r| r.0.as_str()).await?;
+    crate::stack::debug_boxed(|| {
+        crate::storage::collation::sort_by_key(&mut rows, |r| r.0.as_str())
+    })
+    .await?;
     Ok(rows.into_iter().map(|(_, id)| id).collect())
 }
 
@@ -869,7 +879,11 @@ async fn scopes(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
             let name = query_param(cx.request, "name").filter(|n| !n.trim().is_empty());
             let id = query_param(cx.request, "scopeId").filter(|n| !n.trim().is_empty());
             let (first, max) = cx.first_max();
-            let ordered = match by_name(&cx.st, "resource_server_scope", cx.rs()).await {
+            let ordered = match crate::stack::debug_boxed(|| {
+                by_name(&cx.st, "resource_server_scope", cx.rs())
+            })
+            .await
+            {
                 Ok(o) => o,
                 Err(e) => return server_error(&e),
             };
@@ -928,7 +942,7 @@ async fn scopes(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                 &format!("{}/{id}", cx.path()),
                 rep_text.clone(),
             );
-            match cx.commit(Some(ev)).await {
+            match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                 Ok(()) => created(target, rep_text),
                 Err(r) => r,
             }
@@ -1002,7 +1016,7 @@ async fn scopes(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                     .unwrap_or_default();
                     let ev = cx.event(SCOPE_EVENT, Operation::Update, &cx.path(), rep_text);
                     let request = cx.request;
-                    match cx.commit(Some(ev)).await {
+                    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                         Ok(()) => super::no_content(request, Some(target)),
                         Err(r) => r,
                     }
@@ -1056,7 +1070,7 @@ async fn scopes(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                     model::delete_scope(&mut cx.st, &id);
                     let ev = cx.event(SCOPE_EVENT, Operation::Delete, &cx.path(), rep_text);
                     let request = cx.request;
-                    match cx.commit(Some(ev)).await {
+                    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                         Ok(()) => super::no_content(request, Some(target)),
                         Err(r) => r,
                     }
@@ -1177,7 +1191,11 @@ async fn resources(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
             }
             let (id, name, uri, kind) = (q("_id"), q("name"), q("uri"), q("type"));
             let mut out = Vec::new();
-            let ordered = match by_name(&cx.st, "resource_server_resource", &rs).await {
+            let ordered = match crate::stack::debug_boxed(|| {
+                by_name(&cx.st, "resource_server_resource", &rs)
+            })
+            .await
+            {
                 Ok(o) => o,
                 Err(e) => return server_error(&e),
             };
@@ -1303,7 +1321,7 @@ async fn resources(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                 &format!("{}/{id}", cx.path()),
                 ev_text,
             );
-            match cx.commit(Some(ev)).await {
+            match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                 Ok(()) => created(target, answer),
                 Err(r) => r,
             }
@@ -1391,7 +1409,7 @@ async fn resources(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                     .unwrap_or_default();
                     let ev = cx.event(RESOURCE_EVENT, Operation::Update, &cx.path(), ev_text);
                     let request = cx.request;
-                    match cx.commit(Some(ev)).await {
+                    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                         Ok(()) => super::no_content(request, Some(target)),
                         Err(r) => r,
                     }
@@ -1414,7 +1432,7 @@ async fn resources(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                     model::delete_resource(&mut cx.st, &rs, &id, lone);
                     let ev = cx.event(RESOURCE_EVENT, Operation::Delete, &cx.path(), rep_text);
                     let request = cx.request;
-                    match cx.commit(Some(ev)).await {
+                    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                         Ok(()) => super::no_content(request, Some(target)),
                         Err(r) => r,
                     }
@@ -1927,8 +1945,8 @@ fn create_policy(cx: &mut Ctx, rep: &Value, kind: &str) -> Result<(String, Resol
 async fn policies(mut cx: Ctx<'_>, rest: &[&str], method: &str, permission: bool) -> Response {
     let target = cx.target;
     match (rest, method) {
-        ([], "GET") => list_policies(&cx, None, permission).await,
-        ([], "POST") => create_generic(cx).await,
+        ([], "GET") => crate::stack::debug_boxed(|| list_policies(&cx, None, permission)).await,
+        ([], "POST") => crate::stack::debug_boxed(|| create_generic(cx)).await,
         (["search"], "GET") => search_policy(&cx, None, permission),
         (["providers"], "GET") => {
             if let Err(r) = cx.view() {
@@ -1944,9 +1962,9 @@ async fn policies(mut cx: Ctx<'_>, rest: &[&str], method: &str, permission: bool
                 return r;
             }
             if cx.schema() {
-                return admin_permissions_evaluate(&cx).await;
+                return crate::stack::debug_boxed(|| admin_permissions_evaluate(&cx)).await;
             }
-            generic_evaluate(&cx).await
+            crate::stack::debug_boxed(|| generic_evaluate(&cx)).await
         }
         ([kind, tail @ ..], _) if is_provider(kind) => {
             let kind = kind.to_string();
@@ -1958,20 +1976,22 @@ async fn policies(mut cx: Ctx<'_>, rest: &[&str], method: &str, permission: bool
                 );
             }
             match (tail, method) {
-                ([], "GET") => list_policies(&cx, Some(&kind), permission).await,
-                ([], "POST") => create_typed(cx, &kind).await,
+                ([], "GET") => {
+                    crate::stack::debug_boxed(|| list_policies(&cx, Some(&kind), permission)).await
+                }
+                ([], "POST") => crate::stack::debug_boxed(|| create_typed(cx, &kind)).await,
                 (["search"], "GET") => search_policy(&cx, Some(&kind), permission),
                 (["provider", ..], _) => error(Some(target), 404, NOT_FOUND),
                 ([id, tail @ ..], _) => {
                     let id = id.to_string();
-                    policy_resource(cx, &id, tail, method, true).await
+                    crate::stack::debug_boxed(|| policy_resource(cx, &id, tail, method, true)).await
                 }
                 _ => not_allowed(target),
             }
         }
         ([id, tail @ ..], _) => {
             let id = id.to_string();
-            policy_resource(cx, &id, tail, method, permission).await
+            crate::stack::debug_boxed(|| policy_resource(cx, &id, tail, method, permission)).await
         }
         _ => {
             let _ = &mut cx;
@@ -2128,14 +2148,19 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
         return super::uncaught("java.lang.NullPointerException: Null keys are not supported!");
     };
     // `createIdentity`: the user by id or username; the token's roles are the user's own role mappings.
-    let user = match crate::users::by_id_in(&target.id, &user_id).await {
-        Ok(Some(u)) => Some(u),
-        Ok(_) => match crate::users::by_username(&target.id, &user_id).await {
-            Ok(u) => u,
+    let user =
+        match crate::stack::debug_boxed(|| crate::users::by_id_in(&target.id, &user_id)).await {
+            Ok(Some(u)) => Some(u),
+            Ok(_) => {
+                match crate::stack::debug_boxed(|| crate::users::by_username(&target.id, &user_id))
+                    .await
+                {
+                    Ok(u) => u,
+                    Err(e) => return server_error(&e),
+                }
+            }
             Err(e) => return server_error(&e),
-        },
-        Err(e) => return server_error(&e),
-    };
+        };
     // `KeycloakIdentity` of a token whose subject is no user, still before the `try` (oracle).
     if user.is_none() {
         return super::uncaught(
@@ -2200,7 +2225,7 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
         }
         let mut queue: Vec<String> = u.role_ids.clone();
         for g in &u.groups {
-            match crate::users::group_role_ids_with_parents(g).await {
+            match crate::stack::debug_boxed(|| crate::users::group_role_ids_with_parents(g)).await {
                 Ok(ids) => queue.extend(ids),
                 Err(e) => return server_error(&e),
             }
@@ -2349,7 +2374,9 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
         let rt = if p.typed { resource_type.as_str() } else { "" };
         // The evaluated user's groups (`UserResourceTypePolicyEvaluator` resolves the user the resource names).
         let member_of = if rt == crate::authz::evaluation::USERS {
-            match crate::users::by_id_in(&target.id, &p.resource.name).await {
+            match crate::stack::debug_boxed(|| crate::users::by_id_in(&target.id, &p.resource.name))
+                .await
+            {
                 Ok(Some(u)) => u.groups.iter().map(|g| g.id.clone()).collect(),
                 Ok(_) => Vec::new(),
                 Err(e) => return server_error(&e),
@@ -2550,14 +2577,19 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
     let Some(user_id) = rep["userId"].as_str().map(str::to_owned) else {
         return super::uncaught("java.lang.NullPointerException: Null keys are not supported!");
     };
-    let user = match crate::users::by_id_in(&target.id, &user_id).await {
-        Ok(Some(u)) => Some(u),
-        Ok(_) => match crate::users::by_username(&target.id, &user_id).await {
-            Ok(u) => u,
+    let user =
+        match crate::stack::debug_boxed(|| crate::users::by_id_in(&target.id, &user_id)).await {
+            Ok(Some(u)) => Some(u),
+            Ok(_) => {
+                match crate::stack::debug_boxed(|| crate::users::by_username(&target.id, &user_id))
+                    .await
+                {
+                    Ok(u) => u,
+                    Err(e) => return server_error(&e),
+                }
+            }
             Err(e) => return server_error(&e),
-        },
-        Err(e) => return server_error(&e),
-    };
+        };
     let Some(user) = user else {
         return super::uncaught(
             "java.lang.RuntimeException: Error while reading attributes from security token.\nCaused by: java.lang.IllegalArgumentException: User from token not found",
@@ -2606,15 +2638,17 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
     }
     snapshot.descriptions.extend(descriptions);
     // `createClientAccessToken` of the user's throw-away session: the token's roles and claims.
-    let token = crate::oidc::evaluate::example(
-        cx.request,
-        target,
-        client,
-        &user,
-        None,
-        crate::oidc::evaluate::Example::AccessToken,
-        None,
-    )
+    let token = crate::stack::debug_boxed(|| {
+        crate::oidc::evaluate::example(
+            cx.request,
+            target,
+            client,
+            &user,
+            None,
+            crate::oidc::evaluate::Example::AccessToken,
+            None,
+        )
+    })
     .await
     .map(|(json, _)| json);
     let token = match token {
@@ -2738,7 +2772,7 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
     }
     let mut queue: Vec<String> = user.role_ids.clone();
     for g in &user.groups {
-        match crate::users::group_role_ids_with_parents(g).await {
+        match crate::stack::debug_boxed(|| crate::users::group_role_ids_with_parents(g)).await {
             Ok(ids) => queue.extend(ids),
             Err(e) => return server_error(&e),
         }
@@ -3047,10 +3081,11 @@ async fn list_policies(cx: &Ctx<'_>, kind: Option<&str>, permission: bool) -> Re
     };
     let (first, max) = cx.first_max();
     let all_fields = query_param(cx.request, "fields").as_deref() == Some("*");
-    let ordered = match by_name(st, "resource_server_policy", rs).await {
-        Ok(o) => o,
-        Err(e) => return server_error(&e),
-    };
+    let ordered =
+        match crate::stack::debug_boxed(|| by_name(st, "resource_server_policy", rs)).await {
+            Ok(o) => o,
+            Err(e) => return server_error(&e),
+        };
     let items: Vec<String> = ordered
         .into_iter()
         .filter(|id| policy_matches_filters(cx, id, kind, permission_filter))
@@ -3240,7 +3275,7 @@ async fn create_generic(mut cx: Ctx<'_>) -> Response {
         &format!("{}/{id}", cx.path()),
         text.clone(),
     );
-    match cx.commit(Some(ev)).await {
+    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
         Ok(()) => created(target, text),
         Err(r) => r,
     }
@@ -3311,7 +3346,7 @@ async fn create_typed(mut cx: Ctx<'_>, kind: &str) -> Response {
         &format!("{}/{id}", cx.path()),
         text.clone(),
     );
-    match cx.commit(Some(ev)).await {
+    match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
         Ok(()) => created(target, text),
         Err(r) => r,
     }
@@ -3421,7 +3456,7 @@ async fn policy_resource(
             };
             let ev = cx.event(POLICY_EVENT, Operation::Update, &cx.path(), text);
             let cx_request = cx.request;
-            match cx.commit(Some(ev)).await {
+            match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                 Ok(()) => {
                     let mut r = super::no_content_with(cx_request, Some(target), true);
                     r.status = 201;
@@ -3448,7 +3483,7 @@ async fn policy_resource(
             model::delete_policy(&mut cx.st, &rs, id);
             let ev = cx.event(POLICY_EVENT, Operation::Delete, &cx.path(), rep);
             let request = cx.request;
-            match cx.commit(Some(ev)).await {
+            match crate::stack::debug_boxed(|| cx.commit(Some(ev))).await {
                 Ok(()) => super::no_content(request, Some(target)),
                 Err(r) => r,
             }

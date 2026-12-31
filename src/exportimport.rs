@@ -1259,7 +1259,8 @@ impl Prepared {
                                 strategy.name()
                             ),
                         );
-                        self.import_dir_realm(name, strategy, ctx).await?;
+                        crate::stack::debug_boxed(|| self.import_dir_realm(name, strategy, ctx))
+                            .await?;
                     }
                     None => {
                         info(
@@ -1271,7 +1272,10 @@ impl Prepared {
                             ),
                         );
                         for name in self.realm_names()? {
-                            self.import_dir_realm(&name, strategy, ctx).await?;
+                            crate::stack::debug_boxed(|| {
+                                self.import_dir_realm(&name, strategy, ctx)
+                            })
+                            .await?;
                         }
                     }
                 }
@@ -1289,7 +1293,7 @@ impl Prepared {
                 );
                 self.load_single_file()?;
                 let reps = self.reps.clone().unwrap_or_default();
-                import_realms(&reps, strategy, ctx).await?;
+                crate::stack::debug_boxed(|| import_realms(&reps, strategy, ctx)).await?;
             }
         }
         Ok(())
@@ -1395,7 +1399,7 @@ impl Prepared {
                 absolute(&file.to_string_lossy()).display()
             ));
         }
-        import_realm(&rep, strategy, ctx, &user_lines).await?;
+        crate::stack::debug_boxed(|| import_realm(&rep, strategy, ctx, &user_lines)).await?;
         Ok(())
     }
 }
@@ -1555,13 +1559,15 @@ async fn import_realms(
 ) -> Result<(), Failure> {
     let mut master_imported = false;
     for (name, rep) in reps {
-        if name == ADMIN_REALM && import_realm(rep, strategy, ctx, &[]).await? {
+        if name == ADMIN_REALM
+            && crate::stack::debug_boxed(|| import_realm(rep, strategy, ctx, &[])).await?
+        {
             master_imported = true;
         }
     }
     for (name, rep) in reps {
         if name != ADMIN_REALM {
-            import_realm(rep, strategy, ctx, &[]).await?;
+            crate::stack::debug_boxed(|| import_realm(rep, strategy, ctx, &[])).await?;
         }
     }
     if master_imported {
@@ -1612,7 +1618,9 @@ async fn import_realm(
             IMPORT_UTILS,
             &format!("Realm '{name}' already exists. Removing it before import"),
         );
-        remove_realm(&existing).await.map_err(server)?;
+        crate::stack::debug_boxed(|| remove_realm(&existing))
+            .await
+            .map_err(server)?;
         logging::mdc_remove(ctx.thread, "realmName");
     }
     // `RealmManager.importRealm` builds the realm's client models, so with the `client-types` feature the first import
@@ -1621,7 +1629,7 @@ async fn import_realm(
     // "imported" line (oracle, `tests/process/client_types_master_import`). Once per process.
     crate::realm::features::log_global_client_types_loaded();
     let body = serde_json::to_vec(rep).unwrap_or_default();
-    let imported = crate::admin::realms::import(&body);
+    let imported = crate::stack::debug_boxed(|| crate::admin::realms::import(&body));
     let (outcome, server_failure) = crate::realm::import::capture_server_failure(
         crate::realm::import::with_log_thread(ctx.thread, imported),
     )

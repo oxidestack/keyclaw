@@ -295,7 +295,7 @@ fn existing_master_admin_client(staging: &mut realm::rows::Staging, id: &str, na
 /// written and the read model reloaded, with no admin event and no creator grants. `Err` carries the answer the admin
 /// endpoint would give for a refused body, or a server failure.
 pub(crate) async fn import(body: &[u8]) -> Result<String, Response> {
-    let (name, staging) = stage_with_stored(body).await?;
+    let (name, staging) = crate::stack::debug_boxed(|| stage_with_stored(body)).await?;
     let (tables, inserts) = staging.finish();
     if let Err(e) = crate::store::backend()
         .insert_tables(&tables, &inserts)
