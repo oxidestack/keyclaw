@@ -1,0 +1,190 @@
+{
+  "note": "the context values on the records of the device authorization and UMA protection endpoints (DeviceEndpoint.java:431; KeycloakIdentity -> AuthenticationManager.verifyIdentityToken: setClient, setUserSession). The MDC on each line is envelope and not compared; the golden keeps the oracle's. The first server creates a resource server with the device grant through the admin API and turns admin events on; the second logs events with every MDC key.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token|device_code|user_code|verification_uri_complete|verification_uri|_id|id|ticket|session_state|scope)\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "^[0-9]+$",
+    "ipAddress=\"[^\"]*\"",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART)=[^;]*",
+    "(tab_id|client_data|session_code|execution)=[^&\"]*",
+    ", (userId|resourcePath)=.*"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\": \"rs\", \"secret\": \"secret\", \"publicClient\": false, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"attributes\": {\"oauth2.device.authorization.grant.enabled\": \"true\"}}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"adminEventsEnabled\":true}"
+        }
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-mdc-enabled=true",
+        "--log-level=org.keycloak.events:debug",
+        "--log-mdc-keys=realmName,clientId,userId,ipAddress,org,sessionId,authenticationSessionId,authenticationTabId"
+      ],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/auth/device",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "client_id=admin-cli"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/auth/device",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "client_id=rs&client_secret=wrong"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/auth/device",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "client_id=rs&client_secret=secret",
+          "capture": {
+            "device": "\"device_code\":\"([^\"]+)\"",
+            "user": "\"user_code\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=urn:ietf:params:oauth:grant-type:device_code&client_id=rs&client_secret=secret&device_code={{device}}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/master/device?user_code={{user}}",
+          "headers": {}
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=client_credentials&client_id=rs&client_secret=secret",
+          "capture": {
+            "pat": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/authz/protection/resource_set",
+          "headers": {
+            "Authorization": "Bearer {{pat}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"one\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/authz/protection/resource_set",
+          "headers": {
+            "Authorization": "Bearer {{pat}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"one\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "user_token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/authz/protection/resource_set",
+          "headers": {
+            "Authorization": "Bearer {{user_token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"two\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Authorization": "Bearer {{user_token}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=urn:ietf:params:oauth:grant-type:uma-ticket&audience=rs"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Authorization": "Bearer {{user_token}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=urn:ietf:params:oauth:grant-type:uma-ticket&audience=rs&permission=nope"
+        }
+      ]
+    }
+  ]
+}

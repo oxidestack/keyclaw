@@ -83,6 +83,8 @@ pub(crate) async fn verified_access_token(
     if !verify::user_enabled(realm, &user).await? || token.iat() < user.not_before {
         return Ok(None);
     }
+    // `verifyIdentityToken`'s `context.setClient(client)` for a bearer token: the MDC's `clientId`.
+    crate::logging::mdc_request_put("clientId", Some(&client.client_id));
     Ok(Some(Verified {
         token,
         session,
