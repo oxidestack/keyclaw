@@ -3963,7 +3963,7 @@ fn tls_signed(dir: &Path, name: &str, cn: &str, ca: &str, extra: &[&str]) {
 }
 
 /// `<name>.crt` for `cn` like [`tls_signed`], valid from `start` to `end` (`YYYYMMDDHHMMSSZ`) and carrying the SAN
-/// of `ext.cnf`'s `ext` section. `x509 -not_before/-not_after` needs OpenSSL 3.4, so this goes through `openssl ca`,
+/// of `ca.cnf`'s `ext` section. `x509 -not_before/-not_after` needs OpenSSL 3.4, so this goes through `openssl ca`,
 /// whose `-startdate`/`-enddate` are older (the runner has 3.0), with the minimal `ca.cnf` that [`tls_certificates`] writes.
 fn tls_signed_dated(dir: &Path, name: &str, cn: &str, ca: &str, start: &str, end: &str) {
     let (key, csr, crt) = (
@@ -4062,8 +4062,12 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
         "20990101000000Z",
         "20990102000000Z",
     );
-    tls_signed(dir, "client", DB_USER, "ca", &["-days", "2"]);
-    tls_signed(dir, "other-client", DB_USER, "other", &["-days", "2"]);
+    // Version 3 certificates whatever OpenSSL makes them: before 3.2 `x509 -req` without extensions wrote version 1,
+    // which rustls' parser refuses (and keyclaw with it) while the JDK reads it.
+    std::fs::write(dir.join("client-ext.cnf"), "basicConstraints=CA:FALSE\n").unwrap();
+    let client_args = ["-days", "2", "-extfile", "client-ext.cnf"];
+    tls_signed(dir, "client", DB_USER, "ca", &client_args);
+    tls_signed(dir, "other-client", DB_USER, "other", &client_args);
     for (from, to, encrypt) in [
         ("client.key", "client.pk8", false),
         ("client.key", "client-enc.pk8", true),
