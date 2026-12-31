@@ -88,20 +88,55 @@ impl Failure {
         Throwable::new(class, self.message())
     }
 
-    /// The failure as Java prints it: the `NamingException`'s `toString()` and, for a refused connection, the root
-    /// cause's line (`ConnectException`), which the log record shows as a `Caused by:` line. `address` is the
-    /// `host:port` JNDI names in a `CommunicationException`.
-    pub fn java_text(&self, address: &str) -> (String, Option<&'static str>) {
-        match self {
-            Failure::ConnectionFailed(_) => (
-                format!(
-                    "javax.naming.CommunicationException: {address} [Root exception is \
-                     java.net.ConnectException: Connection refused]"
-                ),
-                Some("java.net.ConnectException: Connection refused"),
-            ),
-            other => (other.thrown().stack_trace.trim_end().to_owned(), None),
+    /// The failure as Java prints it: the `NamingException`'s `toString()`, then the line of each cause under it,
+    /// which a log record shows as `Caused by:` lines. `address` is the `host:port` JNDI names in a
+    /// `CommunicationException`. A handshake that StartTLS negotiates (`start_tls`) is wrapped in an
+    /// `AuthenticationException` (`LDAPContextManager.startTLS`).
+    pub fn java_text(&self, address: &str, start_tls: bool) -> Vec<String> {
+        let root: Vec<String> = match self {
+            Failure::ConnectionFailed(_) => {
+                vec!["java.net.ConnectException: Connection refused".into()]
+            }
+            Failure::UnknownHost(_) => {
+                let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
+                vec![format!("java.net.UnknownHostException: {host}")]
+            }
+            Failure::SslHandshake(_) => self.handshake_causes(),
+            _ => Vec::new(),
+        };
+        let Some(first) = root.first() else {
+            return vec![self.thrown().stack_trace.trim_end().to_owned()];
+        };
+        let top = if start_tls && matches!(self, Failure::SslHandshake(_)) {
+            format!(
+                "javax.naming.AuthenticationException: Could not negotiate TLS [Root exception is {first}]"
+            )
+        } else {
+            format!("javax.naming.CommunicationException: {address} [Root exception is {first}]")
+        };
+        std::iter::once(top).chain(root).collect()
+    }
+
+    /// The JDK's chain for a failed handshake, its `SSLHandshakeException` first. An untrusted certificate is the
+    /// JDK's `PKIX path building failed`; another failure keeps the TLS library's words.
+    pub fn handshake_causes(&self) -> Vec<String> {
+        const NO_PATH: &str = "sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid \
+                               certification path to requested target";
+        if !self.message().contains("UnknownIssuer") {
+            return vec![format!(
+                "javax.net.ssl.SSLHandshakeException: {}",
+                self.message()
+            )];
         }
+        vec![
+            format!(
+                "javax.net.ssl.SSLHandshakeException: (certificate_unknown) PKIX path building failed: {NO_PATH}"
+            ),
+            format!(
+                "sun.security.validator.ValidatorException: PKIX path building failed: {NO_PATH}"
+            ),
+            NO_PATH.to_owned(),
+        ]
     }
 
     /// `LDAPServerCapabilitiesManager.getErrorCode`.
@@ -126,8 +161,8 @@ impl Failure {
         !matches!(self, Failure::Naming(_) | Failure::MalformedUrl(_))
     }
 
-    /// `paginatedSearchLDAP`'s catches (`initPagination`, then `getResultList`'s cause): a `CommunicationException`
-    /// or `NameNotFoundException` ends the paged search with no entries; anything else is thrown.
+    /// `paginatedSearchLDAP`'s catch around `initPagination`: a `CommunicationException` or `NameNotFoundException`
+    /// while the connection opens ends the paged search with no entries; anything else is thrown.
     pub fn ends_paged_search(&self) -> bool {
         matches!(
             self,
@@ -330,6 +365,9 @@ async fn connect_as(
             }
             Err(e) => {
                 last = classify(e);
+                if settings.start_tls && matches!(last, Failure::SslHandshake(_)) {
+                    log_negotiation_failure(&last);
+                }
                 if settings.start_tls && !matches!(last, Failure::SslHandshake(_)) {
                     // `startTLS` wraps every failure of the negotiation in an `AuthenticationException`.
                     if let Failure::Communication(m) | Failure::Naming(m) = &last {
@@ -340,6 +378,21 @@ async fn connect_as(
         }
     }
     Err(last)
+}
+
+/// `LDAPContextManager.startTLS`: `logger.error("Could not negotiate TLS", e)`.
+fn log_negotiation_failure(e: &Failure) {
+    crate::logging::log(&crate::logging::Record {
+        level: crate::logging::Level::Error,
+        category: "org.keycloak.storage.ldap.idm.store.ldap.LDAPContextManager",
+        logger_class: "org.jboss.logging.Logger",
+        thread: "executor-thread-1",
+        thread_id: 1,
+        message: &format!(
+            "Could not negotiate TLS: {}",
+            e.handshake_causes().join("\nCaused by: ")
+        ),
+    });
 }
 
 /// One entry of a search result (`LDAPObject` before mapping): its DN and attributes, names compared ignoring case.
