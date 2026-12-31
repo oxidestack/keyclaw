@@ -22,8 +22,11 @@
 # killed test left by that label, then the images the suites built (unless POSTGRES_DOCKER_KEEP_IMAGES=1).
 #
 # A passing run that skipped is not a pass: the tests return at once when the external-server mode reaches them, and
-# they would then print `ok`. The job fails unless every run passed exactly the five tests, and started a PostgreSQL
-# container and an oracle container for each pass. POSTGRES_DOCKER_BOUND (default 4800 s) bounds the whole run.
+# they would then print `ok`. So the job fails unless every run passed exactly the five tests and the containers the
+# tests started add up to at least what the tests that passed start (`expected` below, replay mode: only the readiness
+# tests start an oracle, the pool and TLS tests compare with recorded goldens). POSTGRES_DOCKER_BOUND (default 4800 s)
+# bounds the whole run.
+#   bash ci/postgres-docker.sh check <docker-created.log> <passed-tests-file>   the guard alone (ci/postgres-docker_test.sh)
 set -euo pipefail
 
 # shellcheck source=ci/lib/bounded.sh
@@ -35,6 +38,39 @@ ALL_TESTS=(readiness_follows_the_database_as_the_oracle readiness_with_cache_loc
     pool_sizes_follow_the_db_pool_options_as_the_oracle an_exhausted_pool_fails_after_the_acquisition_timeout_as_the_oracle
     tls_follows_the_ssl_options_as_the_oracle)
 READINESS_TESTS=("${ALL_TESTS[@]:0:2}")
+
+# Containers a passed test starts at least, in replay mode: "<postgres> <oracle>". Readiness: the oracle's PostgreSQL and
+# keyclaw's (two `start_pinned`) and the oracle container. Pool and TLS: one PostgreSQL, no oracle.
+expected() { # TEST -> "<postgres> <oracle>"
+    case $1 in
+        readiness_*) echo "2 1" ;;
+        *) echo "1 0" ;;
+    esac
+}
+
+# guard CREATED_LOG PASSED_FILE: prints the recap line, returns 1 when fewer PostgreSQL or oracle containers were created
+# than the passed tests (one name per line, repeats included) start at least.
+guard() {
+    local created=$1 passed=$2 t want_pg=0 want_or=0 e databases oracles
+    while read -r t; do
+        [[ -n $t ]] || continue
+        e=$(expected "$t")
+        want_pg=$((want_pg + ${e% *}))
+        want_or=$((want_or + ${e#* }))
+    done < "$passed"
+    databases=$(grep -c -- 'postgres:18.1-alpine' "$created" || true)
+    oracles=$(grep -cE -- 'keycloak-rs-oracle-postgres|keycloak/keycloak:' "$created" || true)
+    echo "postgres-docker: $(grep -c . "$passed" || true) tests passed; PostgreSQL containers $databases (at least $want_pg), oracle containers $oracles (at least $want_or)"
+    if [[ $databases -lt $want_pg || $oracles -lt $want_or ]]; then
+        echo "fewer containers than the passed tests start: the Docker-mode tests skipped" >&2
+        return 1
+    fi
+}
+
+if [[ ${1:-} = check ]]; then
+    guard "$2" "$3"
+    exit $?
+fi
 
 # `bash ci/postgres-docker.sh docker <args>`: the `docker` the suites call in the test run (see ci/postgres-swap.sh).
 if [[ ${1:-} = docker ]]; then
@@ -74,6 +110,7 @@ export KEYCLOAK_RS_RUN_ID
 export DOCKER_LOG_DIR=${DOCKER_LOG_DIR:-$PWD/postgres-docker-logs}
 mkdir -p "$DOCKER_LOG_DIR"
 : > "$DOCKER_LOG_DIR/docker-created.log"
+: > "$DOCKER_LOG_DIR/passed-tests.txt"
 REAL_DOCKER=$(command -v docker)
 shim=$(mktemp -d)
 trap 'rm -rf "$shim"; sweep' EXIT INT TERM
@@ -107,6 +144,7 @@ run() {
     wait "$suite" || true
     sleep 1 # the log's tee drains
     [[ $(cat "$log.exit" 2> /dev/null || echo 1) = 0 ]] || status=1
+    sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$log" >> "$DOCKER_LOG_DIR/passed-tests.txt"
     passed=$(grep -c '^test .* \.\.\. ok$' "$log" || true)
     passed_total=$((passed_total + passed))
     runs=$((runs + 1))
@@ -123,15 +161,8 @@ for ((i = 1; i <= repeat; i++)); do
 done
 
 created=$(wc -l < "$DOCKER_LOG_DIR/docker-created.log" | tr -d ' ')
-databases=$(grep -c -- 'postgres:18.1-alpine' "$DOCKER_LOG_DIR/docker-created.log" || true)
-oracles=$(grep -cE -- 'keycloak-rs-oracle-postgres|keycloak/keycloak:' "$DOCKER_LOG_DIR/docker-created.log" || true)
 echo "== recap (status $status) =="
-echo "postgres-docker: $runs cargo runs, $passed_total tests passed, $created containers and networks created," \
-    "$databases PostgreSQL and $oracles oracle containers"
-# Every passed test starts a PostgreSQL server of its own and the oracle beside it: fewer means a test returned early.
-if [[ $databases -lt $passed_total || $oracles -lt $passed_total ]]; then
-    echo "fewer containers than passed tests: the Docker-mode tests skipped" >&2
-    status=1
-fi
+echo "postgres-docker: $runs cargo runs, $passed_total tests passed, $created containers and networks created"
+guard "$DOCKER_LOG_DIR/docker-created.log" "$DOCKER_LOG_DIR/passed-tests.txt" || status=1
 sweep
 exit "$status"
