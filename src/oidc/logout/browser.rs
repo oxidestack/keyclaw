@@ -870,6 +870,8 @@ async fn do_browser_logout(
             BrowserLogout::Finish => {}
         }
         if template_state {
+            // `browserLogout`'s `setState(LOGGING_OUT)` (`AuthenticationManager.java:714-715`) outlives the rollback.
+            super::super::broker::set_logging_out(&us.id);
             let now = crate::clock::current_time();
             for request_out in backchannel_logout_requests(request, realm, &us, now).await? {
                 request_out.send();
@@ -883,8 +885,12 @@ async fn do_browser_logout(
             .await
             .map(Some);
     }
+    // A session already logging out is left alone (`LogoutEndpoint.java:453`): a logout that failed after
+    // `backchannelLogout`'s `setState(LOGGING_OUT)` (`AuthenticationManager.java:315-316`) leaves it so.
+    let hinted_session = hinted_session.filter(|s| !super::super::broker::is_logging_out(&s.id));
     if template_state {
         if let Some(us) = &hinted_session {
+            super::super::broker::set_logging_out(&us.id);
             let now = crate::clock::current_time();
             for request_out in backchannel_logout_requests(request, realm, us, now).await? {
                 request_out.send();
