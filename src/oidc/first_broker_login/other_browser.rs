@@ -304,15 +304,19 @@ async fn webauthn(
     id: &str,
     kind: &str,
 ) -> Result<Walked, String> {
-    let Some(user) = super::existing::flow_user(run).await? else {
+    let user = super::existing::flow_user(run).await?;
+    let configured = user
+        .as_ref()
+        .is_some_and(|u| u.credentials.iter().any(|c| c.kind == kind));
+    // The passwordless form requires no user; with one it needs that user's passkey.
+    if kind == "webauthn-passwordless" && (user.is_none() || configured) {
+        return super::existing::passwordless_form(run, e, user.as_ref()).await;
+    }
+    if user.is_none() {
         return Err(unsupported(id, "without a user"));
-    };
-    if user.credentials.iter().any(|c| c.kind == kind) {
-        // The second factor's form; the passwordless one for a user with a passkey is the standalone form, not ported.
-        return match kind {
-            "webauthn" => super::existing::webauthn_form(run, e).await,
-            _ => Err(unsupported(id, "for a user with such a credential")),
-        };
+    }
+    if configured {
+        return super::existing::webauthn_form(run, e).await;
     }
     // The passwordless factory allows no setup (`isUserSetupAllowed`).
     let action = "webauthn-register";

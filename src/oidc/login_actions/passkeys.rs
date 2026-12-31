@@ -247,8 +247,17 @@ pub enum Action {
     /// [`Action::Failed`] of a standalone execution whose context has a user (the flow's, or the one a typed username
     /// named): the error page shows it and lists its authenticators.
     FailedUser(&'static str, Box<User>),
-    /// `context.attempted()`: an empty form without a user handle.
-    Attempted,
+    /// `context.attempted()`: an empty form without a user handle, or a typed username that names no usable user,
+    /// with the message `UsernameForm.validateUser` had already put on the request's form.
+    Attempted(Option<&'static str>),
+}
+
+/// `setDuplicateUserChallenge`'s message for the duplicated field.
+fn exists_message(field: crate::users::Duplicate) -> &'static str {
+    match field {
+        crate::users::Duplicate::Email => "emailExistsMessage",
+        crate::users::Duplicate::Username => "usernameExistsMessage",
+    }
 }
 
 /// `WebAuthnPasswordlessAuthenticator.action` for a post that [`posted`] recognised (the passkey form of the
@@ -288,7 +297,7 @@ pub async fn passwordless_action(
                     crate::users::Duplicate::Email => "email_in_use",
                     crate::users::Duplicate::Username => "username_in_use",
                 });
-                return Ok(Action::Attempted);
+                return Ok(Action::Attempted(Some(exists_message(d.field))));
             }
             Err(crate::users::UserError::Failed(e)) => return Err(e),
         };
@@ -299,7 +308,13 @@ pub async fn passwordless_action(
             // `context.attempted()`.
             event.user(Some(&user.id));
             event.error(error);
-            return Ok(Action::Attempted);
+            return Ok(Action::Attempted(Some(
+                if error == "user_temporarily_disabled" {
+                    "accountTemporarilyDisabledMessage"
+                } else {
+                    "accountPermanentlyDisabledMessage"
+                },
+            )));
         }
         match found {
             Ok(Some(user)) if user.enabled => flow_user = Some(user),
@@ -307,24 +322,30 @@ pub async fn passwordless_action(
                 // `testInvalidUser`, then `context.attempted()`.
                 crate::oidc::password::dummy_hash(realm);
                 event.error("user_not_found");
-                return Ok(Action::Attempted);
+                return Ok(Action::Attempted(Some(
+                    if realm.column_bool("login_with_email_allowed") {
+                        "invalidUsernameOrEmailMessage"
+                    } else {
+                        "invalidUsernameMessage"
+                    },
+                )));
             }
             Ok(Some(user)) => {
                 // `AbstractUsernameFormAuthenticator.enabledUser`: the `user_disabled` error (with the user), then
                 // `context.attempted()`.
                 event.user(Some(&user.id));
                 event.error("user_disabled");
-                return Ok(Action::Attempted);
+                return Ok(Action::Attempted(Some("accountDisabledMessage")));
             }
             Err(()) => {
                 // `setDuplicateUserChallenge` (`ModelDuplicateException`, an email in two users), then
                 // `context.attempted()`. The oracle cannot reach it: duplicate emails switch login with email off.
                 event.error("email_in_use");
-                return Ok(Action::Attempted);
+                return Ok(Action::Attempted(Some("emailExistsMessage")));
             }
         }
     } else if posted.first("userHandle").is_none() {
-        return Ok(Action::Attempted);
+        return Ok(Action::Attempted(None));
     }
     let outcome = assertion(
         request,
@@ -513,11 +534,15 @@ async fn assertion(
         }];
         store::backend().execute(&writes).await?;
     }
-    event.detail(
-        "web_authn_authenticator_user_verification_checked",
-        Some(&user_verification_required(realm, passwordless).to_string()),
-    );
-    event.detail("public_key_credential_id", Some(&encoded));
+    // `context.setUser(user)` comes before these details and refuses a disabled user
+    // (`AuthenticationProcessor.validateUser`).
+    if user.enabled {
+        event.detail(
+            "web_authn_authenticator_user_verification_checked",
+            Some(&user_verification_required(realm, passwordless).to_string()),
+        );
+        event.detail("public_key_credential_id", Some(&encoded));
+    }
     Ok(Action::Success(Box::new(user)))
 }
 
