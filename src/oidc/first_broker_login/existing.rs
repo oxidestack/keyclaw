@@ -778,48 +778,129 @@ async fn passkey_action(
     posted: &Params,
 ) -> Result<Option<Challenge>, String> {
     use crate::oidc::login_actions::passkeys;
+    attempted_typed_username(run, posted);
     let tab_state = run.state.clone();
     let outcome = crate::stack::debug_boxed(|| {
         passkeys::action(run.request, run.realm, &tab_state, posted, run.event)
     })
     .await?;
     // The challenge note the assertion was checked against is spent.
-    match outcome {
+    let (case, user) = match outcome {
         passkeys::Action::Success(user) => {
-            run.state.user_id = Some(user.id.clone());
+            set_passkey_user(run, &user)?;
             mark_completed(run.state, &e.id);
-            Ok(None)
+            return Ok(None);
         }
-        passkeys::Action::Failed(case) | passkeys::Action::FailedUser(case, _) => {
-            let attributes = crate::stack::debug_boxed(|| conditional_ui(run, None)).await?;
-            let realm = run.realm;
-            let alias = run.context.alias();
-            let first_broker_path = run.path;
-            let response = super::form_page(run, &e.id, Page::Login, |forms| {
-                forms.attributes.extend(attributes);
-                // The superclass's `createLoginForm`: `IdentityProviderBean.getExistingIDP` leaves out the broker
-                // the user came with (no user yet, on the first broker login path).
-                forms.identity_providers = browser::login_providers(realm)
-                    .into_iter()
-                    .filter(|p| first_broker_path != PATH || p.alias != alias)
-                    .collect();
-                forms.messages = vec![FormMessage {
-                    field: None,
-                    message: case.to_owned(),
-                    parameters: vec![String::new()],
-                }];
-                forms.message_type = MessageType::Error;
+        // `context.attempted()`: a typed username that names no usable user.
+        passkeys::Action::Attempted(message) => {
+            attempted(run, e, message);
+            return Ok(None);
+        }
+        passkeys::Action::Failed(case) => (case, None),
+        passkeys::Action::FailedUser(case, user) => {
+            crate::stack::debug_boxed(|| failed_passkey_user(run, &user)).await?;
+            (case, Some(*user))
+        }
+    };
+    let typed = user
+        .as_ref()
+        .and_then(|_| posted.first("username"))
+        .map(|u| u.trim().to_owned());
+    let attributes = crate::stack::debug_boxed(|| conditional_ui(run, user.as_ref())).await?;
+    let linked = match &user {
+        Some(user) => crate::stack::debug_boxed(|| linked_aliases(run.realm, &user.id)).await?,
+        None => None,
+    };
+    let realm = run.realm;
+    let alias = run.context.alias();
+    let first_broker_path = run.path;
+    let has_user = user.is_some();
+    let response = super::form_page(run, &e.id, Page::Login, |forms| {
+        forms.attributes.extend(attributes);
+        if let Some(typed) = typed {
+            forms.form_data.insert("username".into(), typed);
+        }
+        // The superclass's `createLoginForm` (`IdentityProviderBean`): with a user its linked brokers
+        // (`getLinkedBrokerAliases`), else all but the one the user came with (`getExistingIDP`).
+        forms.identity_providers = browser::login_providers(realm)
+            .into_iter()
+            .filter(|p| match &linked {
+                Some(linked) => linked.contains(&p.alias),
+                None => has_user || first_broker_path != PATH || p.alias != alias,
             })
-            .await;
-            Ok(Some(Challenge {
-                execution: e.id.clone(),
-                response,
-            }))
-        }
-        passkeys::Action::Attempted => {
-            Err("the first broker login passkey form attempted without a user".into())
-        }
+            .collect();
+        forms.messages = vec![FormMessage {
+            field: None,
+            message: case.to_owned(),
+            parameters: vec![String::new()],
+        }];
+        forms.message_type = MessageType::Error;
+    })
+    .await;
+    Ok(Some(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
+}
+
+/// `UsernameForm.validateUser`: a username typed next to the assertion is the attempted one, found or not.
+fn attempted_typed_username(run: &mut Run<'_>, posted: &Params) {
+    if let Some(typed) = posted
+        .first("username")
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+    {
+        run.tab.attempted_username = Some(typed.to_owned());
     }
+}
+
+/// `context.attempted()` of a passkey form: an empty post, or a typed username that names no usable user, whose
+/// message stays on the request's form.
+fn attempted(run: &mut Run<'_>, e: &Execution, message: Option<&'static str>) {
+    // A duplicated email is only an `ldap` import's (the realm switches login with email off for duplicate emails),
+    // and that refused import leaves the request's second error event unstored.
+    run.ldap_email_refused |= message == Some("emailExistsMessage");
+    run.pending_error = message;
+    super::selection::mark_attempted(run, &e.id);
+}
+
+/// `IdentityProviderBean.getLinkedBrokerAliases` of `user_id`: `None` when every provider is offered.
+async fn linked_aliases(
+    realm: &crate::realm::Realm,
+    user_id: &str,
+) -> Result<Option<Vec<String>>, String> {
+    let links = crate::store::backend()
+        .select(
+            "federated_identity",
+            &[("user_id", serde_json::json!(user_id))],
+        )
+        .await?;
+    let aliases: Vec<String> = links
+        .iter()
+        .map(|l| l.str("identity_provider").to_owned())
+        .collect();
+    let organizations = crate::oidc::organization::enabled(realm);
+    Ok((!aliases.is_empty() || !organizations).then_some(aliases))
+}
+
+/// `AuthenticationProcessor.setAutheticatedUser` of a verified passkey's user: `validateUser` refuses a disabled one.
+fn set_passkey_user(run: &mut Run<'_>, user: &User) -> Result<(), String> {
+    if !user.enabled {
+        run.event
+            .user(Some(&user.id))
+            .detail("username", Some(&user.username));
+        return Err(flow_exception(FlowError::UserDisabled, ""));
+    }
+    run.state.user_id = Some(user.id.clone());
+    Ok(())
+}
+
+/// A refused assertion of a context that has a user: `processor.logFailure`; `validateUser` had set the context's
+/// user before the assertion failed.
+async fn failed_passkey_user(run: &mut Run<'_>, user: &User) -> Result<(), String> {
+    attack_detection::failed_login_after(run.realm, run.request, &user.id, run.event).await?;
+    run.state.user_id = Some(user.id.clone());
+    Ok(())
 }
 
 /// `WebAuthnConditionalUIAuthenticator.isPasskeysEnabled`: the feature and the realm's passwordless policy.
@@ -1308,8 +1389,69 @@ fn setup_required(
 /// credential.
 pub(super) async fn webauthn_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     let user = second_factor_user(run, &e.id).await?;
-    let response = webauthn_page(run, &e.id, &user, None).await;
+    let response = webauthn_page(run, &e.id, Some(&user), false, None).await;
     Ok(Walked::Challenge(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
+}
+
+/// `WebAuthnPasswordlessAuthenticator.authenticate` (`webauthn-authenticate.ftl` over the passwordless policy): no
+/// `requiresUser`, so the flow has no user or one with a passkey.
+pub(super) async fn passwordless_form(
+    run: &mut Run<'_>,
+    e: &Execution,
+    user: Option<&User>,
+) -> Result<Walked, String> {
+    let response = crate::stack::debug_boxed(|| webauthn_page(run, &e.id, user, true, None)).await;
+    Ok(Walked::Challenge(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
+}
+
+/// `WebAuthnPasswordlessAuthenticator.action` (after its `cancel` check): a verified passkey makes its user the
+/// flow's, a refused assertion answers `webauthn-error.ftl`, and an empty post or a typed username that names no
+/// usable user is `attempted`.
+pub(super) async fn passwordless_action(
+    run: &mut Run<'_>,
+    e: &Execution,
+) -> Result<Option<Challenge>, String> {
+    use crate::oidc::login_actions::passkeys;
+    let posted = Params(crate::oidc::form(run.request));
+    let user = crate::stack::debug_boxed(|| flow_user(run)).await?;
+    attempted_typed_username(run, &posted);
+    let outcome = crate::stack::debug_boxed(|| {
+        passkeys::passwordless_action(
+            run.request,
+            run.realm,
+            run.state,
+            &posted,
+            run.event,
+            user.clone(),
+        )
+    })
+    .await?;
+    let (case, user) = match outcome {
+        passkeys::Action::Success(user) => {
+            set_passkey_user(run, &user)?;
+            mark_completed(run.state, &e.id);
+            return Ok(None);
+        }
+        passkeys::Action::Attempted(message) => {
+            attempted(run, e, message);
+            return Ok(None);
+        }
+        passkeys::Action::Failed(case) => (case, user),
+        passkeys::Action::FailedUser(case, user) => {
+            crate::stack::debug_boxed(|| failed_passkey_user(run, &user)).await?;
+            (case, Some(*user))
+        }
+    };
+    let response =
+        crate::stack::debug_boxed(|| webauthn_page(run, &e.id, user.as_ref(), true, Some(case)))
+            .await;
+    Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
     }))
@@ -1319,17 +1461,18 @@ pub(super) async fn webauthn_form(run: &mut Run<'_>, e: &Execution) -> Result<Wa
 async fn webauthn_page(
     run: &mut Run<'_>,
     execution: &str,
-    user: &User,
+    user: Option<&User>,
+    passwordless: bool,
     error: Option<&'static str>,
 ) -> Response {
     use crate::oidc::login_actions::passkeys;
     let attributes = if error.is_some() {
-        passkeys::error_attributes(Some(user), false)
+        passkeys::error_attributes(user, passwordless)
     } else {
-        passkeys::authenticate_attributes(run.request, run.realm, run.state, Some(user), false)
+        passkeys::authenticate_attributes(run.request, run.realm, run.state, user, passwordless)
     };
     let attempted = run.tab.attempted_username.clone();
-    let username = user.username.clone();
+    let username = user.map(|u| u.username.clone());
     let page = if error.is_some() {
         Page::LoginWebauthnError
     } else {
@@ -1337,13 +1480,15 @@ async fn webauthn_page(
     };
     super::form_page(run, execution, page, |forms| {
         forms.attributes.extend(attributes);
-        forms.auth = AuthView {
-            // `getAttemptedUsername`: the attempted username, else the flow user's.
-            attempted_username: attempted.or(Some(username)),
-            show_username: true,
-            show_try_another_way_link: forms.auth.show_try_another_way_link,
-            ..AuthView::default()
-        };
+        if let Some(username) = username {
+            forms.auth = AuthView {
+                // `getAttemptedUsername`: the attempted username, else the flow user's.
+                attempted_username: attempted.or(Some(username)),
+                show_username: true,
+                show_try_another_way_link: forms.auth.show_try_another_way_link,
+                ..AuthView::default()
+            };
+        }
         if let Some(case) = error {
             // `setError(errorCase, "")`: the message's `{0}` is the empty string.
             forms.messages = vec![FormMessage {
@@ -1381,13 +1526,13 @@ pub(super) async fn webauthn_action(
             Ok(None)
         }
         passkeys::Action::Failed(case) | passkeys::Action::FailedUser(case, _) => {
-            let response = webauthn_page(run, &e.id, &user, Some(case)).await;
+            let response = webauthn_page(run, &e.id, Some(&user), false, Some(case)).await;
             Ok(Some(Challenge {
                 execution: e.id.clone(),
                 response,
             }))
         }
-        passkeys::Action::Attempted => Err("the webauthn form attempted without a user".into()),
+        passkeys::Action::Attempted(_) => Err("the webauthn form attempted without a user".into()),
     }
 }
 

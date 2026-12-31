@@ -466,6 +466,10 @@ impl FlowError {
     }
 }
 
+/// What a flow exception's text ends with when a typed username's `ldap` import was refused for its email, the cause
+/// [`answer_exception`] reads.
+const LDAP_EMAIL_REFUSED: &str = ": a user was not imported from LDAP because email is in use";
+
 /// A runtime exception of an authenticator (not an `AuthenticationFlowException`): `handleBrowserException` answers it
 /// with the 400 `unexpectedErrorHandlingRequestMessage` page.
 const PLAIN_EXCEPTION: &str = "RuntimeException: ";
@@ -655,7 +659,7 @@ pub(super) async fn answer_exception(
             ));
             event.error(error);
             // The second error is not stored after an `ldap` import that an email conflict refused (recorded:
-            // `ldap_duplicate_passthrough_first_broker`).
+            // `ldap_duplicate_passthrough_first_broker`, `broker_first_login_reauth_passwordless_ldap`).
             if !failure.contains("from LDAP because email") {
                 event.error(error);
             }
@@ -876,6 +880,8 @@ async fn process_flow(
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
         forwarded_info: None,
+        pending_error: None,
+        ldap_email_refused: false,
     };
     let result = boxed(|| {
         drive(
@@ -890,6 +896,10 @@ async fn process_flow(
         )
     })
     .await;
+    let result = result.map_err(|failure| match run.ldap_email_refused {
+        true => format!("{failure}{LDAP_EMAIL_REFUSED}"),
+        false => failure,
+    });
     // The cookies the flow's authenticators set go on whatever answers, the exception page too.
     *set_cookies = std::mem::take(&mut run.set_cookies);
     if let Err(failure) = &result
@@ -1003,6 +1013,17 @@ async fn drive(
                 }
                 Some("webauthn-authenticator") => {
                     if let Some(page) = boxed(|| existing::webauthn_action(run, e)).await? {
+                        let page = finish_challenge(run, page);
+                        save_tab(root, run.tab.clone());
+                        return Ok(page);
+                    }
+                }
+                Some("webauthn-authenticator-passwordless") => {
+                    if existing::cancelled(run) {
+                        // The tab is gone: nothing of it is saved.
+                        return Ok(existing::cancel_login(run));
+                    }
+                    if let Some(page) = boxed(|| existing::passwordless_action(run, e)).await? {
                         let page = finish_challenge(run, page);
                         save_tab(root, run.tab.clone());
                         return Ok(page);
@@ -1197,6 +1218,8 @@ pub(crate) async fn run_in(lent: Lent<'_>, e: &Execution, posted: bool) -> Resul
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
         forwarded_info: None,
+        pending_error: None,
+        ldap_email_refused: false,
     };
     let walked = if posted {
         match e.authenticator.as_deref() {
@@ -1220,6 +1243,8 @@ pub(crate) async fn run_in(lent: Lent<'_>, e: &Execution, posted: bool) -> Resul
                 }
                 match boxed(|| existing::password_action(&mut run, e)).await? {
                     Some(page) => Walked::Challenge(page),
+                    // The passkey form's `context.attempted()`.
+                    None if selection::is_attempted(&run, &e.id) => Walked::NotSuccessful,
                     None => Walked::Successful,
                 }
             }
@@ -1275,6 +1300,11 @@ struct Run<'a> {
     /// `AuthenticationFlowContext.setForwardedInfoMessage`: the message key of the info the cookie authenticator
     /// forwarded to the flow's next form (`REAUTHENTICATE`, `AUTHENTICATE_STRONG`), shown unless the form has an error.
     forwarded_info: Option<&'static str>,
+    /// The error message an attempted authenticator of this request left on `context.form()`, shown by the next form
+    /// that has none of its own.
+    pending_error: Option<&'static str>,
+    /// A typed username's `ldap` import was refused for its email ([`LDAP_EMAIL_REFUSED`]).
+    ldap_email_refused: bool,
 }
 
 /// Puts `lines` on `response` as `Set-Cookie` headers: after the cookies it carries, else after its leading
@@ -1379,6 +1409,37 @@ fn find<'f>(flow: &'f [Execution], id: &str) -> Option<&'f Execution> {
     })
 }
 
+/// `processSingleFlowExecutionModel(model, true)` of an alternative authenticator: the first option of its selection
+/// list that is an authenticator not yet processed runs in its place (the password form before the passwordless one
+/// while the flow has no user, the user's credential order once it has one); `None` when the list has none left.
+/// An option outside `siblings` is left to the flow's own order.
+async fn preferred<'f>(
+    run: &Run<'_>,
+    siblings: &[&'f Execution],
+    listed: &'f Execution,
+) -> Result<Option<&'f Execution>, String> {
+    if listed.requirement != 2 || listed.authenticator.is_none() {
+        return Ok(Some(listed));
+    }
+    let options = selection::selections(run, run.flow, &listed.id).await?;
+    if options.is_empty() {
+        return Ok(Some(listed));
+    }
+    let Some(first) = options
+        .into_iter()
+        .find(|o| o.authenticator.is_some() && !selection::processed(run, o))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        siblings
+            .iter()
+            .copied()
+            .find(|s| s.id == first.id)
+            .unwrap_or(listed),
+    ))
+}
+
 fn is_condition(e: &Execution) -> bool {
     e.authenticator
         .as_deref()
@@ -1427,7 +1488,10 @@ fn walk<'f>(
         if enabled.iter().any(|e| done.iter().any(|d| *d == e.id)) {
             return Ok(Walked::Successful);
         }
-        for e in enabled {
+        for &listed in &enabled {
+            let Some(e) = boxed(|| preferred(run, &enabled, listed)).await? else {
+                continue;
+            };
             match boxed(|| execute(run, e)).await {
                 Ok(Walked::NotSuccessful) => {}
                 Ok(other) => return Ok(other),
@@ -2070,6 +2134,12 @@ async fn form_page_status(
             }];
             forms.message_type = MessageType::Error;
         }
+    }
+    if let Some(message) = run.pending_error.take()
+        && forms.messages.is_empty()
+    {
+        forms.messages = vec![FormMessage::new(message)];
+        forms.message_type = MessageType::Error;
     }
     // `AuthenticationProcessor.createLoginForm`'s `setInfo` of the forwarded info message.
     if let Some(info) = run.forwarded_info
