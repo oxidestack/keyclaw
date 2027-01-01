@@ -329,7 +329,7 @@ fn run_rs(home: &Path, admin: bool, build: &[String], during: &mut dyn FnMut(u16
         .arg(HOSTNAME)
         .args(build)
         .env_clear()
-        .env("KEYCLOAK_RS_BIND_PORTS", "8080:0,9000:0,8443:0")
+        .env("KEYCLOAK_RS_BIND_PORTS", port_guard::bind_ports())
         .env("KEYCLOAK_RS_PORTS_FILE", &ports_file)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
