@@ -70,6 +70,10 @@ const BASIC_CONSTRAINTS_LINES: [&str; 5] = [
     "basic constraints check failed: this is not a CA certificate",
 ];
 
+/// How many of the certificates a server sends a failed handshake tries as the issuer it names: the peer chooses how
+/// many there are, and a chain is a few.
+const ISSUERS_LOOKED_AT: usize = 8;
+
 /// The JDK's text for a certificate an anchor's name issued and its key did not sign.
 const SIGNATURE_LINES: [&str; 5] = [
     "SSL error: (bad_certificate) PKIX path validation failed: java.security.cert.CertPathValidatorException: signature check failed",
@@ -471,6 +475,8 @@ enum CertsError {
     NoData,
     /// A PEM block that is no certificate.
     Malformed,
+    /// A certificate the JDK does not load, and its reason.
+    Extension(&'static str),
 }
 
 /// The certificates of a PEM file (every block), or one DER certificate; an empty file holds none, as the JDK reads it.
@@ -481,6 +487,9 @@ fn read_certificates(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>, Certs
     let mut certs = Vec::new();
     for item in CertificateDer::pem_slice_iter(bytes) {
         let cert = item.map_err(|_| CertsError::Malformed)?;
+        if let Some(reason) = anchor::unloadable(&cert) {
+            return Err(CertsError::Extension(reason));
+        }
         if !readable(&cert) {
             return Err(CertsError::Malformed);
         }
@@ -488,6 +497,9 @@ fn read_certificates(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>, Certs
     }
     if certs.is_empty() {
         let der = CertificateDer::from(bytes.to_vec());
+        if let Some(reason) = anchor::unloadable(&der) {
+            return Err(CertsError::Extension(reason));
+        }
         if !readable(&der) {
             return Err(CertsError::NoData);
         }
@@ -500,6 +512,11 @@ fn read_certificates(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>, Certs
 fn certs_error_lines(first: String, e: CertsError) -> Vec<String> {
     match e {
         CertsError::NoData => vec![first, "No certificate data found".into()],
+        CertsError::Extension(reason) => vec![
+            first,
+            format!("java.io.IOException: {reason}"),
+            reason.into(),
+        ],
         CertsError::Malformed => vec![
             first,
             "Unable to initialize, java.io.IOException: extra data at the end".into(),
@@ -766,6 +783,7 @@ impl Verifying {
         let algorithms = &self.provider.signature_verification_algorithms;
         intermediates
             .iter()
+            .take(ISSUERS_LOOKED_AT)
             .filter(|c| subject_der(c).as_ref() == Some(&issuer))
             .filter_map(Version1::parse)
             .any(|c| self.roots.iter().any(|root| c.issued_by(root, algorithms)))
@@ -848,9 +866,8 @@ impl Verifying {
 
     /// The validity period of an end-entity certificate webpki does not check.
     fn validity(end_entity: &CertificateDer<'_>, now: UnixTime) -> Result<(), Error> {
-        use x509_cert::der::Decode;
-        let Ok(parsed) = x509_cert::Certificate::from_der(end_entity.as_ref()) else {
-            return Ok(());
+        let Some(parsed) = anchor::read(end_entity) else {
+            return Err(Error::InvalidCertificate(CertificateError::BadEncoding));
         };
         let validity = &parsed.tbs_certificate.validity;
         let secs = |t: &x509_cert::time::Time| t.to_unix_duration().as_secs();
@@ -1313,14 +1330,14 @@ impl ResolvesClientCert for LazyKeyManager {
 /// The subject name of `cert`, DER-encoded as a TLS `CertificateRequest` names certificate authorities.
 fn subject_der(cert: &CertificateDer<'_>) -> Option<Vec<u8>> {
     use x509_cert::der::{Decode, Encode};
-    let parsed = x509_cert::Certificate::from_der(cert.as_ref()).ok()?;
+    let parsed = anchor::read(cert)?;
     parsed.tbs_certificate.subject.to_der().ok()
 }
 
 /// The issuer name of `cert`, DER-encoded as a TLS `CertificateRequest` names certificate authorities.
 fn issuer_der(cert: &CertificateDer<'_>) -> Option<Vec<u8>> {
     use x509_cert::der::{Decode, Encode};
-    let parsed = x509_cert::Certificate::from_der(cert.as_ref()).ok()?;
+    let parsed = anchor::read(cert)?;
     parsed.tbs_certificate.issuer.to_der().ok()
 }
 

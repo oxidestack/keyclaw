@@ -6,32 +6,109 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+use ring::signature::{
+    ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair, RSA_PKCS1_SHA256, RsaKeyPair,
+};
+use rsa::pkcs8::EncodePrivateKey;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{CertificateError, Error, SupportedProtocolVersion};
-use x509_cert::der::asn1::{Any, BitString, GeneralizedTime, ObjectIdentifier};
-use x509_cert::der::{Encode, Tag};
+use x509_cert::TbsCertificate;
+use x509_cert::der::asn1::{
+    Any, BitString, GeneralizedTime, Ia5String, ObjectIdentifier, OctetString,
+};
+use x509_cert::der::{Decode, Encode, Header, Reader, SliceReader, Tag};
+use x509_cert::ext::Extension;
+use x509_cert::ext::pkix::name::GeneralName;
+use x509_cert::ext::pkix::{BasicConstraints, SubjectAltName};
 use x509_cert::name::Name;
 use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 use x509_cert::time::{Time, Validity};
-use x509_cert::{Certificate, TbsCertificate};
 
-use super::{Trusting, Version1, verifying};
+use super::{
+    CertsError, Trusting, Verifying, Version1, anchor, read_certificates, rustls_lines, verifying,
+};
 
 const ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
 const ECDSA_SHA384: &str = "1.2.840.10045.4.3.3";
 const EC_PUBLIC_KEY: &str = "1.2.840.10045.2.1";
 const P256: &str = "1.2.840.10045.3.1.7";
+const RSA_SHA256: &str = "1.2.840.113549.1.1.11";
+const RSA_ENCRYPTION: &str = "1.2.840.113549.1.1.1";
+const BASIC_CONSTRAINTS: &str = "2.5.29.19";
+const SUBJECT_ALT_NAME: &str = "2.5.29.17";
+const KEY_USAGE: &str = "2.5.29.15";
 /// Seconds since 1970 around which the certificates are dated: 2023 and 2090.
 const PAST: u64 = 1_700_000_000;
 const FUTURE: u64 = 3_800_000_000;
 
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Ec,
+    Rsa,
+}
+
+enum Pair {
+    Ec(EcdsaKeyPair),
+    Rsa(RsaKeyPair),
+}
+
 struct Key {
     pkcs8: Vec<u8>,
-    pair: EcdsaKeyPair,
+    pair: Pair,
+}
+
+impl Key {
+    fn signature_algorithm(&self) -> AlgorithmIdentifierOwned {
+        match self.pair {
+            Pair::Ec(_) => algorithm(ECDSA_SHA256),
+            Pair::Rsa(_) => with_null(RSA_SHA256),
+        }
+    }
+
+    fn public_key_info(&self) -> SubjectPublicKeyInfoOwned {
+        let (algorithm, key) = match &self.pair {
+            Pair::Ec(pair) => {
+                let curve = ObjectIdentifier::new_unwrap(P256);
+                let mut of_curve = algorithm(EC_PUBLIC_KEY);
+                of_curve.parameters =
+                    Some(Any::new(Tag::ObjectIdentifier, curve.as_bytes()).unwrap());
+                (of_curve, pair.public_key().as_ref())
+            }
+            Pair::Rsa(pair) => (with_null(RSA_ENCRYPTION), pair.public().as_ref()),
+        };
+        SubjectPublicKeyInfoOwned {
+            algorithm,
+            subject_public_key: BitString::from_bytes(key).unwrap(),
+        }
+    }
+
+    fn sign(&self, message: &[u8]) -> Vec<u8> {
+        let random = SystemRandom::new();
+        match &self.pair {
+            Pair::Ec(pair) => pair.sign(&random, message).unwrap().as_ref().to_vec(),
+            Pair::Rsa(pair) => {
+                let mut signature = vec![0; pair.public().modulus_len()];
+                pair.sign(&RSA_PKCS1_SHA256, &random, message, &mut signature)
+                    .unwrap();
+                signature
+            }
+        }
+    }
+}
+
+fn key_of(kind: Kind) -> Key {
+    match kind {
+        Kind::Ec => key(),
+        Kind::Rsa => {
+            let private = rsa::PrivateKey::new(&mut rand_0_10::rngs::SysRng, 2048).unwrap();
+            let pkcs8 = private.to_pkcs8_der().unwrap().as_bytes().to_vec();
+            let pair = Pair::Rsa(RsaKeyPair::from_pkcs8(&pkcs8).unwrap());
+            Key { pkcs8, pair }
+        }
+    }
 }
 
 fn key() -> Key {
@@ -41,7 +118,7 @@ fn key() -> Key {
         EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &random).unwrap();
     Key {
         pkcs8: pkcs8.as_ref().to_vec(),
-        pair,
+        pair: Pair::Ec(pair),
     }
 }
 
@@ -52,13 +129,19 @@ fn algorithm(oid: &str) -> AlgorithmIdentifierOwned {
     }
 }
 
+/// An RSA algorithm identifier, whose parameters are NULL.
+fn with_null(oid: &str) -> AlgorithmIdentifierOwned {
+    let mut identifier = algorithm(oid);
+    identifier.parameters = Some(Any::null());
+    identifier
+}
+
 fn time(seconds: u64) -> Time {
     Time::GeneralTime(GeneralizedTime::from_unix_duration(Duration::from_secs(seconds)).unwrap())
 }
 
 /// An unsigned version 1 certificate of `subject`'s `key`, issued by `issuer`, valid from `not_before`.
 fn body(subject: &str, key: &Key, issuer: &str, not_before: u64) -> TbsCertificate {
-    let curve = ObjectIdentifier::new_unwrap(P256);
     TbsCertificate {
         version: x509_cert::Version::V1,
         serial_number: x509_cert::serial_number::SerialNumber::new(&[1]).unwrap(),
@@ -69,30 +152,81 @@ fn body(subject: &str, key: &Key, issuer: &str, not_before: u64) -> TbsCertifica
             not_after: time(FUTURE + 1_000),
         },
         subject: Name::from_str(subject).unwrap(),
-        subject_public_key_info: SubjectPublicKeyInfoOwned {
-            algorithm: AlgorithmIdentifierOwned {
-                oid: ObjectIdentifier::new_unwrap(EC_PUBLIC_KEY),
-                parameters: Some(Any::new(Tag::ObjectIdentifier, curve.as_bytes()).unwrap()),
-            },
-            subject_public_key: BitString::from_bytes(key.pair.public_key().as_ref()).unwrap(),
-        },
+        subject_public_key_info: key.public_key_info(),
         issuer_unique_id: None,
         subject_unique_id: None,
         extensions: None,
     }
 }
 
-fn sign(tbs: TbsCertificate, outer: &str, issuer: &Key) -> CertificateDer<'static> {
-    let signature = issuer
-        .pair
-        .sign(&SystemRandom::new(), &tbs.to_der().unwrap())
-        .unwrap();
-    let certificate = Certificate {
-        tbs_certificate: tbs,
-        signature_algorithm: algorithm(outer),
-        signature: BitString::from_bytes(signature.as_ref()).unwrap(),
+fn extension(oid: &str, value: Vec<u8>) -> Extension {
+    Extension {
+        extn_id: ObjectIdentifier::new_unwrap(oid),
+        critical: false,
+        extn_value: OctetString::new(value).unwrap(),
+    }
+}
+
+fn basic_constraints(ca: bool) -> Extension {
+    let constraints = BasicConstraints {
+        ca,
+        path_len_constraint: None,
     };
-    CertificateDer::from(certificate.to_der().unwrap())
+    extension(BASIC_CONSTRAINTS, constraints.to_der().unwrap())
+}
+
+fn alt_name_localhost() -> Extension {
+    let name = GeneralName::DnsName(Ia5String::new("localhost").unwrap());
+    let names = SubjectAltName(vec![name]);
+    extension(SUBJECT_ALT_NAME, names.to_der().unwrap())
+}
+
+fn version_3(mut tbs: TbsCertificate, extensions: Vec<Extension>) -> TbsCertificate {
+    tbs.version = x509_cert::Version::V3;
+    tbs.extensions = Some(extensions);
+    tbs
+}
+
+fn sequence(content: Vec<u8>) -> Vec<u8> {
+    let header = Header::new(Tag::Sequence, content.len()).unwrap();
+    [header.to_der().unwrap(), content].concat()
+}
+
+/// `tbs` with a serial number of 24 bytes, which `x509-cert` does not read.
+fn long_serial(tbs: &[u8]) -> Vec<u8> {
+    let mut reader = SliceReader::new(tbs).unwrap();
+    Header::decode(&mut reader).unwrap();
+    let mut fields = Vec::new();
+    while !reader.is_finished() {
+        fields.push(reader.tlv_bytes().unwrap().to_vec());
+    }
+    let serial = usize::from(fields[0][0] == 0xa0);
+    fields[serial] = [vec![0x02, 24], (1..=24).collect()].concat();
+    sequence(fields.concat())
+}
+
+/// `tbs`, as encoded, signed by `issuer` and named as signed with `outer`.
+fn assemble(
+    tbs: Vec<u8>,
+    outer: AlgorithmIdentifierOwned,
+    issuer: &Key,
+) -> CertificateDer<'static> {
+    let signature = BitString::from_bytes(&issuer.sign(&tbs)).unwrap();
+    let parts = [tbs, outer.to_der().unwrap(), signature.to_der().unwrap()];
+    CertificateDer::from(sequence(parts.concat()))
+}
+
+/// `tbs` signed by `issuer` with the algorithm of its key.
+fn issue(mut tbs: TbsCertificate, issuer: &Key) -> CertificateDer<'static> {
+    tbs.signature = issuer.signature_algorithm();
+    assemble(tbs.to_der().unwrap(), issuer.signature_algorithm(), issuer)
+}
+
+/// [`issue`] with a long serial number.
+fn issue_long(mut tbs: TbsCertificate, issuer: &Key) -> CertificateDer<'static> {
+    tbs.signature = issuer.signature_algorithm();
+    let tbs = long_serial(&tbs.to_der().unwrap());
+    assemble(tbs, issuer.signature_algorithm(), issuer)
 }
 
 /// A version 1 root `CN=ca` and a leaf `CN=localhost` it signed.
@@ -104,10 +238,13 @@ struct Chain {
 }
 
 fn chain() -> Chain {
-    let (ca_key, leaf_key) = (key(), key());
-    let ca = sign(body("CN=ca", &ca_key, "CN=ca", PAST), ECDSA_SHA256, &ca_key);
-    let tbs = body("CN=localhost", &leaf_key, "CN=ca", PAST);
-    let leaf = sign(tbs, ECDSA_SHA256, &ca_key);
+    chain_of(Kind::Ec)
+}
+
+fn chain_of(kind: Kind) -> Chain {
+    let (ca_key, leaf_key) = (key_of(kind), key_of(kind));
+    let ca = issue(body("CN=ca", &ca_key, "CN=ca", PAST), &ca_key);
+    let leaf = issue(body("CN=localhost", &leaf_key, "CN=ca", PAST), &ca_key);
     Chain {
         ca_key,
         ca,
@@ -121,9 +258,17 @@ fn provider() -> Arc<CryptoProvider> {
 }
 
 fn verify(root: &CertificateDer<'static>, leaf: &CertificateDer<'static>) -> Result<(), Error> {
+    verify_sent(root, leaf, &[])
+}
+
+fn verify_sent(
+    root: &CertificateDer<'static>,
+    leaf: &CertificateDer<'static>,
+    intermediates: &[CertificateDer<'static>],
+) -> Result<(), Error> {
     let name = ServerName::try_from("localhost").unwrap();
     verifying(vec![root.clone()], None, None, &provider())
-        .verify_server_cert(leaf, &[], &name, &[], UnixTime::now())
+        .verify_server_cert(leaf, intermediates, &name, &[], UnixTime::now())
         .map(|_| ())
 }
 
@@ -182,8 +327,14 @@ fn handshake(
 /// Anyone can send a public certificate: only the handshake signature shows the server holds its key.
 #[test]
 fn a_version_1_server_must_hold_the_key_of_its_certificate() {
-    let chain = chain();
-    let other = key();
+    for kind in [Kind::Ec, Kind::Rsa] {
+        server_holds_its_key(kind);
+    }
+}
+
+fn server_holds_its_key(kind: Kind) {
+    let chain = chain_of(kind);
+    let other = key_of(kind);
     for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
         let trusting = || -> Arc<dyn ServerCertVerifier> {
             Arc::new(Trusting {
@@ -194,11 +345,11 @@ fn a_version_1_server_must_hold_the_key_of_its_certificate() {
         let checking = || verifying(vec![chain.ca.clone()], None, None, &provider());
         for verifier in [trusting(), checking()] {
             let held = handshake(verifier.clone(), &chain.leaf, &chain.leaf_key, version);
-            assert_eq!(held, Ok(()), "{version:?}");
+            assert_eq!(held, Ok(()), "{kind:?} {version:?}");
             assert_eq!(
                 handshake(verifier, &chain.leaf, &other, version),
                 Err(Error::InvalidCertificate(CertificateError::BadSignature)),
-                "{version:?}"
+                "{kind:?} {version:?}"
             );
         }
     }
@@ -209,7 +360,7 @@ fn a_version_1_certificate_is_not_valid_before_its_not_before() {
     let chain = chain();
     assert_eq!(verify(&chain.ca, &chain.leaf), Ok(()));
     let tbs = body("CN=localhost", &chain.leaf_key, "CN=ca", FUTURE);
-    let early = sign(tbs, ECDSA_SHA256, &chain.ca_key);
+    let early = issue(tbs, &chain.ca_key);
     assert!(matches!(
         verify(&chain.ca, &early),
         Err(Error::InvalidCertificate(
@@ -236,7 +387,7 @@ fn a_certificate_with_anything_of_later_versions_is_not_version_1() {
         ("subject unique id", subject_id, ECDSA_SHA256),
         ("algorithm mismatch", plain(), ECDSA_SHA384),
     ] {
-        let certificate = sign(tbs, outer, &chain.ca_key);
+        let certificate = assemble(tbs.to_der().unwrap(), algorithm(outer), &chain.ca_key);
         assert!(Version1::parse(&certificate).is_none(), "{what}");
     }
 }
@@ -245,9 +396,119 @@ fn a_certificate_with_anything_of_later_versions_is_not_version_1() {
 fn a_root_of_another_name_issued_nothing_whatever_its_key() {
     let chain = chain();
     let tbs = body("CN=other", &chain.ca_key, "CN=other", PAST);
-    let renamed = sign(tbs, ECDSA_SHA256, &chain.ca_key);
+    let renamed = issue(tbs, &chain.ca_key);
     assert_eq!(
         verify(&renamed, &chain.leaf),
+        Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
+    );
+}
+
+/// The refusal's lines, when `result` is pgjdbc's.
+fn refused_with(result: Result<(), Error>, text: &str) -> bool {
+    result.is_err_and(|e| rustls_lines(&e).iter().any(|line| line.contains(text)))
+}
+
+/// A version 3 RSA root `CN=ca` that is a CA or not, with a version 1 and a version 3 server certificate it signed.
+fn rooted(
+    ca: bool,
+    issue_root: fn(TbsCertificate, &Key) -> CertificateDer<'static>,
+) -> (CertificateDer<'static>, [CertificateDer<'static>; 2]) {
+    let (root_key, leaf_key) = (key_of(Kind::Rsa), key());
+    let tbs = body("CN=ca", &root_key, "CN=ca", PAST);
+    let root = issue_root(version_3(tbs, vec![basic_constraints(ca)]), &root_key);
+    let tbs = || body("CN=localhost", &leaf_key, "CN=ca", PAST);
+    let first = issue(tbs(), &root_key);
+    let third = issue(version_3(tbs(), vec![alt_name_localhost()]), &root_key);
+    (root, [first, third])
+}
+
+#[test]
+fn only_a_root_that_is_a_ca_issues() {
+    for issue_root in [issue, issue_long] {
+        let (root, leaves) = rooted(true, issue_root);
+        for leaf in &leaves {
+            assert_eq!(verify(&root, leaf), Ok(()));
+        }
+        let (root, leaves) = rooted(false, issue_root);
+        for leaf in &leaves {
+            assert!(refused_with(verify(&root, leaf), "is not a CA certificate"));
+        }
+    }
+}
+
+/// As the JDK: a root with a critical extension that does not decode is not loaded; the same extension not critical
+/// counts as no key usage, and as no certificate authority.
+#[test]
+fn an_extension_that_does_not_decode_counts_as_the_jdk_counts_it() {
+    let root_key = key();
+    let root = |extensions: Vec<Extension>| {
+        let tbs = body("CN=ca", &root_key, "CN=ca", PAST);
+        issue(version_3(tbs, extensions), &root_key)
+    };
+    let broken = |oid: &str, critical: bool| Extension {
+        critical,
+        ..extension(oid, vec![0x04, 0x01, 0x00])
+    };
+    for (oid, reason) in [
+        (BASIC_CONSTRAINTS, "Invalid encoding of BasicConstraints"),
+        (KEY_USAGE, "Too short"),
+    ] {
+        let extensions = |critical| {
+            let mut extensions = vec![broken(oid, critical)];
+            if oid == KEY_USAGE {
+                extensions.push(basic_constraints(true));
+            }
+            extensions
+        };
+        let refused = read_certificates(&root(extensions(true)));
+        assert!(matches!(refused, Err(CertsError::Extension(why)) if why == reason));
+        let soft = root(extensions(false));
+        assert_eq!(anchor::unloadable(&soft), None);
+        // rustls-webpki takes no broken basic constraints at all (docs/divergences.md).
+        assert_eq!(read_certificates(&soft).is_ok(), oid == KEY_USAGE);
+        assert_eq!(anchor::refusal(&soft).is_none(), oid == KEY_USAGE);
+    }
+}
+
+#[test]
+fn a_root_that_cannot_be_read_may_not_issue() {
+    let unreadable = CertificateDer::from(vec![0x30, 0x00]);
+    assert!(anchor::refusal(&unreadable).is_some());
+}
+
+#[test]
+fn a_pinned_certificate_keeps_its_validity_whatever_its_serial_number() {
+    let key = key();
+    let mut tbs = body("CN=localhost", &key, "CN=localhost", PAST);
+    tbs.validity.not_after = time(PAST + 1_000);
+    let tbs = version_3(tbs, vec![basic_constraints(false), alt_name_localhost()]);
+    let expired = issue_long(tbs, &key);
+    assert!(refused_with(
+        verify(&expired, &expired),
+        "validity check failed"
+    ));
+    let unreadable = CertificateDer::from(vec![0x30, 0x00]);
+    assert_eq!(
+        Verifying::validity(&unreadable, UnixTime::now()),
+        Err(Error::InvalidCertificate(CertificateError::BadEncoding))
+    );
+}
+
+/// The peer chooses how many certificates it sends: only the first few are tried as the issuer the failure names.
+#[test]
+fn a_failed_handshake_looks_at_few_issuers() {
+    let (root_key, issuer_key, leaf_key, stranger) = (key(), key(), key(), key());
+    let root = issue(body("CN=ca", &root_key, "CN=ca", PAST), &root_key);
+    let issuer = issue(body("CN=mid", &issuer_key, "CN=ca", PAST), &root_key);
+    let leaf = issue(body("CN=localhost", &leaf_key, "CN=mid", PAST), &issuer_key);
+    let unsigned = issue(body("CN=mid", &stranger, "CN=ca", PAST), &stranger);
+    let named = "basic constraints check failed";
+    let mut sent = vec![unsigned; 7];
+    sent.push(issuer.clone());
+    assert!(refused_with(verify_sent(&root, &leaf, &sent), named));
+    sent.insert(0, sent[0].clone());
+    assert_eq!(
+        verify_sent(&root, &leaf, &sent),
         Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
     );
 }
