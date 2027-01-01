@@ -21,6 +21,8 @@
 
 #![allow(dead_code)]
 
+pub mod broker_logout;
+
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -172,8 +174,9 @@ struct RsProcess {
     ports_file: PathBuf,
 }
 
-impl Drop for RsProcess {
-    fn drop(&mut self) {
+impl RsProcess {
+    /// `SIGTERM`, then `SIGKILL` after 30 s; the home stays.
+    fn stop(&mut self) {
         let _ = Command::new("kill")
             .args(["-TERM", &self.child.id().to_string()])
             .status();
@@ -183,8 +186,14 @@ impl Drop for RsProcess {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.home);
         let _ = std::fs::remove_file(&self.ports_file);
+    }
+}
+
+impl Drop for RsProcess {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = std::fs::remove_dir_all(&self.home);
     }
 }
 
@@ -396,7 +405,26 @@ impl Cluster {
         ports_file.push(".ports");
         let ports_file = PathBuf::from(ports_file);
         let _ = std::fs::remove_file(&ports_file);
-        let child = spawn_retrying(
+        let child = self.spawn_rs(&home, &ports_file);
+        // From here the handle owns the child, the home and the ports file.
+        let mut process = RsProcess {
+            child,
+            home,
+            ports_file,
+        };
+        let (stdout, http_port, management_port) = wait_rs(&mut process, index);
+        Node {
+            kind: Kind::Rs,
+            http_port,
+            management_port,
+            name,
+            stdout,
+            process: Process::Rs(process),
+        }
+    }
+
+    fn spawn_rs(&self, home: &Path, ports_file: &Path) -> std::process::Child {
+        spawn_retrying(
             Command::new(home.join("bin/kc.sh"))
                 .args(["start", "--http-enabled=true"])
                 .arg(format!("--hostname={HOSTNAME}"))
@@ -412,69 +440,46 @@ impl Cluster {
                 .env("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
                 .env("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
                 .env("KEYCLOAK_RS_BIND_PORTS", "8080:0,9000:0,8443:0")
-                .env("KEYCLOAK_RS_PORTS_FILE", &ports_file)
+                .env("KEYCLOAK_RS_PORTS_FILE", ports_file)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped()),
         )
-        .expect("spawn keyclaw");
-        // From here the handle owns the child, the home and the ports file.
-        let mut process = RsProcess {
-            child,
-            home,
-            ports_file,
-        };
-        let stdout = Arc::new(Mutex::new(String::new()));
-        let drain = |stream: Box<dyn Read + Send>, sink: Arc<Mutex<String>>| {
-            std::thread::spawn(move || {
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                    let mut s = sink.lock().unwrap();
-                    s.push_str(&line);
-                    s.push('\n');
+        .expect("spawn keyclaw")
+    }
+
+    /// Stops node `index` (`SIGTERM`, `docker stop`) and starts it again on the same home or container: what it kept
+    /// in memory is gone, the database stays. Its ports may change.
+    pub fn restart(&mut self, index: usize) {
+        let node = &mut self.nodes[index];
+        match &mut node.process {
+            Process::Oracle(c) => {
+                let name = c.0.clone();
+                let started = node.log().matches(" started in ").count();
+                docker_ok(&["restart", &name]);
+                let deadline = Instant::now() + startup_timeout();
+                while self.nodes[index].log().matches(" started in ").count() <= started {
+                    assert!(Instant::now() < deadline, "oracle node did not restart");
+                    std::thread::sleep(Duration::from_millis(500));
                 }
-            })
-        };
-        drain(
-            Box::new(process.child.stdout.take().unwrap()),
-            stdout.clone(),
-        );
-        drain(
-            Box::new(process.child.stderr.take().unwrap()),
-            stdout.clone(),
-        );
-        let deadline = Instant::now() + startup_timeout();
-        loop {
-            if stdout.lock().unwrap().contains(" started in ") {
-                break;
+                let node = &mut self.nodes[index];
+                node.http_port = published(&name, "8080/tcp");
+                node.management_port = published(&name, "9000/tcp");
             }
-            assert!(
-                process.child.try_wait().unwrap().is_none(),
-                "keycloak-rs node {index} exited before it started:\n{}",
-                stdout.lock().unwrap()
-            );
-            assert!(
-                Instant::now() < deadline,
-                "keycloak-rs node {index} did not start in time"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let ports =
-            std::fs::read_to_string(&process.ports_file).expect("keyclaw reports its bound ports");
-        // The management listener is bound only when something is served on it (health, metrics): 0 when absent.
-        let port = |key: &str| -> u16 {
-            ports
-                .split(',')
-                .find_map(|p| p.strip_prefix(key)?.strip_prefix('='))
-                .and_then(|p| p.trim().parse().ok())
-                .unwrap_or(0)
-        };
-        assert!(port("http") != 0, "no http port in {ports:?}");
-        Node {
-            kind: Kind::Rs,
-            http_port: port("http"),
-            management_port: port("management"),
-            name,
-            stdout,
-            process: Process::Rs(process),
+            Process::Rs(_) => {
+                let Process::Rs(mut process) =
+                    std::mem::replace(&mut node.process, Process::Oracle(Container(String::new())))
+                else {
+                    unreachable!()
+                };
+                process.stop();
+                process.child = self.spawn_rs(&process.home, &process.ports_file);
+                let (stdout, http_port, management_port) = wait_rs(&mut process, index);
+                let node = &mut self.nodes[index];
+                node.stdout = stdout;
+                node.http_port = http_port;
+                node.management_port = management_port;
+                node.process = Process::Rs(process);
+            }
         }
     }
 
@@ -568,9 +573,61 @@ fn cluster_check_up(health: &Value) -> bool {
         })
 }
 
+/// Waits for a spawned keyclaw's started line: what it prints from then on, its HTTP port and its management port.
+fn wait_rs(process: &mut RsProcess, index: usize) -> (Arc<Mutex<String>>, u16, u16) {
+    let stdout = Arc::new(Mutex::new(String::new()));
+    let drain = |stream: Box<dyn Read + Send>, sink: Arc<Mutex<String>>| {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                let mut s = sink.lock().unwrap();
+                s.push_str(&line);
+                s.push('\n');
+            }
+        })
+    };
+    drain(
+        Box::new(process.child.stdout.take().unwrap()),
+        stdout.clone(),
+    );
+    drain(
+        Box::new(process.child.stderr.take().unwrap()),
+        stdout.clone(),
+    );
+    let deadline = Instant::now() + startup_timeout();
+    loop {
+        if stdout.lock().unwrap().contains(" started in ") {
+            break;
+        }
+        assert!(
+            process.child.try_wait().unwrap().is_none(),
+            "keycloak-rs node {index} exited before it started:\n{}",
+            stdout.lock().unwrap()
+        );
+        assert!(
+            Instant::now() < deadline,
+            "keycloak-rs node {index} did not start in time"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let ports =
+        std::fs::read_to_string(&process.ports_file).expect("keyclaw reports its bound ports");
+    // The management listener is bound only when something is served on it (health, metrics): 0 when absent.
+    let port = |key: &str| -> u16 {
+        ports
+            .split(',')
+            .find_map(|p| p.strip_prefix(key)?.strip_prefix('='))
+            .and_then(|p| p.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    assert!(port("http") != 0, "no http port in {ports:?}");
+    (stdout, port("http"), port("management"))
+}
+
 /// An HTTP answer.
 pub struct Reply {
     pub status: u16,
+    /// Names in lower case.
+    pub headers: Vec<(String, String)>,
     pub body: String,
 }
 
@@ -598,17 +655,27 @@ pub fn http(port: u16, method: &str, path: &str, form: &[(&str, &str)]) -> Reply
         .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
         .collect::<Vec<_>>()
         .join("&");
+    let headers: &[(&str, &str)] = if method == "POST" {
+        &[("Content-Type", "application/x-www-form-urlencoded")]
+    } else {
+        &[]
+    };
+    send(port, method, path, headers, &body)
+}
+
+/// [`http`] with the caller's headers and body; `Content-Length` goes with every `POST`.
+pub fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Reply {
     let mut request = format!(
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: */*\r\n"
     );
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
     if method == "POST" {
-        request.push_str(&format!(
-            "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n",
-            body.len()
-        ));
+        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
     request.push_str("\r\n");
-    request.push_str(&body);
+    request.push_str(body);
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
     stream
         .set_read_timeout(Some(Duration::from_secs(60)))
@@ -631,7 +698,17 @@ pub fn http(port: u16, method: &str, path: &str, form: &[(&str, &str)]) -> Reply
     } else {
         rest.to_owned()
     };
-    Reply { status, body }
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.to_ascii_lowercase(), v.trim().to_owned()))
+        .collect();
+    Reply {
+        status,
+        headers,
+        body,
+    }
 }
 
 fn dechunk(mut rest: &str) -> String {
@@ -733,20 +810,30 @@ pub fn session_flow(a: &Node, b: &Node) -> Value {
     Value::Array(steps)
 }
 
+fn golden_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/cluster")
+        .join(format!("{name}.golden.json"))
+}
+
+/// The recorded golden `tests/cluster/<name>.golden.json`.
+pub fn golden(name: &str) -> Value {
+    let path = golden_path(name);
+    let golden = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (KEYCLOAK_RS_RECORD=1 records it)", path.display()));
+    serde_json::from_str(&golden).unwrap()
+}
+
 /// The golden of the flow: `tests/cluster/<name>.golden.json`. `KEYCLOAK_RS_RECORD=1` writes it (from the two-oracle
 /// run); otherwise `actual` must equal it.
 pub fn check_golden(name: &str, actual: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/cluster")
-        .join(format!("{name}.golden.json"));
+    let path = golden_path(name);
     let text = serde_json::to_string_pretty(actual).unwrap() + "\n";
     if std::env::var_os("KEYCLOAK_RS_RECORD").is_some() {
         std::fs::write(&path, text).unwrap();
         return;
     }
-    let golden = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e} (KEYCLOAK_RS_RECORD=1 records it)", path.display()));
-    let golden: Value = serde_json::from_str(&golden).unwrap();
+    let golden = golden(name);
     assert_eq!(
         &golden,
         actual,

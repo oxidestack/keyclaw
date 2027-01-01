@@ -12,9 +12,18 @@
 
 mod cluster_support;
 
+use cluster_support::broker_logout::{self, Between};
 use cluster_support::{Cluster, Kind, check_golden, enabled, session_flow};
 
 const FLOW: &str = "session-refresh-logout";
+
+/// Runs the broker logout flow on `kinds` and checks its golden.
+fn logout_flow(tag: &str, kinds: &[Kind], between: Between, golden: &str) {
+    let mut cluster = Cluster::start(tag, kinds);
+    cluster.wait_view(kinds.len());
+    let actual = broker_logout::flow(&mut cluster, between);
+    check_golden(golden, &actual);
+}
 
 #[test]
 fn two_oracle_nodes_form_one_cluster() {
@@ -80,4 +89,20 @@ fn two_rs_session_flow() {
     let cluster = Cluster::start("flow2rs", &[Kind::Rs, Kind::Rs]);
     let actual = session_flow(&cluster.nodes[0], &cluster.nodes[1]);
     check_golden(FLOW, &actual);
+}
+
+#[test]
+fn two_oracle_logout_across_nodes() {
+    if enabled("two_oracle_logout_across_nodes") {
+        let kinds = [Kind::Oracle, Kind::Oracle];
+        logout_flow("out2", &kinds, Between::OtherNode, "logout-across-nodes");
+    }
+}
+
+#[test]
+fn one_oracle_logout_across_a_restart() {
+    if enabled("one_oracle_logout_across_a_restart") {
+        let kinds = [Kind::Oracle];
+        logout_flow("outr", &kinds, Between::Restart, "logout-across-restart");
+    }
 }
