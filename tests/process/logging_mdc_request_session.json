@@ -1,8 +1,9 @@
 {
   "note": "the user session and admin call sites of the MDC. With org.keycloak.events at DEBUG, a password grant's LOGIN carries the authentication session (its root id is the user session id), the client and the user session (userId, sessionId, ipAddress); the refresh (TokenManager.refreshAccessToken, TokenManager.java:323) and the userinfo request (UserInfoEndpoint.java:231, UserSessionUtil.validSession) carry the client and the user session, without an authentication session; an unknown client's token request afterwards carries only the realm. An authorization request whose essential acr value is unknown fails after the authentication session is created (AuthorizationEndpoint.checkClient's setClient, AuthorizationEndpointBase.createAuthenticationSession's setAuthenticationSession): its LOGIN_ERROR carries the client and the authentication session, without a user session. The second server's admin requests carry the admin token's client and user session (AuthenticationManager.verifyIdentityToken) and the realm the request is about (RealmsAdminResource.getRealmAdmin): master, then other. Event payloads (HashMap details), the userinfo claims (key order) and the session, tab and IP values are masked; Java stack frames are dropped from the comparison. the MDC values on each line are envelope and no longer compared; what remains is which records each request logs, with their level and text, and the HTTP answers.",
+  "mdc_keys": true,
   "mask": [
     "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-    "kc\\.(authenticationSessionId|authenticationTabId|sessionId|ipAddress)=[^,}]+",
+    "kc\\.(?:authenticationSessionId|authenticationTabId|sessionId|ipAddress)=(?<masked>[^,}]+)",
     "type=\".*",
     "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
     "\"session_state\":\"[^\"]*\"",

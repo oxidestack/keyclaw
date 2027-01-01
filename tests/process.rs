@@ -28,6 +28,9 @@
 //! sides.
 //!
 //! Scenario fields:
+//! - `mdc_keys` (`true`): each record is compared with the names of the MDC keys its line carries too (`[mdc kc.clientId,
+//!   kc.realmName]`), not their values: for a scenario whose invocations print `%X` in text lines. There a mask's
+//!   `masked` group, when it has one, is all it replaces, so a mask of an MDC value keeps the key's name.
 //! - `files`: `{ "<path relative to /opt/keycloak>": "<content>" }`, written before the first invocation. A value is a
 //!   string, `{"base64": "..."}` or `{"fixture": "<path under tests/fixtures/>"}`; the bytes are copied unchanged.
 //! - `invocations`: `[{ "args": [...], "env": {...}, "server": bool, "ready": "http", "steps": [...] }]`. A `server`
@@ -2136,7 +2139,17 @@ fn normalise(outcome: Outcome, scenario: &Value, home: Option<&Path>) -> Value {
         }
         s = sorted_non_xa_names(&s);
         for m in &masks {
-            s = m.replace_all(&s, "<masked>").into_owned();
+            s = match scenario["mdc_keys"] == true && m.capture_names().any(|n| n == Some("masked"))
+            {
+                true => m
+                    .replace_all(&s, |c: &regex::Captures| {
+                        let (whole, group) = (c.get(0).unwrap(), c.name("masked").unwrap());
+                        let head = &s[whole.start()..group.start()];
+                        format!("{head}<masked>{}", &s[group.end()..whole.end()])
+                    })
+                    .into_owned(),
+                false => m.replace_all(&s, "<masked>").into_owned(),
+            };
         }
         s
     };
@@ -2609,6 +2622,8 @@ struct LogFormats {
     /// What `conf/quarkus.properties` handlers whose format has no line break print per record
     /// ([`LogFormats::with_handler_literals`]).
     handler_literals: Vec<String>,
+    /// The scenario's `mdc_keys`.
+    mdc_keys: bool,
 }
 
 impl LogFormats {
@@ -2640,6 +2655,7 @@ impl LogFormats {
         LogFormats {
             patterns,
             handler_literals: Vec::new(),
+            mdc_keys: false,
         }
     }
 
@@ -2650,6 +2666,7 @@ impl LogFormats {
     /// runs into, the lone text after the last record) the line stays compared as it is. The upstream test reads the
     /// text through the scenario's `asserts`.
     fn with_handler_literals(mut self, scenario: &Value) -> LogFormats {
+        self.mdc_keys = scenario["mdc_keys"] == true;
         let format =
             Regex::new(r#"^\s*quarkus\.log\.handler\.[a-z]+\."[^"]+"\.format\s*[=:]\s*(.*?)\s*$"#)
                 .unwrap();
@@ -3234,7 +3251,10 @@ fn compared_lines_in(
                     || mechanism
                     || not_compared(&record, &whole, side);
                 if !in_dropped {
-                    let (compared, continued) = compared_record(&record, &whole);
+                    let (mut compared, continued) = compared_record(&record, &whole);
+                    if formats.mdc_keys {
+                        compared.push_str(&mdc_keys(&text, &record.level));
+                    }
                     kept.push(Value::String(compared));
                     in_dropped = !continued;
                 }
@@ -3252,6 +3272,45 @@ fn compared_lines_in(
     factory_init_order(&mut kept);
     post_migration_order(&mut kept);
     kept
+}
+
+/// ` [mdc a,b]`: the names of the `kc.` MDC keys a text line prints before its level, sorted; empty without any.
+fn mdc_keys(line: &str, level: &str) -> String {
+    static KEY: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"(kc\.[A-Za-z]+)=").unwrap());
+    let before = line.find(level).map_or("", |at| &line[..at]);
+    let mut keys: Vec<&str> = KEY
+        .captures_iter(before)
+        .map(|c| c.get(1).map_or("", |m| m.as_str()))
+        .collect();
+    keys.sort_unstable();
+    match keys.is_empty() {
+        true => String::new(),
+        false => format!(" [mdc {}]", keys.join(",")),
+    }
+}
+
+/// A record that lost an MDC key differs from the golden's in an `mdc_keys` scenario, and in no other.
+#[test]
+fn an_mdc_key_that_is_lost_is_a_difference() {
+    let invocation = json!({});
+    let lines = |mdc: &str| {
+        vec![json!(format!(
+            "{{{{timestamp}}}} {{{mdc}}} WARN  [a.b] (t) text"
+        ))]
+    };
+    let compared = |scenario: &Value, mdc: &str| {
+        let formats = LogFormats::of(&invocation).with_handler_literals(scenario);
+        compared_lines(&lines(mdc), &formats, Side::Oracle)
+    };
+    let (both, one) = ("kc.clientId=a, kc.realmName=b", "kc.realmName=b");
+    let on = json!({ "mdc_keys": true });
+    assert_eq!(
+        compared(&on, both),
+        [json!("<WARN> text [mdc kc.clientId,kc.realmName]")]
+    );
+    assert_ne!(compared(&on, both), compared(&on, one));
+    assert_eq!(compared(&json!({}), both), compared(&json!({}), one));
 }
 
 /// A syslog record as compared: the normalised header (the log-semantics rule's syslog exception, read by the new test framework's
