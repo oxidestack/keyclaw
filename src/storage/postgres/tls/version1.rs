@@ -22,7 +22,7 @@ pub(super) struct Version1<'a> {
 
 impl<'a> Version1<'a> {
     pub(super) fn parse(der: &'a CertificateDer<'_>) -> Option<Version1<'a>> {
-        let cert = x509_cert::Certificate::from_der(der.as_ref()).ok()?;
+        let cert = super::anchor::read(der)?;
         let tbs = &cert.tbs_certificate;
         let plain = tbs.version == x509_cert::Version::V1
             && tbs.extensions.is_none()
@@ -37,8 +37,9 @@ impl<'a> Version1<'a> {
 
     /// Whether `issuer`'s subject is this certificate's issuer.
     pub(super) fn names(&self, issuer: &CertificateDer<'_>) -> bool {
-        x509_cert::Certificate::from_der(issuer.as_ref())
-            .is_ok_and(|issuer| issuer.tbs_certificate.subject == self.cert.tbs_certificate.issuer)
+        super::anchor::read(issuer).is_some_and(|issuer| {
+            issuer.tbs_certificate.subject == self.cert.tbs_certificate.issuer
+        })
     }
 
     /// Whether `issuer`'s subject is this certificate's issuer and its key made this certificate's signature.
@@ -47,7 +48,7 @@ impl<'a> Version1<'a> {
         issuer: &CertificateDer<'_>,
         algorithms: &WebPkiSupportedAlgorithms,
     ) -> bool {
-        let Ok(issuer) = x509_cert::Certificate::from_der(issuer.as_ref()) else {
+        let Some(issuer) = super::anchor::read(issuer) else {
             return false;
         };
         let issuer = issuer.tbs_certificate;

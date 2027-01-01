@@ -4285,6 +4285,90 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::Leaf("cn-two_in_one"),
         false,
     ),
+    (
+        "anchor_longnoca_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-longnoca.crt",
+        "name",
+        TlsServer::Leaf("server-longnoca-v1"),
+        false,
+    ),
+    (
+        "anchor_longnoca_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-longnoca.crt",
+        "name",
+        TlsServer::Leaf("server-longnoca-v3"),
+        false,
+    ),
+    (
+        "anchor_longca_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-longca.crt",
+        "name",
+        TlsServer::Leaf("server-longca-v1"),
+        false,
+    ),
+    (
+        "anchor_longca_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-longca.crt",
+        "name",
+        TlsServer::Leaf("server-longca-v3"),
+        false,
+    ),
+    (
+        "anchor_badku_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-badku.crt",
+        "name",
+        TlsServer::Leaf("server-badku-v1"),
+        false,
+    ),
+    (
+        "anchor_badku_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-badku.crt",
+        "name",
+        TlsServer::Leaf("server-badku-v3"),
+        false,
+    ),
+    (
+        "anchor_badbc_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-badbc.crt",
+        "name",
+        TlsServer::Leaf("server-badbc-v1"),
+        false,
+    ),
+    (
+        "anchor_badbc_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-badbc.crt",
+        "name",
+        TlsServer::Leaf("server-badbc-v3"),
+        false,
+    ),
+    (
+        "anchor_softku_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-softku.crt",
+        "name",
+        TlsServer::Leaf("server-softku-v1"),
+        false,
+    ),
+    (
+        "anchor_softku_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-softku.crt",
+        "name",
+        TlsServer::Leaf("server-softku-v3"),
+        false,
+    ),
+    (
+        "pinned_long_serial",
+        "?sslmode=verify-ca&sslrootcert={certs}/pin-long.crt",
+        "name",
+        TlsServer::Leaf("pin-long"),
+        false,
+    ),
+    (
+        "pinned_ca_true_client_eku",
+        "?sslmode=verify-ca&sslrootcert={certs}/pin-ca-eku.crt",
+        "name",
+        TlsServer::Leaf("pin-ca-eku"),
+        false,
+    ),
     // Back to a server without TLS after every TLS set-up above.
     ("plain_again_prefer", "", "name", TlsServer::Plain, false),
     (
@@ -4652,6 +4736,81 @@ fn tls_self_signed(dir: &Path, name: &str, cn: &str, ext: &str) {
     );
 }
 
+/// A serial number of 24 bytes, longer than RFC 5280 allows and than `x509-cert` reads.
+const LONG_SERIAL: &str = "0x0102030405060708090a0b0c0d0e0f101112131415161718";
+
+/// [`tls_self_signed`] with [`LONG_SERIAL`].
+fn tls_long_serial(dir: &Path, name: &str, cn: &str, ext: &str) {
+    tls_self_signed(dir, name, cn, ext);
+    let (key, csr, crt, cnf) = (
+        format!("{name}.key"),
+        format!("{name}.csr"),
+        format!("{name}.crt"),
+        format!("{name}.ext"),
+    );
+    openssl(
+        dir,
+        &[
+            "x509",
+            "-req",
+            "-in",
+            &csr,
+            "-signkey",
+            &key,
+            "-set_serial",
+            LONG_SERIAL,
+            "-days",
+            "2",
+            "-extfile",
+            &cnf,
+            "-out",
+            &crt,
+        ],
+    );
+}
+
+/// The anchors `x509-cert` cannot read in full, each with a version 1 and a version 3 server certificate, and the
+/// pinned certificates of the same kind.
+fn tls_unusual_certificates(dir: &Path, server: &str) {
+    let san = std::fs::read_to_string(dir.join("ext.cnf")).unwrap();
+    let version_3 = ["-days", "2", "-extfile", "ext.cnf"];
+    let (no_ca, is_ca) = (
+        "basicConstraints=critical,CA:FALSE\n",
+        "basicConstraints=critical,CA:TRUE\n",
+    );
+    let anchors = ["longnoca", "longca", "badku", "badbc", "softku"];
+    for anchor in anchors {
+        let name = format!("anchor-{anchor}");
+        let cn = format!("{anchor} anchor");
+        match anchor {
+            "longnoca" => tls_long_serial(dir, &name, &cn, no_ca),
+            "longca" => tls_long_serial(dir, &name, &cn, is_ca),
+            // An OCTET STRING where the extension holds a BIT STRING or a SEQUENCE.
+            "badku" => tls_self_signed(
+                dir,
+                &name,
+                &cn,
+                &format!("{is_ca}2.5.29.15=critical,DER:04:01:00\n"),
+            ),
+            "badbc" => tls_self_signed(dir, &name, &cn, "2.5.29.19=critical,DER:04:01:00\n"),
+            // The key usage extension again, not critical.
+            _ => tls_self_signed(dir, &name, &cn, &format!("{is_ca}2.5.29.15=DER:04:01:00\n")),
+        }
+        let v1 = format!("server-{anchor}-v1");
+        tls_signed(dir, &v1, server, &name, &["-days", "2"]);
+        tls_to_v1(dir, &v1, &name);
+        let v3 = format!("server-{anchor}-v3");
+        tls_signed(dir, &v3, server, &name, &version_3);
+    }
+    tls_long_serial(dir, "pin-long", server, &format!("{no_ca}{san}"));
+    tls_self_signed(
+        dir,
+        "pin-ca-eku",
+        server,
+        &format!("{is_ca}extendedKeyUsage=clientAuth\n{san}"),
+    );
+}
+
 /// The certificates of the anchor, pinned-certificate and common name cases: anchors that are no CA with a version 1
 /// and a version 3 server certificate each, self-signed server certificates a root file pins, and version 1 server
 /// certificates of the test CA with the subjects `PGjdbcHostnameVerifier` picks a common name from.
@@ -4922,6 +5081,7 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
     // oracle's network, `localhost` from the host).
     tls_v1_certificates(dir, names[usize::from(!recording())]);
     tls_review_certificates(dir, names[usize::from(!recording())]);
+    tls_unusual_certificates(dir, names[usize::from(!recording())]);
     // Readable by the oracle's user once copied into its container.
     for entry in std::fs::read_dir(dir).unwrap() {
         use std::os::unix::fs::PermissionsExt;
