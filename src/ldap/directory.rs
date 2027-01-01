@@ -8,7 +8,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use ldap3::{LdapConnAsync, LdapConnSettings, LdapError, Scope, SearchEntry};
+use ldap3::controls::{MakeCritical, RawControl};
+use ldap3::{
+    DerefAliases, LdapConnAsync, LdapConnSettings, LdapError, Scope, SearchEntry, SearchOptions,
+};
 
 use crate::tracing_provider::{Throwable, start_span_async};
 
@@ -35,6 +38,8 @@ pub struct Settings {
     /// `LDAPConfig.getBinaryAttributeNames`: the LDAP attributes of the `user-attribute-ldap-mapper`s with
     /// `is.binary.attribute`, whose values are bytes in the directory and base64 text here.
     pub binary: Vec<String>,
+    /// `referral` other than `follow` or `throw`: JNDI then ignores referrals and sends `ManageDsaIT` with a search.
+    pub manage_dsa_it: bool,
 }
 
 impl Settings {
@@ -93,15 +98,15 @@ impl Failure {
     /// `CommunicationException`. A handshake that StartTLS negotiates (`start_tls`) is wrapped in an
     /// `AuthenticationException` (`LDAPContextManager.startTLS`).
     pub fn java_text(&self, address: &str, start_tls: bool) -> Vec<String> {
+        let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
         let root: Vec<String> = match self {
             Failure::ConnectionFailed(_) => {
                 vec!["java.net.ConnectException: Connection refused".into()]
             }
             Failure::UnknownHost(_) => {
-                let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
                 vec![format!("java.net.UnknownHostException: {host}")]
             }
-            Failure::SslHandshake(_) => self.handshake_causes(),
+            Failure::SslHandshake(_) => self.handshake_causes(host, start_tls),
             _ => Vec::new(),
         };
         let Some(first) = root.first() else {
@@ -117,12 +122,58 @@ impl Failure {
         std::iter::once(top).chain(root).collect()
     }
 
-    /// The JDK's chain for a failed handshake, its `SSLHandshakeException` first. An untrusted certificate is the
-    /// JDK's `PKIX path building failed`; another failure keeps the TLS library's words.
-    pub fn handshake_causes(&self) -> Vec<String> {
+    /// A search's failure: JNDI's `NameNotFoundException` names what it could not resolve.
+    fn searching(self, base: &str) -> Failure {
+        match self {
+            Failure::NameNotFound(m) => {
+                Failure::NameNotFound(format!("{m}; remaining name '{base}'"))
+            }
+            other => other,
+        }
+    }
+
+    /// The JDK's chain for a failed handshake with `host`, its `SSLHandshakeException` first: an untrusted
+    /// certificate, an expired one and one that names another host (which StartTLS' own verifier words differently)
+    /// read as the JDK words them; another failure keeps the TLS library's words.
+    pub fn handshake_causes(&self, host: &str, start_tls: bool) -> Vec<String> {
         const NO_PATH: &str = "sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid \
                                certification path to requested target";
-        if !self.message().contains("UnknownIssuer") {
+        let message = self.message();
+        if let Some(not_after) = expired_at(message) {
+            const INVALID: &str = "PKIX path validation failed: java.security.cert.CertPathValidatorException: \
+                                   validity check failed";
+            return vec![
+                format!("javax.net.ssl.SSLHandshakeException: (certificate_expired) {INVALID}"),
+                format!("sun.security.validator.ValidatorException: {INVALID}"),
+                "java.security.cert.CertPathValidatorException: validity check failed".to_owned(),
+                format!(
+                    "java.security.cert.CertificateExpiredException: NotAfter: {}",
+                    crate::java::date_string(not_after.saturating_mul(1000))
+                ),
+            ];
+        }
+        // The truststore's host name verifier, or the TLS library's own check without it.
+        if message.contains("PeerUnverified") || message.contains("not valid for name") {
+            let bare = host.trim_start_matches('[').trim_end_matches(']');
+            let mismatch = if bare.parse::<std::net::IpAddr>().is_ok() {
+                format!("No subject alternative names matching IP address {bare} found")
+            } else {
+                format!("No subject alternative DNS name matching {bare} found.")
+            };
+            let thrown = if start_tls {
+                format!(
+                    "javax.net.ssl.SSLPeerUnverifiedException: hostname of the server '{bare}' does not match the \
+                     hostname in the server's certificate."
+                )
+            } else {
+                format!("javax.net.ssl.SSLHandshakeException: (certificate_unknown) {mismatch}")
+            };
+            return vec![
+                thrown,
+                format!("java.security.cert.CertificateException: {mismatch}"),
+            ];
+        }
+        if !message.contains("UnknownIssuer") {
             return vec![format!(
                 "javax.net.ssl.SSLHandshakeException: {}",
                 self.message()
@@ -200,6 +251,12 @@ fn is_handshake_failure(e: &std::io::Error) -> bool {
         || text.contains("certificate")
 }
 
+/// The `notAfter` (seconds) of the expired certificate a handshake was refused for, from rustls' words.
+fn expired_at(message: &str) -> Option<i64> {
+    let (_, rest) = message.split_once("certificate is not valid after ")?;
+    rest.split_once(' ')?.0.parse().ok()
+}
+
 fn classify(e: LdapError) -> Failure {
     use std::io::ErrorKind;
     match e {
@@ -274,6 +331,8 @@ pub struct Connection {
     provider_url: String,
     /// `Settings::binary`.
     binary: Vec<String>,
+    /// `Settings::manage_dsa_it`.
+    manage_dsa_it: bool,
 }
 
 /// `LDAPContextManager.createLdapContext`: the first URL that connects, then the bind, in its span.
@@ -324,6 +383,7 @@ async fn connect_as(
                     read_timeout: settings.read_timeout,
                     provider_url: settings.urls.join(" "),
                     binary: settings.binary.clone(),
+                    manage_dsa_it: settings.manage_dsa_it,
                 };
                 if let Some((dn, password)) = bind {
                     c.timed();
@@ -366,7 +426,7 @@ async fn connect_as(
             Err(e) => {
                 last = classify(e);
                 if settings.start_tls && matches!(last, Failure::SslHandshake(_)) {
-                    log_negotiation_failure(&last);
+                    log_negotiation_failure(&last, url);
                 }
                 if settings.start_tls && !matches!(last, Failure::SslHandshake(_)) {
                     // `startTLS` wraps every failure of the negotiation in an `AuthenticationException`.
@@ -381,7 +441,13 @@ async fn connect_as(
 }
 
 /// `LDAPContextManager.startTLS`: `logger.error("Could not negotiate TLS", e)`.
-fn log_negotiation_failure(e: &Failure) {
+fn log_negotiation_failure(e: &Failure, url: &str) {
+    let authority = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = authority.split('/').next().unwrap_or_default();
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.ends_with(']') => host,
+        _ => authority,
+    };
     crate::logging::log(&crate::logging::Record {
         level: crate::logging::Level::Error,
         category: "org.keycloak.storage.ldap.idm.store.ldap.LDAPContextManager",
@@ -390,7 +456,7 @@ fn log_negotiation_failure(e: &Failure) {
         thread_id: 1,
         message: &format!(
             "Could not negotiate TLS: {}",
-            e.handshake_causes().join("\nCaused by: ")
+            e.handshake_causes(host, true).join("\nCaused by: ")
         ),
     });
 }
@@ -481,6 +547,19 @@ impl Connection {
         }
     }
 
+    /// The next search as JNDI sends it: aliases always dereferenced, `ManageDsaIT` while referrals are ignored, then
+    /// `paged`.
+    fn search_request(&mut self, paged: Option<RawControl>) -> &mut ldap3::Ldap {
+        let mut controls = Vec::with_capacity(2);
+        if self.manage_dsa_it {
+            controls.push(ldap3::controls::ManageDsaIt.into());
+        }
+        controls.extend(paged);
+        self.ldap
+            .with_search_options(SearchOptions::new().deref(DerefAliases::Always))
+            .with_controls(controls)
+    }
+
     /// `LDAPOperationManager.search` (or `lookupById`, as `operation` names it), in its `execute` span.
     pub async fn search(
         &mut self,
@@ -506,11 +585,11 @@ impl Connection {
     ) -> Result<Vec<Entry>, Failure> {
         self.timed();
         let (entries, _) = self
-            .ldap
+            .search_request(None)
             .search(base, scope_of(scope), filter, attributes.to_vec())
             .await
             .and_then(|r| r.success())
-            .map_err(classify)?;
+            .map_err(|e| classify(e).searching(base))?;
         Ok(entries
             .into_iter()
             .map(|e| entry_of(e, &self.binary))
@@ -535,13 +614,13 @@ impl Connection {
         let binary = self.binary.clone();
         execute(url, operation, move || async move {
             self.timed();
+            let paged = ldap3::controls::PagedResults { size, cookie };
             let (entries, result) = self
-                .ldap
-                .with_controls(ldap3::controls::PagedResults { size, cookie })
+                .search_request(Some(paged.critical().into()))
                 .search(base, scope_of(scope), filter, attributes.to_vec())
                 .await
                 .and_then(|r| r.success())
-                .map_err(classify)?;
+                .map_err(|e| classify(e).searching(base))?;
             let next = result
                 .ctrls
                 .iter()
@@ -832,4 +911,24 @@ pub fn escape(value: &str) -> String {
 /// `String.trim()`: every leading and trailing character up to U+0020.
 pub fn java_trim(value: &str) -> &str {
     value.trim_matches(|c: char| c <= ' ')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `sun.security.util.HostnameChecker` words a DNS name and an IP address differently; no oracle reaches a
+    /// directory under the address keyclaw dials, so the IP form is pinned here.
+    #[test]
+    fn a_name_mismatch_reads_as_the_jdk_words_it() {
+        let e = Failure::SslHandshake("certificate not valid for name \"x\"".into());
+        assert_eq!(
+            e.handshake_causes("ldap.example.org", false)[1],
+            "java.security.cert.CertificateException: No subject alternative DNS name matching ldap.example.org found."
+        );
+        assert_eq!(
+            e.handshake_causes("127.0.0.1", false)[1],
+            "java.security.cert.CertificateException: No subject alternative names matching IP address 127.0.0.1 found"
+        );
+    }
 }

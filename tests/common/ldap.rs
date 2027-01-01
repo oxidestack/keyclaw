@@ -136,6 +136,18 @@ impl Directory {
     /// Docker, as in CI's `test` job; a failed build or start) is returned for the caller to report as the scenario's
     /// failure, so the scenarios after it still run.
     pub async fn start(name: &str, ldif: &[u8], timeout: Duration) -> Result<Directory, String> {
+        let keystore =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ldap-tls/ldap-server.jks");
+        Directory::start_with_key_store(name, ldif, &keystore, timeout).await
+    }
+
+    /// [`Directory::start`] with the TLS listeners' key store `keystore` (password `changeit`, alias `ldap`).
+    pub async fn start_with_key_store(
+        name: &str,
+        ldif: &[u8],
+        keystore: &Path,
+        timeout: Duration,
+    ) -> Result<Directory, String> {
         ensure_image().await?;
         let docker = |args: &[&str]| {
             let mut c = tokio::process::Command::new("docker");
@@ -197,8 +209,6 @@ impl Directory {
         .await;
         let _ = std::fs::remove_file(&file);
         check("cp (ldap)", cp)?;
-        let keystore =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ldap-tls/ldap-server.jks");
         check(
             "cp (ldap key store)",
             docker(&[

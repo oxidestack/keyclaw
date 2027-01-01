@@ -893,27 +893,6 @@ fn format_uptime(millis: i64) -> String {
     )
 }
 
-/// `java.util.Date.toString` in GMT: `EEE MMM dd HH:mm:ss zzz yyyy`.
-fn date_string(millis: i64) -> String {
-    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let secs = millis.div_euclid(1000);
-    let c = crate::crypto::civil(secs);
-    let weekday = (secs.div_euclid(86_400) + 4).rem_euclid(7) as usize;
-    format!(
-        "{} {} {:02} {:02}:{:02}:{:02} GMT {}",
-        DAYS[weekday],
-        MONTHS[c.month as usize - 1],
-        c.day,
-        c.hour,
-        c.minute,
-        c.second,
-        c.year
-    )
-}
-
 /// Java's `os.name`.
 fn os_name() -> &'static str {
     match std::env::consts::OS {
@@ -994,7 +973,7 @@ fn system_info() -> String {
             r#""userTimezone":{}{}}}"#
         ),
         VERSION,
-        json_string(&date_string(now)),
+        json_string(&crate::java::date_string(now)),
         json_string(&format_uptime(uptime)),
         uptime,
         arch,
@@ -1290,7 +1269,7 @@ mod tests {
             "0 days, 1 hour, 0 minutes, 0 seconds"
         );
         assert_eq!(
-            date_string(1_791_103_645_000),
+            crate::java::date_string(1_791_103_645_000),
             "Sun Oct 04 08:47:25 GMT 2026"
         );
         assert_eq!(format_memory(17_616_076_800), "16800 MB");
