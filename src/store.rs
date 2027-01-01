@@ -769,6 +769,7 @@ impl Backend {
         let result = self.execute_writes(writes).await;
         if result.is_ok() {
             crate::oidc::session_cache::observe(writes);
+            crate::realm::client_writes(writes);
         }
         result
     }

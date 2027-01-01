@@ -14,6 +14,7 @@ mod patch;
 pub mod rep;
 pub mod rows;
 pub mod saml_metadata;
+pub mod scope_cache;
 pub mod seed;
 pub mod temp_admin;
 pub mod template;
@@ -799,6 +800,20 @@ pub fn model_reads(writes: &[crate::store::Write]) -> bool {
         return true;
     };
     writes.iter().any(|w| tables.contains(w.table()))
+}
+
+/// Invalidates what is kept per client beside the models for the clients `writes` change. Called with each commit,
+/// before the models are rebuilt, so a removed mapper still names its client.
+pub fn client_writes(writes: &[crate::store::Write]) {
+    scope_cache::written(writes, |mapper| {
+        realms().iter().find_map(|realm| {
+            realm
+                .clients
+                .iter()
+                .find(|c| c.mappers.iter().any(|m| m.id == mapper))
+                .map(|c| c.id.clone())
+        })
+    });
 }
 
 /// The realms the server serves: Keycloak's realm cache, rebuilt from the stored rows after every admin change.

@@ -592,6 +592,16 @@ async fn delete(
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
+    // Upstream's cached scope lists keep the removed id.
+    crate::realm::scope_cache::scope_removed(
+        &scope.id,
+        target.clients.iter().flat_map(|c| {
+            c.scopes
+                .iter()
+                .filter(|(id, _)| *id == scope.id)
+                .map(|(_, default)| (c.id.as_str(), *default))
+        }),
+    );
     super::no_content_with(request, Some(target), true)
 }
 

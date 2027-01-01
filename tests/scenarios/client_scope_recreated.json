@@ -1,0 +1,1063 @@
+{
+  "note": "A removed client scope stays attached to a client whose scope list was already read (the realm cache's query is not invalidated by the removal): recreated under the same id it applies again, as upstream PermissionsTest.clientScopes relies on. A client not read yet, written since (itself, its mappers, a cluster node; not another scope's mapper), or read while the scope was gone loses it.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"registrationAccessToken\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rc\", \"enabled\": true, \"users\": [{\"username\": \"u\", \"enabled\": true, \"email\": \"u@example.org\", \"firstName\": \"U\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s1\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s2\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s3\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s4\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa04\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s5\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa05\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s6\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa06\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s7\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa07\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s8\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc01\", \"clientId\": \"c1\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s1\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s1again\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc01/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc02\", \"clientId\": \"c2\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s2\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c2&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s2again\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c2&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc02/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc03\", \"clientId\": \"c3\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s3\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c3&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c3&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s3\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c3&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc03/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc04\", \"clientId\": \"c4\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s4\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa04",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s4\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa04\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c4&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc04/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc05\", \"clientId\": \"c5\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s5\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c5&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa05",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc05",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc05\", \"clientId\": \"c5\", \"description\": \"d\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s5\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa05\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c5&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc05/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc06\", \"clientId\": \"c6\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [], \"optionalClientScopes\": [\"s6\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c6&username=u&password=p&scope=s6"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa06",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s6\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa06\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c6&username=u&password=p&scope=s6"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc06/optional-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc07\", \"clientId\": \"c7\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s7\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc07/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa07",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s7\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa07\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc07/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c7&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc08\", \"clientId\": \"c8\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s8\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c8&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s8\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc01\", \"clientId\": \"c1\", \"description\": \"d\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s8\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c8&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc08/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s9\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa09\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc09\", \"clientId\": \"c9\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s9\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc09/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddd09\", \"name\": \"m\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"x\", \"claim.value\": \"a\", \"access.token.claim\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c9&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa09",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc09/protocol-mappers/models/dddddddd-dddd-4ddd-8ddd-dddddddddd09",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddd09\", \"name\": \"m\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"x\", \"claim.value\": \"b\", \"access.token.claim\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s9\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa09\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c9&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s10\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc10\", \"clientId\": \"c10\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s10\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc10/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddd10\", \"name\": \"m\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"x\", \"claim.value\": \"a\", \"access.token.claim\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c10&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc10/protocol-mappers/models/dddddddd-dddd-4ddd-8ddd-dddddddddd10",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s10\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c10&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s11\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc11\", \"clientId\": \"c11\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s11\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c11&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc11",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc11\", \"clientId\": \"c11\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s11\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c11&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s12\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc12\", \"clientId\": \"c12\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s12\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c12&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc12/nodes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"node\": \"n1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s12\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c12&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s13\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc13\", \"clientId\": \"c13\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s13\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients/cccccccc-cccc-4ccc-8ccc-cccccccccc13/registration-access-token",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c13&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/rc/clients-registrations/default/c13",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc13\", \"clientId\": \"c13\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s13\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c13&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s15\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddd15\", \"name\": \"m\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"x\", \"claim.value\": \"a\", \"access.token.claim\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s14\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc14\", \"clientId\": \"c14\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"s14\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c14&username=u&password=p"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rc/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15/protocol-mappers/models/dddddddd-dddd-4ddd-8ddd-dddddddddd15",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddd15\", \"name\": \"m\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"x\", \"claim.value\": \"b\", \"access.token.claim\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"s14\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c14&username=u&password=p"
+    }
+  ]
+}
