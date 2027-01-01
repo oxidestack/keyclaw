@@ -9,7 +9,7 @@
 //! amd64 machine, never emulated; the suite runs on that machine. Variables: `tests/oracle/admin_harness.rs`;
 //! `KEYCLOAK_RS_SWAP=1` as for the PostgreSQL harness (without it, and without `KEYCLOAK_RS_ORACLE`, every test
 //! returns at once); `KEYCLOAK_RS_SCENARIO=<substring>` narrows the flows. Run with `--test-threads=1`:
-//! `ci/oracle-swap.sh` does it all.
+//! `ci/oracle-suites.sh` does it all.
 //!
 //! The oracle's log is not read back, so "the oracle ran no changeset on keyclaw's database" is checked through the
 //! tables (`databasechangelog` is compared by `empty-start`); keyclaw's own log is checked for schema work.

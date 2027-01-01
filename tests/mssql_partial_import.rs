@@ -5,7 +5,7 @@
 //! keyclaw prints the same on a SQL Server store. The flow, the masking and the rendering are the PostgreSQL suite's
 //! (`tests/swap/partial_import_flow.rs`).
 //!
-//! SQL Server and the oracle run on a dc-pool amd64 stand and the suite runs ON it (`ci/mssql-swap.sh`; the variables
+//! SQL Server and the oracle run on a dc-pool amd64 stand and the suite runs ON it (`ci/mssql-suites.sh`; the variables
 //! are in `tests/mssql/admin_harness.rs`); opt-in with `KEYCLOAK_RS_SWAP=1`. With `KEYCLOAK_RS_DUMP=<dir>` the oracle's
 //! and keyclaw's masked answers and log records are written there as `oracle.txt` and `rs.txt`.
 

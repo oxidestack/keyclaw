@@ -768,3 +768,59 @@ fn a_realm_put_keeps_the_clients_a_reload_builds() {
         run.lines().join("\n")
     );
 }
+
+/// Upstream's `OracleTest` (`BasicDatabaseTest.testExportSucceeds`, then `testImportSucceeds`): `export --dir` of an
+/// initialised Oracle schema, and `import --dir` of what it wrote into the same schema, print upstream's messages.
+#[test]
+fn export_then_import_succeeds() {
+    let Some(port) = port() else { return };
+    let db = Db::new(port);
+    let run = db.run(&[]);
+    assert!(run.started, "{run:?}");
+
+    let home = std::env::temp_dir().join(unique("oracle-export"));
+    for dir in ["bin", "conf", "data", "providers"] {
+        std::fs::create_dir_all(home.join(dir)).unwrap();
+    }
+    install_keyclaw(&home.join("bin/kc.sh"));
+    std::fs::write(home.join("providers/ojdbc17.jar"), stub_driver_jar()).unwrap();
+    let export = home.join("export");
+    let kc = |command: &str| {
+        let out = output_retrying(
+            std::process::Command::new(home.join("bin/kc.sh"))
+                .arg(command)
+                .arg(format!("--dir={}", export.display()))
+                .args(db.args().into_iter().filter(|a| a.starts_with("--db")))
+                .env_clear()
+                .env("KC_RUN_IN_CONTAINER", "true"),
+        )
+        .expect("run keyclaw");
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out.status.success(),
+            "{command} exited {}:\n{log}",
+            out.status
+        );
+        log
+    };
+    let log = kc("export");
+    for message in [
+        "Full model export requested",
+        "Export finished successfully",
+    ] {
+        assert!(log.contains(message), "no {message:?} in:\n{log}");
+    }
+    let log = kc("import");
+    for message in [
+        export.to_str().unwrap(),
+        "Realm 'master' imported",
+        "Import finished successfully",
+    ] {
+        assert!(log.contains(message), "no {message:?} in:\n{log}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}

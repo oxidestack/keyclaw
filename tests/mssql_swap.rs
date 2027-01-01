@@ -9,7 +9,7 @@
 //! the suite runs ON the stand (`KEYCLOAK_RS_MSSQL_ORACLE_SSH="sh -c"`), so keyclaw reaches the database directly.
 //! Variables: `tests/mssql/admin_harness.rs`; `KEYCLOAK_RS_SWAP=1` as for the PostgreSQL harness (without it, and
 //! without `KEYCLOAK_RS_MSSQL`, every test returns at once); `KEYCLOAK_RS_SCENARIO=<substring>` narrows the flows.
-//! Run with `--test-threads=1`: `ci/mssql-swap.sh` does it all on a stand.
+//! Run with `--test-threads=1`: `ci/mssql-suites.sh` does it all on a stand.
 //!
 //! The oracle's log is not read back, so "the oracle ran no changeset on keyclaw's database" is checked through the
 //! tables (`databasechangelog` is compared by `empty-start`); keyclaw's own log is checked for schema work.

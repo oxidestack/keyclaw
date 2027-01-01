@@ -7,7 +7,7 @@
 //!
 //! Opt-in (without the variables `cargo test` returns at once):
 //! - `KEYCLOAK_RS_ORACLE=1`, `KEYCLOAK_RS_ORACLE_PORT`: Oracle Database Free (`system` / `Kc_Passw0rd1`, service FREEPDB1,
-//!   published on the stand's 127.0.0.1:1521), tunnelled to this host (as `oracle_schema.rs`);
+//!   published on the stand's 127.0.0.1), tunnelled to this host under the same port number (as `oracle_schema.rs`);
 //! - `KEYCLOAK_RS_ORACLE_KC_SSH`: the ssh command that reaches the stand, used to `docker run` / `docker stop` the oracle
 //!   (`quay.io/keycloak/keycloak:26.5.3`, `start-dev --db=oracle`, host network);
 //! - `KEYCLOAK_RS_ORACLE_KC_PROVIDERS`: a directory on the stand holding `ojdbc17.jar` and `orai18n.jar` (fetched from Maven
@@ -603,7 +603,10 @@ fn oracle_with(db: &Db, extra: &[&str], during: &mut dyn FnMut(u16)) {
          -e KC_DB_USERNAME={} -e KC_DB_PASSWORD=kc -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
          -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin {image} start-dev --db=oracle --http-port={http} --http-management-port={} {}",
         quote(&providers),
-        quote("KC_DB_URL=jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1"),
+        quote(&format!(
+            "KC_DB_URL=jdbc:oracle:thin:@//127.0.0.1:{}/FREEPDB1",
+            db.port
+        )),
         db.name,
         http + 1000,
         extra.join(" ")
