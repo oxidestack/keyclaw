@@ -6,7 +6,8 @@
 //! port that way (`SSH-2.0-OpenSSH_9.6p1 ... Invalid SSH identification string`: 33 differences, the shard-2/3 run of
 //! CI). Linux refuses the second bind, so there the listing never shows a stranger. [`foreign_listeners`]
 //! names any listener on the ports that is not the server, so the harness restarts the server on other ports, or
-//! fails with the culprit named instead of a behaviour difference.
+//! fails with the culprit named instead of a behaviour difference. A harness that cannot restart chooses the ports
+//! itself, before the start, among those nobody holds ([`bind_ports`]).
 
 #![allow(dead_code)] // each test binary uses part of this
 
@@ -57,6 +58,79 @@ fn foreign_among(
 
 /// How many times a harness starts keyclaw before it gives up on finding ports no stranger listens on.
 pub const ATTEMPTS: usize = 5;
+
+/// Where [`bind_ports`] chooses from: below the kernel's ephemeral ranges (Linux from 32768, macOS from 49152), so no
+/// port-0 bind and no forwarder that takes any free port lands on a chosen one.
+const CHOSEN: std::ops::Range<u16> = 20000..28000;
+
+/// An endless run over [`CHOSEN`] from a start that differs between processes; no port comes twice within a process
+/// until the range is used up, so parallel tests do not choose each other's.
+fn candidates() -> impl Iterator<Item = u16> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static START: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let len = u32::from(CHOSEN.end - CHOSEN.start);
+    let start = *START.get_or_init(|| {
+        let time = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+        (std::process::id().wrapping_mul(7919) ^ time.subsec_nanos()) % len
+    });
+    std::iter::repeat_with(move || {
+        let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        CHOSEN.start + ((start + next % len) % len) as u16
+    })
+}
+
+/// Who holds `port`, `None` when it is free: a listener `lsof` names (on any address), or one that accepts a loopback
+/// connection although `lsof` does not show it (another user's, or no `lsof` here).
+fn holder(port: u16) -> Option<String> {
+    let named = foreign_listeners(0, &[port]);
+    if !named.is_empty() {
+        return Some(named.join("; "));
+    }
+    let loopbacks: [std::net::IpAddr; 2] = [
+        std::net::Ipv4Addr::LOCALHOST.into(),
+        std::net::Ipv6Addr::LOCALHOST.into(),
+    ];
+    loopbacks
+        .into_iter()
+        .any(|ip| std::net::TcpStream::connect((ip, port)).is_ok())
+        .then(|| format!("port {port}: a listener `lsof` does not name"))
+}
+
+/// The first `count` of `candidates` nobody holds, [`ATTEMPTS`] tries for each; the failure is the last holder.
+fn pick(count: usize, candidates: &mut dyn Iterator<Item = u16>) -> Result<Vec<u16>, String> {
+    let mut chosen = Vec::with_capacity(count);
+    let mut held = String::from("no candidate left");
+    while chosen.len() < count {
+        let mut found = false;
+        for port in candidates.take(ATTEMPTS) {
+            match holder(port) {
+                None => {
+                    chosen.push(port);
+                    found = true;
+                    break;
+                }
+                Some(by) => {
+                    eprintln!("harness: {by}; choosing another port");
+                    held = by;
+                }
+            }
+        }
+        if !found {
+            return Err(held);
+        }
+    }
+    Ok(chosen)
+}
+
+/// The `KEYCLOAK_RS_BIND_PORTS` of a server that must not start twice (its database or data directory keeps what a
+/// start wrote): ports chosen before the start, each free when chosen. Port 0 would let the kernel hand the server a
+/// port another process already listens on, which only [`check`] sees, after the start. A port taken between the choice
+/// and the server's bind fails that bind, and so the test.
+pub fn bind_ports() -> String {
+    let ports = pick(3, &mut candidates())
+        .unwrap_or_else(|held| panic!("harness error: no free port in {ATTEMPTS} tries: {held}"));
+    format!("8080:{},9000:{},8443:{}", ports[0], ports[1], ports[2])
+}
 
 /// The ports keyclaw reports in its ports file (`http=54321,management=54322`): the roles it bound, nothing else.
 pub fn bound_ports(ports_file: &std::path::Path) -> Vec<u16> {
@@ -167,6 +241,41 @@ mod tests {
         // A pid `ps` no longer knows exited between the two commands, so it is not a listener either.
         pids.retain(|pid| *pid == me || matches!(parent(*pid), Some(p) if p != me));
         Some(pids)
+    }
+
+    const HOLDS: [&str; 4] = ["127.0.0.1:0", "[::1]:0", "0.0.0.0:0", "[::]:0"];
+
+    #[test]
+    fn a_held_port_is_passed_over() {
+        for address in HOLDS {
+            let held = std::net::TcpListener::bind(address).unwrap();
+            let port = held.local_addr().unwrap().port();
+            let chosen = pick(1, &mut [port].into_iter().chain(candidates())).unwrap();
+            assert_ne!(
+                chosen,
+                [port],
+                "held on {address}: {:?}",
+                foreign_listeners(0, &[port])
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_failure_names_the_port_and_its_holder() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let mut tries = 0;
+        let mut same = std::iter::repeat_with(|| {
+            tries += 1;
+            port
+        });
+        let failure = pick(1, &mut same).unwrap_err();
+        assert_eq!(tries, ATTEMPTS);
+        assert!(failure.contains(&format!("port {port}: ")), "{failure}");
+        if listeners(port).is_some() {
+            let holder = format!("pid {} ", std::process::id());
+            assert!(failure.contains(&holder), "{failure}");
+        }
     }
 
     #[test]

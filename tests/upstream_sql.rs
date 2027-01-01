@@ -58,7 +58,7 @@ fn run(home: &Path, args: &[&str]) -> String {
     cmd.args(args)
         .env_clear()
         .env("KC_RUN_IN_CONTAINER", "true")
-        .env("KEYCLOAK_RS_BIND_PORTS", "8080:0,9000:0,8443:0")
+        .env("KEYCLOAK_RS_BIND_PORTS", port_guard::bind_ports())
         .env("KEYCLOAK_RS_PORTS_FILE", &ports)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

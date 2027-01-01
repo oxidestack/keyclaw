@@ -961,8 +961,8 @@ pub fn run_rs_ports(
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
     }
-    // Port 0 for every listener, the bound ports reported through a file: no window in which another process can
-    // take a port chosen here.
+    // The database keeps what a start writes, so this server is not started twice: its ports are chosen here, among
+    // those nobody holds, and the bound ones reported through a file.
     let mut ports_file = home.as_os_str().to_owned();
     ports_file.push(".ports");
     let ports_file = PathBuf::from(ports_file);
@@ -975,7 +975,7 @@ pub fn run_rs_ports(
             .args(args)
             .env_clear()
             .env("KC_RUN_IN_CONTAINER", "true")
-            .env("KEYCLOAK_RS_BIND_PORTS", "8080:0,9000:0,8443:0")
+            .env("KEYCLOAK_RS_BIND_PORTS", port_guard::bind_ports())
             .env("KEYCLOAK_RS_PORTS_FILE", &ports_file)
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
