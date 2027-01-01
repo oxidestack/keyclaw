@@ -14,6 +14,11 @@
 //! oracle image `keycloak-rs-cluster-1656-oracle:26.5.3` (`build --db=postgres --health-enabled=true`, both build-time
 //! options), so a node starts with `--optimized` instead of re-augmenting for 40 s; `ci/cluster.sh` removes it.
 //!
+//! A [`Kind::Member`] is keyclaw with its cluster channel on (`spi-cache-embedded--default--experimental-channel`).
+//! The members connect to each other at the addresses in `JGROUPS_PING`, so it runs in a container on the cluster's
+//! network ([`MEMBER_IMAGE`]) with the keyclaw binary mounted: the test's own on a Linux host, elsewhere a Linux build
+//! of it named by `KEYCLOAK_RS_CLUSTER_BIN`.
+//!
 //! The issuer: Keycloak takes the issuer from the request's host unless `--hostname` is set, and a refresh token is
 //! refused on a node whose host differs from the one that issued it. The nodes are reached on different published
 //! ports, so every node is started with the same fixed `--hostname=` ([`HOSTNAME`]), which is also what a load balancer
@@ -39,6 +44,8 @@ use keyclaw_home::{install_keyclaw, spawn_retrying};
 pub const PG_IMAGE: &str = "postgres:18.1-alpine";
 pub const ORACLE_BASE_IMAGE: &str = "quay.io/keycloak/keycloak:26.5.3";
 pub const ORACLE_IMAGE: &str = "keycloak-rs-cluster-1656-oracle:26.5.3";
+/// A plain glibc userland no older than the one the test binary is linked against (the CI runner's own release).
+pub const MEMBER_IMAGE: &str = "ubuntu:24.04";
 pub const PREFIX: &str = "keycloak-rs-cluster-1656";
 pub const HOSTNAME: &str = "http://cluster.test:8080";
 const DB_USER: &str = "keycloak";
@@ -161,10 +168,13 @@ fn oracle_image() -> &'static str {
 pub enum Kind {
     Oracle,
     Rs,
+    /// keyclaw as a member of the JGroups cluster.
+    Member,
 }
 
 enum Process {
-    Oracle(Container),
+    /// An oracle or a member node.
+    Container(Container),
     Rs(RsProcess),
 }
 
@@ -211,7 +221,7 @@ impl Node {
     /// What the node has printed (an rs node's stdout; for an oracle node `docker logs`).
     pub fn log(&self) -> String {
         match &self.process {
-            Process::Oracle(c) => {
+            Process::Container(c) => {
                 let out = docker(&["logs", &c.0]);
                 format!(
                     "{}{}",
@@ -246,6 +256,16 @@ impl Cluster {
     /// Starts the database, then each node in turn, waiting for a node's started line before the next one begins, so
     /// the second node finds the first one's `JGROUPS_PING` row. Panics, with everything removed, on a failure.
     pub fn start(tag: &str, kinds: &[Kind]) -> Cluster {
+        Cluster::start_with(tag, kinds, None, &[])
+    }
+
+    /// [`Cluster::start`] after `prepare` has run on the empty database, its oracle and member nodes with `options`.
+    pub fn start_with(
+        tag: &str,
+        kinds: &[Kind],
+        prepare: Option<&str>,
+        options: &[&str],
+    ) -> Cluster {
         let only = ONE_CLUSTER.lock().unwrap_or_else(|e| e.into_inner());
         let net_name = unique(tag);
         docker_ok(&["network", "create", &net_name]);
@@ -281,10 +301,14 @@ impl Cluster {
         ]);
         cluster.wait_database();
         cluster.pg_port = published(&pg_name, "5432/tcp");
+        if let Some(statement) = prepare {
+            cluster.sql(statement);
+        }
         for (i, kind) in kinds.iter().enumerate() {
             let node = match kind {
-                Kind::Oracle => cluster.start_oracle(i),
+                Kind::Oracle => cluster.start_oracle(i, options),
                 Kind::Rs => cluster.start_rs(i),
+                Kind::Member => cluster.start_member(i, options),
             };
             cluster.nodes.push(node);
         }
@@ -325,15 +349,53 @@ impl Cluster {
         }
     }
 
-    fn start_oracle(&self, index: usize) -> Node {
-        let image = oracle_image();
+    fn start_oracle(&self, index: usize, options: &[&str]) -> Node {
+        let mut arguments = vec![oracle_image(), "start", "--optimized"];
+        arguments.extend(options);
+        self.start_container(index, Kind::Oracle, &[], &arguments)
+    }
+
+    fn start_member(&self, index: usize, options: &[&str]) -> Node {
+        let binary = match std::env::var("KEYCLOAK_RS_CLUSTER_BIN") {
+            Ok(path) => path,
+            Err(_) if cfg!(target_os = "linux") => env!("CARGO_BIN_EXE_keyclaw").to_owned(),
+            Err(_) => panic!(
+                "a member node runs in a Linux container: set KEYCLOAK_RS_CLUSTER_BIN to a Linux build of keyclaw"
+            ),
+        };
+        let conf = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("upstream/keycloak/quarkus/dist/src/main/content/conf/keycloak.conf");
+        let mounts = [
+            "-v".to_owned(),
+            format!("{binary}:/opt/keycloak/bin/kc.sh:ro"),
+            "-v".to_owned(),
+            format!("{}:/opt/keycloak/conf/keycloak.conf:ro", conf.display()),
+            "-e".to_owned(),
+            "KC_RUN_IN_CONTAINER=true".to_owned(),
+        ];
+        let mounts: Vec<&str> = mounts.iter().map(String::as_str).collect();
+        // `exec`: the server is process 1 and gets `docker stop`'s SIGTERM.
+        let script = "cd /opt/keycloak && mkdir -p data lib/quarkus providers themes && exec bin/kc.sh \"$@\"";
+        let mut arguments = vec![MEMBER_IMAGE, "sh", "-c", script, "kc.sh", "start"];
+        arguments.extend([
+            "--db=postgres",
+            "--health-enabled=true",
+            "--spi-cache-embedded--default--experimental-channel=true",
+        ]);
+        arguments.extend(options);
+        self.start_container(index, Kind::Member, &mounts, &arguments)
+    }
+
+    /// Runs `command` (an image and its arguments, without the cluster's common options) as a node and waits for its
+    /// started line.
+    fn start_container(&self, index: usize, kind: Kind, run: &[&str], command: &[&str]) -> Node {
         let name = unique(&format!("node{index}"));
         let container = Container(name.clone());
         let db_host = format!("--db-url-host={}", self.pg.0);
         let db_user = format!("--db-username={DB_USER}");
         let db_pass = format!("--db-password={DB_PASSWORD}");
         let hostname = format!("--hostname={HOSTNAME}");
-        docker_ok(&[
+        let mut args = vec![
             "run",
             "-d",
             "--name",
@@ -350,9 +412,10 @@ impl Cluster {
             "KC_BOOTSTRAP_ADMIN_USERNAME=admin",
             "-e",
             "KC_BOOTSTRAP_ADMIN_PASSWORD=admin",
-            image,
-            "start",
-            "--optimized",
+        ];
+        args.extend(run);
+        args.extend(command);
+        args.extend([
             "--http-enabled=true",
             &hostname,
             &db_host,
@@ -360,6 +423,7 @@ impl Cluster {
             &db_user,
             &db_pass,
         ]);
+        docker_ok(&args);
         let deadline = Instant::now() + startup_timeout();
         loop {
             let logs = docker(&["logs", &name]);
@@ -369,23 +433,23 @@ impl Cluster {
             let running = docker(&["inspect", "-f", "{{.State.Running}}", &name]);
             assert!(
                 String::from_utf8_lossy(&running.stdout).trim() == "true",
-                "oracle node {index} stopped before it started:\n{}\n{}",
+                "{kind:?} node {index} stopped before it started:\n{}\n{}",
                 String::from_utf8_lossy(&logs.stdout),
                 String::from_utf8_lossy(&logs.stderr)
             );
             assert!(
                 Instant::now() < deadline,
-                "oracle node {index} did not start in time"
+                "{kind:?} node {index} did not start in time"
             );
             std::thread::sleep(Duration::from_millis(500));
         }
         Node {
-            kind: Kind::Oracle,
+            kind,
             http_port: published(&name, "8080/tcp"),
             management_port: published(&name, "9000/tcp"),
             name,
             stdout: Arc::default(),
-            process: Process::Oracle(container),
+            process: Process::Container(container),
         }
     }
 
@@ -452,13 +516,13 @@ impl Cluster {
     pub fn restart(&mut self, index: usize) {
         let node = &mut self.nodes[index];
         match &mut node.process {
-            Process::Oracle(c) => {
+            Process::Container(c) => {
                 let name = c.0.clone();
                 let started = node.log().matches(" started in ").count();
                 docker_ok(&["restart", &name]);
                 let deadline = Instant::now() + startup_timeout();
                 while self.nodes[index].log().matches(" started in ").count() <= started {
-                    assert!(Instant::now() < deadline, "oracle node did not restart");
+                    assert!(Instant::now() < deadline, "node {index} did not restart");
                     std::thread::sleep(Duration::from_millis(500));
                 }
                 let node = &mut self.nodes[index];
@@ -466,9 +530,10 @@ impl Cluster {
                 node.management_port = published(&name, "9000/tcp");
             }
             Process::Rs(_) => {
-                let Process::Rs(mut process) =
-                    std::mem::replace(&mut node.process, Process::Oracle(Container(String::new())))
-                else {
+                let Process::Rs(mut process) = std::mem::replace(
+                    &mut node.process,
+                    Process::Container(Container(String::new())),
+                ) else {
                     unreachable!()
                 };
                 process.stop();
@@ -480,6 +545,18 @@ impl Cluster {
                 node.management_port = management_port;
                 node.process = Process::Rs(process);
             }
+        }
+    }
+
+    /// Stops a container node (`docker stop`, its `SIGTERM`), or kills it, and leaves it stopped.
+    pub fn stop(&self, index: usize, kill: bool) {
+        let Process::Container(container) = &self.nodes[index].process else {
+            panic!("only a container node stops by itself");
+        };
+        if kill {
+            docker_ok(&["kill", &container.0]);
+        } else {
+            docker_ok(&["stop", "-t", "30", &container.0]);
         }
     }
 
@@ -531,8 +608,8 @@ impl Cluster {
 
     /// Waits until the cluster is one view of `size` members, as far as the target can show it: for oracle nodes the
     /// `ISPN000094` record with `(size)` in the node's log, `size` `JGROUPS_PING` rows with exactly one `coord`, and
-    /// `/health/ready` listing `Keycloak cluster health check` UP; keycloak-rs nodes show none of the three until
-    /// 1663, so a cluster with one (or more) of them waits for nothing here.
+    /// `/health/ready` listing `Keycloak cluster health check` UP; a [`Kind::Rs`] node is in no view, so a cluster with
+    /// one (or more) of them waits for nothing here.
     pub fn wait_view(&self, size: usize) {
         if self.nodes.iter().any(|n| n.kind == Kind::Rs) {
             return;

@@ -637,6 +637,8 @@ pub async fn run(settings: Settings, began: Instant) -> std::io::Result<i32> {
         }
     }
     let stopping = Instant::now();
+    // The node leaves the cluster while the database still answers: its discovery row goes with it.
+    crate::caches::channel::stop().await;
     crate::tracing_provider::shutdown().await;
     logging::info(
         "io.quarkus",

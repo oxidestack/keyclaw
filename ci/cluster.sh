@@ -3,7 +3,8 @@
 # (tests/cluster_support). Each test starts a throwaway PostgreSQL container (postgres:18.1-alpine) on a docker network
 # of its own and one or two nodes: the oracle (quay.io/keycloak/keycloak:26.5.3, prebuilt with `build --db=postgres
 # --health-enabled=true` as keycloak-rs-cluster-1656-oracle:26.5.3) on that network, or keycloak-rs as a child process
-# that reaches the database on its published 127.0.0.1 port. Two oracle nodes form a jdbc-ping cluster and the session
+# that reaches the database on its published 127.0.0.1 port, or keyclaw as a member of the JGroups cluster, the same
+# binary mounted into an ubuntu:24.04 container on that network. Two oracle nodes form a jdbc-ping cluster and the session
 # flow across them is recorded in tests/cluster/*.golden.json; the other tests compare one node with it. Without the
 # variable the suite returns at once (the generic `test` job builds it and runs nothing).
 #

@@ -1685,6 +1685,7 @@ pub(crate) fn start_cache_container(config: &Config) -> Result<(), Vec<String>> 
             // The cache config file, `CacheConfigurator.configureLocalCaches` and `JGroupsConfigurator.configureJGroups`
             // run while the configuration is parsed, before the session caches.
             crate::config::caches::configure_container(config)?;
+            crate::caches::channel::check(config)?;
             crate::config::caches::session_expiration_reaper(config);
             // Infinispan validates the cache configurations when the container is built.
             crate::config::caches::validate_memory(config)?;
@@ -1706,25 +1707,24 @@ fn log_infinispan_node_name(config: &Config) {
         logging::info(
             "org.keycloak.connections.infinispan.DefaultInfinispanConnectionProviderFactory",
             "main",
-            &infinispan_node_info(clustered, &local_host_name()),
+            &infinispan_node_info(clustered),
         );
     });
 }
 
 /// The record's text: `NodeInfo.printInfo`.
-fn infinispan_node_info(clustered: bool, host: &str) -> String {
+fn infinispan_node_info(clustered: bool) -> String {
     use rand::Rng;
-    let mut rng = rand::thread_rng();
     let name = if clustered {
-        format!("{host}-{}", rng.gen_range(1..=65535))
+        crate::caches::node_name().to_owned()
     } else {
-        format!("node_{}", rng.gen_range(0..1_000_000))
+        format!("node_{}", rand::thread_rng().gen_range(0..1_000_000))
     };
     format!("Node name: {name}, Site name: null")
 }
 
 /// `InetAddress.getLocalHost().getHostName()` as far as the container's environment tells it.
-fn local_host_name() -> String {
+pub(crate) fn local_host_name() -> String {
     std::env::var("HOSTNAME")
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
@@ -2004,11 +2004,7 @@ pub async fn bootstrap_postgres(
     let sql = |e: tokio_postgres::Error| Failure::sql(&e);
     let q = &ds.qualifier();
     // On a database that needed no `migrateModel` the startup job's session is the first to start the cache container.
-    crate::storage::postgres::pool::cache_container_start(crate::storage::postgres::clustered(
-        config,
-    ))
-    .await
-    .map_err(|e| crate::storage::postgres::acquisition_failure(&e))?;
+    crate::storage::postgres::start_cache_container(config, ds).await?;
     let lock = BootLock::Postgres(DbLock::acquire(ds, KEYCLOAK_BOOT_LOCK).await?);
     // The session's connection, from the pool as every other: the master realm's lookup, then the store's.
     let client = crate::storage::postgres::connect(ds).await?;
@@ -2041,16 +2037,16 @@ pub async fn bootstrap_postgres(
 mod tests {
     #[test]
     fn infinispan_node_info_names_a_local_or_a_jgroups_node() {
-        let local = super::infinispan_node_info(false, "h1");
+        let local = super::infinispan_node_info(false);
         assert!(
             regex::Regex::new(r"^Node name: node_\d{1,6}, Site name: null$")
                 .unwrap()
                 .is_match(&local),
             "{local}"
         );
-        let clustered = super::infinispan_node_info(true, "h1");
+        let clustered = super::infinispan_node_info(true);
         assert!(
-            regex::Regex::new(r"^Node name: h1-\d{1,5}, Site name: null$")
+            regex::Regex::new(r"^Node name: .+-\d{1,5}, Site name: null$")
                 .unwrap()
                 .is_match(&clustered),
             "{clustered}"
