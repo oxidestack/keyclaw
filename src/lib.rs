@@ -16,6 +16,7 @@ pub mod action_token;
 pub mod admin;
 pub mod authz;
 pub mod authz_protection;
+pub mod caches;
 pub mod cli;
 pub mod clock;
 pub mod commands;

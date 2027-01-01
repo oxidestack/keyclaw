@@ -22,7 +22,7 @@ pub struct Health {
     /// and `KeycloakProcessor` removes the bean otherwise.
     pub database_check: bool,
     /// `KeycloakClusterReadyHealthCheckProducer`'s check: embedded caches clustered over the `jdbc-ping` stack, the
-    /// only one `JdbcPingClusterHealthImpl` supports. A single node is always healthy (M7 clustering).
+    /// only one `JdbcPingClusterHealthImpl` supports. A node without a channel is always healthy.
     pub cluster_check: bool,
     /// `RejectNonNormalizedPathFilter` on this interface (`KeycloakProcessor.filterAllManagementRequests`).
     pub reject_non_normalized_paths: bool,
@@ -259,7 +259,7 @@ async fn route(
                 checks.push((DATABASE_CHECK, failing));
             }
             if health.cluster_check {
-                checks.push((CLUSTER_CHECK, None));
+                checks.push((CLUSTER_CHECK, cluster_failing()));
             }
             let up = checks.iter().all(|(_, failing)| failing.is_none());
             health_answer(request, if up { 200 } else { 503 }, &checks_body(&checks))
@@ -277,6 +277,19 @@ async fn route(
         None => ManagementSpan::Route("/*"),
     };
     (response, taken)
+}
+
+/// `KeycloakClusterReadyHealthCheck`: the `Failing since` datum while this node is on the losing side of a partition.
+/// Without a channel (the default) the node is alone and healthy.
+fn cluster_failing() -> Option<String> {
+    static FAILING_SINCE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let healthy = crate::caches::channel::healthy()?;
+    let mut since = FAILING_SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    if healthy {
+        *since = None;
+        return None;
+    }
+    Some(since.get_or_insert_with(crate::logging::timestamp).clone())
 }
 
 /// The router's 404 page; the oracle's HEAD answers to unknown paths carry no headers.

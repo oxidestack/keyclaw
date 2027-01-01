@@ -1857,6 +1857,8 @@ impl<'a> Run<'a> {
                 }));
             }
         }
+        // Whatever ends the start from here, a node that joined the cluster leaves it.
+        let _leaving = LeaveCluster(&runtime);
         if let Err(code) = runtime.block_on(crate::storage::bootstrap(&self.config)) {
             return Ok(code);
         }
@@ -2329,6 +2331,15 @@ impl Drop for BoundedRuntime {
             runtime.shutdown_timeout(RUNTIME_STOP_TIMEOUT);
             crate::cli::launcher::trace_phase("runtime-stopped");
         }
+    }
+}
+
+/// Closes the node's cluster channel when the command returns; [`crate::server::run`] has done it on an ordinary stop.
+struct LeaveCluster<'a>(&'a BoundedRuntime);
+
+impl Drop for LeaveCluster<'_> {
+    fn drop(&mut self) {
+        self.0.block_on(crate::caches::channel::stop());
     }
 }
 

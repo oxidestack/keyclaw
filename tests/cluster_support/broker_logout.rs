@@ -178,7 +178,7 @@ impl Admin {
 
 fn create_realms(node: &Node) {
     let own = match node.kind {
-        Kind::Oracle => "http://localhost:8080".to_owned(),
+        Kind::Oracle | Kind::Member => "http://localhost:8080".to_owned(),
         Kind::Rs => format!("http://127.0.0.1:{}", node.http_port),
     };
     let provider = json!({

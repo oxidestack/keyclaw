@@ -168,7 +168,7 @@ pub(crate) fn initialize_empty(config: &Config) -> bool {
 }
 
 /// The driver's message for an error, as pgjdbc words it where the two differ.
-fn driver_message(e: &tokio_postgres::Error) -> String {
+pub(crate) fn driver_message(e: &tokio_postgres::Error) -> String {
     if let Some(db) = e.as_db_error() {
         return format!("{}: {}", db.severity(), db.message());
     }
@@ -246,6 +246,19 @@ pub(crate) async fn connect(ds: &Datasource) -> Result<pool::Connection, Failure
         }
         Err(e) => Err(acquisition_failure(&e)),
     }
+}
+
+/// The cache container's start, on the first session that needs it: the node joins the cluster when
+/// [`crate::caches::channel::OPTION`] says so; otherwise only the pool sees it ([`pool::cache_container_start`]).
+pub(crate) async fn start_cache_container(config: &Config, ds: &Datasource) -> Result<(), Failure> {
+    if crate::caches::channel::enabled(config) {
+        return crate::caches::channel::start(config, ds)
+            .await
+            .map_err(Failure);
+    }
+    pool::cache_container_start(clustered(config))
+        .await
+        .map_err(|e| acquisition_failure(&e))
 }
 
 /// The embedded caches are clustered (`cache=ispn`, the production default): their container's start uses the pool.
@@ -1035,9 +1048,9 @@ pub async fn bootstrap(config: &Config) -> Result<String, Failure> {
     let tag = match DbLock::acquire(&ds, DATABASE_LOCK).await {
         Ok(lock) => {
             // `migrateModel`'s first cache use starts the container, holding the lock and the session.
-            let tag = match pool::cache_container_start(clustered(config)).await {
+            let tag = match start_cache_container(config, &ds).await {
                 Ok(()) => migrate_model(&client, &q).await,
-                Err(e) => Err(acquisition_failure(&e)),
+                Err(e) => Err(e),
             };
             lock.release().await.and(tag)
         }

@@ -143,7 +143,10 @@ impl Datasource {
         {
             ds.inner.password = Some(p);
         }
-        ds.inner.schema = config.value("db-schema").filter(|s| !s.is_empty());
+        ds.inner.schema = config
+            .value("db-schema")
+            .filter(|s| !s.is_empty())
+            .map(schema_name);
         ds.inner.pool = PoolSizes::from_config(config);
         Ok(ds.inner)
     }
@@ -185,6 +188,16 @@ impl Datasource {
             Some(s) => format!("{}.", quote_identifier(s)),
             None => String::new(),
         }
+    }
+}
+
+/// The schema `db-schema` names. Keycloak writes the name unquoted, so PostgreSQL folds its case; one with a dash is
+/// quoted (Liquibase's `PRESERVE_SCHEMA_CASE`, which Keycloak sets for it) and keeps it.
+fn schema_name(option: String) -> String {
+    if option.contains('-') {
+        option
+    } else {
+        option.to_ascii_lowercase()
     }
 }
 
@@ -473,5 +486,8 @@ mod tests {
         assert_eq!(quote_identifier("kc_schema"), "kc_schema");
         assert_eq!(quote_identifier("my-schema"), "\"my-schema\"");
         assert_eq!(quote_identifier("Upper"), "\"Upper\"");
+        // `--db-schema=KEYCLOAK` is the schema `CREATE SCHEMA KEYCLOAK` makes.
+        assert_eq!(schema_name("KEYCLOAK".into()), "keycloak");
+        assert_eq!(schema_name("Keycloak-T".into()), "Keycloak-T");
     }
 }
