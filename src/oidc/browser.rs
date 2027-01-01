@@ -3500,6 +3500,8 @@ pub(crate) async fn user_note_writes_flag(
     crate::json::write_map(&notes, &mut notes_json);
     let started = data["started"].as_i64().unwrap_or(0);
     let rewritten = crate::json::ObjectWriter::new()
+        .str("brokerSessionId", data["brokerSessionId"].as_str())
+        .str("brokerUserId", data["brokerUserId"].as_str())
         .str("ipAddress", data["ipAddress"].as_str())
         .str("authMethod", data["authMethod"].as_str())
         .raw(
