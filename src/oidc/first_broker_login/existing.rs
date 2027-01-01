@@ -802,7 +802,10 @@ async fn passkey_action(
             attempted(run, e, message);
             return Ok(None);
         }
-        passkeys::Action::Failed(case) => (case, None),
+        passkeys::Action::Failed(case) => {
+            crate::stack::debug_boxed(|| log_attempted_failure(run)).await?;
+            (case, None)
+        }
         passkeys::Action::FailedUser(case, user) => {
             crate::stack::debug_boxed(|| failed_passkey_user(run, &user)).await?;
             (case, Some(*user))
@@ -870,6 +873,56 @@ fn attempted(run: &mut Run<'_>, e: &Execution, message: Option<&'static str>) {
     run.challenge_once |= email;
     run.pending_error = message;
     super::selection::mark_attempted(run, &e.id);
+}
+
+/// `AuthenticationProcessor.logFailure` of a failure that names no user itself: in a brute-force realm, one failure of
+/// the flow's user, else of the attempted username's (`lookupUserForBruteForceLog`). A username two users answer to
+/// escapes as the `ModelDuplicateException`, also one left by an earlier request.
+async fn log_attempted_failure(run: &mut Run<'_>) -> Result<(), String> {
+    let realm = run.realm;
+    if !attack_detection::brute_force_protected(realm) {
+        return Ok(());
+    }
+    let user_id = match (&run.state.user_id, &run.tab.attempted_username) {
+        (Some(id), _) => id.clone(),
+        (None, Some(name)) => {
+            let found =
+                crate::stack::debug_boxed(|| crate::oidc::password::find_user(realm, name)).await;
+            match found {
+                Ok(Ok(Some(u))) => u.id,
+                Ok(Ok(None)) => return Ok(()),
+                Ok(Err(())) => {
+                    return Err(super::plain_exception(
+                        "ModelDuplicateException: more than one user with the email",
+                    ));
+                }
+                Err(crate::users::UserError::Duplicate(d)) => {
+                    return Err(super::plain_exception(&d.to_string()));
+                }
+                Err(crate::users::UserError::Failed(e)) => return Err(e),
+            }
+        }
+        (None, None) => return Ok(()),
+    };
+    crate::stack::debug_boxed(|| log_failure(run, &user_id)).await
+}
+
+/// `logFailure` right after an `ldap` import of `username` was refused for its email: Keycloak's import has added the
+/// local user by then, this second lookup of the request finds it, and the failure counted for it keeps it: the
+/// username as the only attribute, no federation link.
+async fn log_refused_import_failure(run: &mut Run<'_>, username: &str) -> Result<(), String> {
+    let realm = run.realm;
+    if !attack_detection::brute_force_protected(realm) {
+        return Ok(());
+    }
+    let id = crate::crypto::uuid_v4();
+    let name = crate::user_profile::java_lower(username);
+    let writes = crate::stack::debug_boxed(|| {
+        super::new_user_writes(realm, &id, &name, None, None, None, None)
+    })
+    .await?;
+    crate::stack::debug_boxed(|| crate::store::backend().execute(&writes)).await?;
+    crate::stack::debug_boxed(|| log_failure(run, &id)).await
 }
 
 /// `IdentityProviderBean.getLinkedBrokerAliases` of `user_id`: `None` when every provider is offered.
@@ -1090,15 +1143,7 @@ pub(super) async fn lookup_user(
     if username.is_empty() {
         run.event.error("user_not_found");
         // `failureChallenge`: `logFailure` of an earlier attempted username.
-        if let Some(name) = run.tab.attempted_username.clone()
-            && let Ok(Some(u)) =
-                crate::stack::debug_boxed(|| crate::oidc::password::find_user(realm, &name)).await?
-        {
-            crate::stack::debug_boxed(|| {
-                attack_detection::failed_login_after(realm, run.request, &u.id, run.event)
-            })
-            .await?;
-        }
+        crate::stack::debug_boxed(|| log_attempted_failure(run)).await?;
         return Ok(Err(("username", invalid)));
     }
     let username = username.trim();
@@ -1106,12 +1151,14 @@ pub(super) async fn lookup_user(
     run.tab.attempted_username = Some(username.to_owned());
     // `getUserFromForm`'s `catch (ModelDuplicateException)`: two local users with the email, or an `ldap` import's
     // duplicate (logged), then `setDuplicateUserChallenge` by the exception's field.
+    let mut refused_import = false;
     let found =
         match crate::stack::debug_boxed(|| crate::oidc::password::find_user(realm, username)).await
         {
             Ok(found) => found.map_err(|()| crate::users::Duplicate::Email),
             Err(crate::users::UserError::Duplicate(d)) => {
                 crate::ldap::log_model_duplicate(&d);
+                refused_import = d.field == crate::users::Duplicate::Email;
                 Err(d.field)
             }
             Err(crate::users::UserError::Failed(e)) => return Err(e),
@@ -1125,19 +1172,16 @@ pub(super) async fn lookup_user(
         }
         Err(crate::users::Duplicate::Email) => {
             run.event.error("email_in_use");
+            if refused_import {
+                crate::stack::debug_boxed(|| log_refused_import_failure(run, username)).await?;
+            }
             return Ok(Err(("global", "emailExistsMessage")));
         }
         Err(crate::users::Duplicate::Username) => {
             run.event.error("username_in_use");
-            // `failureChallenge`: `logFailure` looks the attempted username up again, in a brute-force realm, and the
-            // duplicate escapes to `handleBrowserException` (`AuthenticationManager.lookupUserForBruteForceLog`).
-            if attack_detection::brute_force_protected(realm)
-                && let Err(crate::users::UserError::Duplicate(d)) =
-                    crate::stack::debug_boxed(|| crate::oidc::password::find_user(realm, username))
-                        .await
-            {
-                return Err(super::plain_exception(&d.to_string()));
-            }
+            // `failureChallenge`: `logFailure` looks the attempted username up again, and the duplicate escapes to
+            // `handleBrowserException`.
+            crate::stack::debug_boxed(|| log_attempted_failure(run)).await?;
             return Ok(Err(("global", "usernameExistsMessage")));
         }
     };
@@ -1397,7 +1441,7 @@ fn setup_required(
 /// credential.
 pub(super) async fn webauthn_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     let user = second_factor_user(run, &e.id).await?;
-    let response = webauthn_page(run, &e.id, Some(&user), false, None).await;
+    let response = webauthn_page(run, &e.id, Some(&user), false, None, None).await;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -1411,7 +1455,8 @@ pub(super) async fn passwordless_form(
     e: &Execution,
     user: Option<&User>,
 ) -> Result<Walked, String> {
-    let response = crate::stack::debug_boxed(|| webauthn_page(run, &e.id, user, true, None)).await;
+    let response =
+        crate::stack::debug_boxed(|| webauthn_page(run, &e.id, user, true, None, None)).await;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -1429,6 +1474,9 @@ pub(super) async fn passwordless_action(
     let posted = Params(crate::oidc::form(run.request));
     let user = crate::stack::debug_boxed(|| flow_user(run)).await?;
     attempted_typed_username(run, &posted);
+    // `processAction` lists the selections before the authenticator runs, which may give the flow its user.
+    let another_way =
+        crate::stack::debug_boxed(|| super::selection::show_try_another_way(run, &e.id)).await?;
     let outcome = crate::stack::debug_boxed(|| {
         passkeys::passwordless_action(
             run.request,
@@ -1456,9 +1504,17 @@ pub(super) async fn passwordless_action(
             (case, Some(*user))
         }
     };
-    let response =
-        crate::stack::debug_boxed(|| webauthn_page(run, &e.id, user.as_ref(), true, Some(case)))
-            .await;
+    let response = crate::stack::debug_boxed(|| {
+        webauthn_page(
+            run,
+            &e.id,
+            user.as_ref(),
+            true,
+            Some(case),
+            Some(another_way),
+        )
+    })
+    .await;
     Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
@@ -1472,6 +1528,7 @@ async fn webauthn_page(
     user: Option<&User>,
     passwordless: bool,
     error: Option<&'static str>,
+    another_way: Option<bool>,
 ) -> Response {
     use crate::oidc::login_actions::passkeys;
     let attributes = if error.is_some() {
@@ -1487,6 +1544,9 @@ async fn webauthn_page(
         Page::LoginWebauthn
     };
     super::form_page(run, execution, page, |forms| {
+        if let Some(shown) = another_way {
+            forms.auth.show_try_another_way_link = shown;
+        }
         forms.attributes.extend(attributes);
         if let Some(username) = username {
             forms.auth = AuthView {
@@ -1534,7 +1594,7 @@ pub(super) async fn webauthn_action(
             Ok(None)
         }
         passkeys::Action::Failed(case) | passkeys::Action::FailedUser(case, _) => {
-            let response = webauthn_page(run, &e.id, Some(&user), false, Some(case)).await;
+            let response = webauthn_page(run, &e.id, Some(&user), false, Some(case), None).await;
             Ok(Some(Challenge {
                 execution: e.id.clone(),
                 response,
