@@ -915,11 +915,15 @@ pub fn attached_scopes<'a>(
     default: bool,
 ) -> Vec<(&'a str, &'a str)> {
     let accepted = accepted_protocols(client);
+    let removed = crate::realm::scope_cache::read(&client.id, default, |id| {
+        target.client_scope(id).is_some()
+    });
     client
         .scopes
         .iter()
         .filter(|(_, d)| *d == default)
         .filter_map(|(id, _)| target.client_scope(id))
+        .chain(removed.iter().filter_map(|id| target.client_scope(id)))
         .filter(|s| s.protocol.as_deref().is_some_and(|p| accepted.contains(&p)))
         .map(|s| (s.id.as_str(), s.name.as_str()))
         .collect()

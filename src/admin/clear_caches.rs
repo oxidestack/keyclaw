@@ -43,7 +43,10 @@ pub async fn handle(
         return r;
     }
     match resource {
-        "clear-realm-cache" => super::cache_residency::clear_realms(),
+        "clear-realm-cache" => {
+            super::cache_residency::clear_realms();
+            crate::realm::scope_cache::clear();
+        }
         "clear-user-cache" => {
             super::cache_residency::clear_users();
             // `UserCache.clear()`: the next load of an imported LDAP user validates it again.

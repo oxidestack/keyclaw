@@ -89,10 +89,14 @@ pub fn client_scopes<'a>(
     default: bool,
 ) -> BTreeMap<String, &'a ClientScope> {
     let mut map = BTreeMap::new();
-    for (id, is_default) in &client.scopes {
-        if *is_default != default {
-            continue;
-        }
+    let removed =
+        crate::realm::scope_cache::read(&client.id, default, |id| realm.client_scope(id).is_some());
+    let held = client
+        .scopes
+        .iter()
+        .filter(|(_, is_default)| *is_default == default)
+        .map(|(id, _)| id);
+    for id in held.chain(&removed) {
         if let Some(scope) = realm.client_scope(id)
             && accepted_protocol(client, scope)
         {
