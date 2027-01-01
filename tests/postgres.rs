@@ -2798,6 +2798,8 @@ enum TlsServer {
     /// TLS with `server-v1-nc.crt`, a version 1 certificate of `ca-nc.crt`, a root whose name constraints do not
     /// permit the server's name.
     ServerV1Constrained,
+    /// TLS with `<name>.crt` and `<name>.key` (see [`tls_review_certificates`]).
+    Leaf(&'static str),
 }
 
 /// TLS to PostgreSQL: each case's JDBC URL properties, the host it connects to (`name`: the
@@ -4087,6 +4089,202 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::ServerV1Constrained,
         false,
     ),
+    (
+        "anchor_noca_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-noca.crt",
+        "name",
+        TlsServer::Leaf("server-noca-v1"),
+        false,
+    ),
+    (
+        "anchor_noca_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-noca.crt",
+        "name",
+        TlsServer::Leaf("server-noca-v3"),
+        false,
+    ),
+    (
+        "anchor_kunosign_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-kunosign.crt",
+        "name",
+        TlsServer::Leaf("server-kunosign-v1"),
+        false,
+    ),
+    (
+        "anchor_kunosign_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-kunosign.crt",
+        "name",
+        TlsServer::Leaf("server-kunosign-v3"),
+        false,
+    ),
+    (
+        "anchor_nobc_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-nobc.crt",
+        "name",
+        TlsServer::Leaf("server-nobc-v1"),
+        false,
+    ),
+    (
+        "anchor_nobc_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-nobc.crt",
+        "name",
+        TlsServer::Leaf("server-nobc-v3"),
+        false,
+    ),
+    (
+        "anchor_noca_beside_ca_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/both-noca.crt",
+        "name",
+        TlsServer::Leaf("server-noca-v1"),
+        false,
+    ),
+    (
+        "anchor_noca_beside_ca_v3",
+        "?sslmode=verify-ca&sslrootcert={certs}/both-noca.crt",
+        "name",
+        TlsServer::Leaf("server-noca-v3"),
+        false,
+    ),
+    (
+        "anchor_noca_expired_v1",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-noca.crt",
+        "name",
+        TlsServer::Leaf("server-noca-expired-v1"),
+        false,
+    ),
+    (
+        "pinned_self_ca_false",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-noca.crt",
+        "name",
+        TlsServer::Leaf("pin-noca"),
+        false,
+    ),
+    (
+        "pinned_self_ca_true",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-ca.crt",
+        "name",
+        TlsServer::Leaf("pin-ca"),
+        false,
+    ),
+    (
+        "pinned_self_no_key_cert_sign",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-kunosign.crt",
+        "name",
+        TlsServer::Leaf("pin-kunosign"),
+        false,
+    ),
+    (
+        "pinned_signed_leaf",
+        "?sslmode=verify-full&sslrootcert={certs}/server.crt",
+        "name",
+        TlsServer::Leaf("server"),
+        false,
+    ),
+    (
+        "pinned_self_v1",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-v1.crt",
+        "name",
+        TlsServer::Leaf("pin-v1"),
+        false,
+    ),
+    (
+        "v1_future_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("server-v1-future"),
+        false,
+    ),
+    (
+        "cn_dots",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-dots"),
+        false,
+    ),
+    (
+        "cn_longer",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-longer"),
+        false,
+    ),
+    (
+        "cn_longest_first",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-longest_first"),
+        false,
+    ),
+    (
+        "cn_tie_last",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-tie_last"),
+        false,
+    ),
+    (
+        "cn_tie_first",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-tie_first"),
+        false,
+    ),
+    (
+        "cn_country",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-country"),
+        false,
+    ),
+    (
+        "cn_email",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-email"),
+        false,
+    ),
+    (
+        "cn_serial",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-serial"),
+        false,
+    ),
+    (
+        "cn_two_in_one",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-two_in_one"),
+        false,
+    ),
+    (
+        "cn_locality",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-locality"),
+        false,
+    ),
+    (
+        "cn_bmp",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("cn-bmp"),
+        false,
+    ),
+    (
+        "cn_dots_apache_verifier",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("cn-dots"),
+        false,
+    ),
+    (
+        "cn_two_in_one_apache_verifier",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("cn-two_in_one"),
+        false,
+    ),
     // Back to a server without TLS after every TLS set-up above.
     ("plain_again_prefer", "", "name", TlsServer::Plain, false),
     (
@@ -4240,6 +4438,11 @@ fn tls_signed_dated(dir: &Path, name: &str, cn: &str, ca: &str, start: &str, end
 /// Rewrites `<name>.crt` as a version 1 certificate (no extensions), signed again with `<ca>.key`: which version
 /// `openssl` itself writes depends on its release.
 fn tls_to_v1(dir: &Path, name: &str, ca: &str) {
+    tls_to_v1_named(dir, name, ca, None);
+}
+
+/// [`tls_to_v1`], with `subject` in place of the certificate's own when given.
+fn tls_to_v1_named(dir: &Path, name: &str, ca: &str, subject: Option<x509_cert::name::Name>) {
     use base64::Engine;
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     use x509_cert::der::{Decode, Encode, asn1::BitString};
@@ -4248,6 +4451,9 @@ fn tls_to_v1(dir: &Path, name: &str, ca: &str) {
     let mut cert = x509_cert::Certificate::from_der(&der).unwrap();
     cert.tbs_certificate.version = x509_cert::Version::V1;
     cert.tbs_certificate.extensions = None;
+    if let Some(subject) = subject {
+        cert.tbs_certificate.subject = subject;
+    }
     std::fs::write(dir.join("tbs.der"), cert.tbs_certificate.to_der().unwrap()).unwrap();
     let key = format!("{ca}.key");
     openssl(
@@ -4393,6 +4599,156 @@ fn tls_v1_certificates(dir: &Path, server: &str) {
             "pass:secret",
         ],
     );
+}
+
+/// A subject from its RDNs in DER order, each a set of `(attribute OID, string type, value bytes)`.
+fn tls_subject(rdns: &[&[(&str, x509_cert::der::Tag, &[u8])]]) -> x509_cert::name::Name {
+    use x509_cert::attr::AttributeTypeAndValue;
+    use x509_cert::der::asn1::{Any, ObjectIdentifier, SetOfVec};
+    use x509_cert::name::{RdnSequence, RelativeDistinguishedName};
+    let rdn = |attributes: &&[(&str, x509_cert::der::Tag, &[u8])]| {
+        let attributes: Vec<AttributeTypeAndValue> = attributes
+            .iter()
+            .map(|(oid, tag, value)| AttributeTypeAndValue {
+                oid: ObjectIdentifier::new_unwrap(oid),
+                value: Any::new(*tag, *value).unwrap(),
+            })
+            .collect();
+        RelativeDistinguishedName(SetOfVec::try_from(attributes).unwrap())
+    };
+    RdnSequence(rdns.iter().map(rdn).collect())
+}
+
+/// A self-signed certificate `<name>.crt` for `cn` with the extensions `ext` (a `-extfile` section).
+fn tls_self_signed(dir: &Path, name: &str, cn: &str, ext: &str) {
+    let (key, csr, crt, cnf) = (
+        format!("{name}.key"),
+        format!("{name}.csr"),
+        format!("{name}.crt"),
+        format!("{name}.ext"),
+    );
+    std::fs::write(dir.join(&cnf), ext).unwrap();
+    openssl(
+        dir,
+        &[
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            &key,
+            "-out",
+            &csr,
+            "-subj",
+            &format!("/CN={cn}"),
+        ],
+    );
+    openssl(
+        dir,
+        &[
+            "x509", "-req", "-in", &csr, "-signkey", &key, "-days", "2", "-extfile", &cnf, "-out",
+            &crt,
+        ],
+    );
+}
+
+/// The certificates of the anchor, pinned-certificate and common name cases: anchors that are no CA with a version 1
+/// and a version 3 server certificate each, self-signed server certificates a root file pins, and version 1 server
+/// certificates of the test CA with the subjects `PGjdbcHostnameVerifier` picks a common name from.
+fn tls_review_certificates(dir: &Path, server: &str) {
+    let san = std::fs::read_to_string(dir.join("ext.cnf")).unwrap();
+    let version_3 = ["-days", "2", "-extfile", "ext.cnf"];
+    for (anchor, ext) in [
+        ("noca", "basicConstraints=critical,CA:FALSE\n"),
+        (
+            "kunosign",
+            "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,digitalSignature\n",
+        ),
+        ("nobc", "subjectKeyIdentifier=hash\n"),
+    ] {
+        let name = format!("anchor-{anchor}");
+        // Two attributes, for the order the JDK prints a subject in. The JDK's message with it is recorded in the
+        // golden, so no word in it may read as a credential's name to gitleaks (`key`, `auth`, `token`).
+        let subject = format!("{anchor} anchor/O=test anchors");
+        tls_self_signed(dir, &name, &subject, ext);
+        let v1 = format!("server-{anchor}-v1");
+        tls_signed(dir, &v1, server, &name, &["-days", "2"]);
+        tls_to_v1(dir, &v1, &name);
+        let v3 = format!("server-{anchor}-v3");
+        tls_signed(dir, &v3, server, &name, &version_3);
+    }
+    let both = ["ca.crt", "anchor-noca.crt"]
+        .map(|f| std::fs::read_to_string(dir.join(f)).unwrap())
+        .concat();
+    std::fs::write(dir.join("both-noca.crt"), both).unwrap();
+    tls_signed_dated(
+        dir,
+        "server-noca-expired-v1",
+        server,
+        "anchor-noca",
+        "20200101000000Z",
+        "20200102000000Z",
+    );
+    tls_to_v1(dir, "server-noca-expired-v1", "anchor-noca");
+    for (name, ext) in [
+        ("pin-noca", "basicConstraints=critical,CA:FALSE\n"),
+        ("pin-ca", "basicConstraints=critical,CA:TRUE\n"),
+        (
+            "pin-kunosign",
+            "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,digitalSignature\n",
+        ),
+    ] {
+        tls_self_signed(dir, name, server, &format!("{ext}{san}"));
+    }
+    tls_self_signed(dir, "pin-v1", server, "subjectKeyIdentifier=hash\n");
+    tls_to_v1(dir, "pin-v1", "pin-v1");
+    tls_signed_dated(
+        dir,
+        "server-v1-future",
+        server,
+        "ca",
+        "20990101000000Z",
+        "20990102000000Z",
+    );
+    tls_to_v1(dir, "server-v1-future", "ca");
+
+    use x509_cert::der::Tag;
+    const CN: &str = "2.5.4.3";
+    let utf8 = Tag::Utf8String;
+    let host = server.as_bytes();
+    let longer = format!("longer-{server}");
+    let other = "x".repeat(server.len());
+    let bmp: Vec<u8> = server.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let cn_host: (&str, Tag, &[u8]) = (CN, utf8, host);
+    let dotted: (&str, Tag, &[u8]) = (CN, utf8, b"a.b.c.example.com");
+    let tie: (&str, Tag, &[u8]) = (CN, utf8, other.as_bytes());
+    let subjects: [(&str, &[&[(&str, Tag, &[u8])]]); 11] = [
+        ("dots", &[&[dotted], &[cn_host]]),
+        ("longer", &[&[(CN, utf8, longer.as_bytes())], &[cn_host]]),
+        ("longest_first", &[&[cn_host], &[(CN, utf8, b"x")]]),
+        ("tie_last", &[&[tie], &[cn_host]]),
+        ("tie_first", &[&[cn_host], &[tie]]),
+        (
+            "country",
+            &[&[("2.5.4.6", Tag::PrintableString, b"US"), cn_host]],
+        ),
+        (
+            "email",
+            &[&[("1.2.840.113549.1.9.1", Tag::Ia5String, b"a@b.c"), cn_host]],
+        ),
+        (
+            "serial",
+            &[&[("2.5.4.5", Tag::PrintableString, b"1"), cn_host]],
+        ),
+        ("two_in_one", &[&[(CN, utf8, b"aa.other"), cn_host]]),
+        ("locality", &[&[("2.5.4.7", utf8, b"x"), cn_host]]),
+        ("bmp", &[&[(CN, Tag::BmpString, &bmp)]]),
+    ];
+    for (name, rdns) in subjects {
+        let name = format!("cn-{name}");
+        tls_signed(dir, &name, server, "ca", &["-days", "2"]);
+        tls_to_v1_named(dir, &name, "ca", Some(tls_subject(rdns)));
+    }
 }
 
 /// The test's certificates in `dir`: a CA, a server certificate it signs for the DNS names `names` (no address, so
@@ -4565,6 +4921,7 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
     // A version 1 certificate names one host, in its CN: the name this run connects to (the container's on the
     // oracle's network, `localhost` from the host).
     tls_v1_certificates(dir, names[usize::from(!recording())]);
+    tls_review_certificates(dir, names[usize::from(!recording())]);
     // Readable by the oracle's user once copied into its container.
     for entry in std::fs::read_dir(dir).unwrap() {
         use std::os::unix::fs::PermissionsExt;
@@ -4662,6 +5019,10 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
             "ca.crt",
         ],
     );
+    let leaf;
+    if let TlsServer::Leaf(name) = server {
+        copy_server_files(pg, dir, &[&format!("{name}.crt"), &format!("{name}.key")]);
+    }
     let (cert, key) = match server {
         TlsServer::Expired => ("server-expired.crt", "server-expired.key"),
         TlsServer::NotYetValid => ("server-future.crt", "server-future.key"),
@@ -4673,6 +5034,10 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
         TlsServer::ServerV1Root => ("server-v1ca.crt", "server-v1ca.key"),
         TlsServer::ServerV1RootExpired => ("server-v1ca-expired.crt", "server-v1ca-expired.key"),
         TlsServer::ServerV1Issuer => ("server-v1mid.crt", "server-v1mid.key"),
+        TlsServer::Leaf(name) => {
+            leaf = (format!("{name}.crt"), format!("{name}.key"));
+            (leaf.0.as_str(), leaf.1.as_str())
+        }
         _ => ("server.crt", "server.key"),
     };
     let ca = if server == TlsServer::ClientCert {
@@ -4721,6 +5086,14 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
         "writing {hba_file}: {}",
         String::from_utf8_lossy(&written.stderr)
     );
+    // A server that cannot load the new files keeps its old certificate, whatever `SHOW` answers.
+    let not_reloaded = || {
+        let logs = docker(&["logs", &pg.name]);
+        String::from_utf8_lossy(&logs.stderr)
+            .matches("SSL configuration was not reloaded")
+            .count()
+    };
+    let refused_before = not_reloaded();
     pg.psql(
         "postgres",
         &format!("ALTER SYSTEM SET ssl_cert_file = '/etc/pg-tls/{cert}'"),
@@ -4758,6 +5131,11 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
     }
     // The reload reaches new backends through the postmaster; give it a moment past the settings' visibility.
     std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        not_reloaded(),
+        refused_before,
+        "the server did not load {cert}"
+    );
 }
 
 /// Whether the server's connections to `db` other than this query's use TLS: the distinct `pg_stat_ssl.ssl` values.

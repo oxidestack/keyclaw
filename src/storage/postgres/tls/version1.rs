@@ -11,7 +11,6 @@ use rustls::client::danger::HandshakeSignatureValid;
 use rustls::crypto::WebPkiSupportedAlgorithms;
 use rustls::pki_types::{CertificateDer, SubjectPublicKeyInfoDer};
 use rustls::{CertificateError, DigitallySignedStruct, Error};
-use x509_cert::der::oid::db::rfc4519::CN;
 use x509_cert::der::{Decode, Encode, Header, Reader, SliceReader};
 
 /// A certificate that is version 1 and nothing more: one that claims version 1 and carries extensions or unique
@@ -71,20 +70,9 @@ impl<'a> Version1<'a> {
         })
     }
 
-    /// Whether the most specific common name of the subject is `host`, as `PGjdbcHostnameVerifier` matches one: the
-    /// names of a certificate without subject alternative names. `*.` stands for one label.
-    pub(super) fn common_name_matches(&self, host: &str) -> bool {
-        let name = self
-            .cert
-            .tbs_certificate
-            .subject
-            .0
-            .iter()
-            .flat_map(|rdn| rdn.0.iter())
-            .filter(|attribute| attribute.oid == CN)
-            .last()
-            .and_then(|attribute| std::str::from_utf8(attribute.value.value()).ok());
-        name.is_some_and(|pattern| name_matches(host, pattern))
+    /// The subject, whose common names are the only names a certificate without extensions has.
+    pub(super) fn subject(&self) -> &x509_cert::name::Name {
+        &self.cert.tbs_certificate.subject
     }
 
     fn public_key(&self) -> Option<Vec<u8>> {
@@ -96,8 +84,8 @@ impl<'a> Version1<'a> {
     }
 }
 
-/// `PGjdbcHostnameVerifier.verifyHostName`.
-fn name_matches(host: &str, pattern: &str) -> bool {
+/// `PGjdbcHostnameVerifier.verifyHostName`: `*.` stands for one label.
+pub(super) fn name_matches(host: &str, pattern: &str) -> bool {
     let Some(suffix) = pattern.strip_prefix('*') else {
         return !pattern.contains('*') && host.eq_ignore_ascii_case(pattern);
     };
