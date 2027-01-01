@@ -2,7 +2,7 @@
 # gives the running Oracle Database container (kc1274-oracledb) four TLS endpoints (see below) and writes the client trust material under $1 (default /tmp/kc1290-tls). RUN ON A dc-pool STAND.
 #   2484 self-signed certificate (CN/SAN oracledb)        2485 certificate signed by the test CA
 #   2486 CA-signed, expired 2021-01-01                    2487 CA-signed for the name other.example
-# Needs docker (root), openssl; keytool comes from the Keycloak image. Remove with: docker rm -f -v kc1290-tls-{ss,ca,exp,mm}
+# Needs docker (a daemon the caller may use), openssl; keytool comes from the Keycloak image. Remove with: docker rm -f -v kc1290-tls-{ss,ca,exp,mm}
 set -eu
 exec 3>&2
 OUT=${1:-/tmp/kc1290-tls}
@@ -45,9 +45,11 @@ CNF
 openssl ca -batch -config ca.cnf -cert rootca.pem -keyfile rootca.key -in exp.csr -out exp-srv.pem \
   -startdate 20200101000000Z -enddate 20210101000000Z -extfile exp.ext
 chmod a+r *.key *.pem
-# client trust: PKCS12 truststores (password changeit), PEM wallets
-docker run --rm --user root -v "$OUT":/t --entrypoint keytool "$KC_IMG" -importcert -noprompt -alias ca -file /t/rootca.pem -keystore /t/trust-ca.p12 -storetype PKCS12 -storepass changeit
-docker run --rm --user root -v "$OUT":/t --entrypoint keytool "$KC_IMG" -importcert -noprompt -alias ss -file /t/ss.pem -keystore /t/trust-ss.p12 -storetype PKCS12 -storepass changeit
+# client trust: PKCS12 truststores (password changeit), PEM wallets. keytool runs as the caller, so that the stores are the
+# caller's own files and the `chmod` below needs no root.
+me=$(id -u):$(id -g)
+docker run --rm --user "$me" -v "$OUT":/t --entrypoint keytool "$KC_IMG" -importcert -noprompt -alias ca -file /t/rootca.pem -keystore /t/trust-ca.p12 -storetype PKCS12 -storepass changeit
+docker run --rm --user "$me" -v "$OUT":/t --entrypoint keytool "$KC_IMG" -importcert -noprompt -alias ss -file /t/ss.pem -keystore /t/trust-ss.p12 -storetype PKCS12 -storepass changeit
 mkdir -p wallet-sso && printf 'not a wallet' > wallet-sso/cwallet.sso
 mkdir -p wallet-ca wallet-ss && cp rootca.pem wallet-ca/ewallet.pem && cp ss.pem wallet-ss/ewallet.pem
 chmod -R a+rX "$OUT"
