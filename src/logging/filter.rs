@@ -275,6 +275,11 @@ pub const ALIASES: &[(&str, &[&str])] = &[
     // Liquibase's own category: the migration summary (`UPDATE SUMMARY`, Liquibase's DEBUG) is logged by the storage
     // layer under [`MIGRATION_TARGET`], so `--log-level=liquibase:debug` selects it as on Keycloak.
     ("liquibase", &[MIGRATION_TARGET]),
+    // JGroups' transport: the crate's warning of a refused inbound connection (`JGRP000006`), through `log`.
+    (
+        "org.jgroups.protocols.TCP",
+        &["jgroups::transport::tcp::server"],
+    ),
 ];
 
 /// The target the storage layer logs the migration summary under (`storage::MIGRATION`).

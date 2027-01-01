@@ -17,7 +17,10 @@ use jgroups::stack::{BoxFuture, ProtocolStack};
 use jgroups::wire::address::Address;
 use jgroups::wire::view::View;
 
+use tokio::sync::watch;
+
 use super::jdbc_ping::{self, ClusterHealth};
+use super::mtls;
 use crate::config::{Config, caches};
 use crate::logging::{self, Level, Record};
 use crate::storage::postgres::url::Datasource;
@@ -41,6 +44,8 @@ const CLUSTER_LOG: &str = "org.infinispan.CLUSTER";
 struct Member {
     channel: JChannel,
     health: ClusterHealth,
+    /// `None` without mTLS.
+    certificates: Option<mtls::Manager>,
 }
 
 static MEMBER: RwLock<Option<Arc<Member>>> = RwLock::new(None);
@@ -73,14 +78,6 @@ pub fn check(config: &Config) -> Result<(), Vec<String>> {
             "needs cache-stack=jdbc-ping: keyclaw does not run the stack '{stack}' yet"
         ));
     }
-    let mtls = config.mapped_value("cache-embedded-mtls-enabled");
-    if mtls.is_none_or(|v| !v.trim().eq_ignore_ascii_case("false")) {
-        return refused(
-            "needs cache-embedded-mtls-enabled=false, here and on every other node: keyclaw does not encrypt the \
-             cluster's connections yet"
-                .to_owned(),
-        );
-    }
     match config.value("db").as_deref() {
         Some("postgres") => Ok(()),
         db => refused(format!(
@@ -98,6 +95,9 @@ pub async fn start(config: &Config, ds: &Datasource) -> Result<(), Vec<String>> 
         return Ok(());
     }
     let qualifier = ds.qualifier();
+    // The certificate first, as the oracle's providers start before its channel: a row that cannot be read ends the
+    // start before anything is written.
+    let tls = mtls::open(config, &qualifier).await?;
     let address = super::address::prepare(&qualifier, CLUSTER)
         .await
         .map_err(|e| vec![e])?;
@@ -109,13 +109,19 @@ pub async fn start(config: &Config, ds: &Datasource) -> Result<(), Vec<String>> 
     };
     let table = format!("{qualifier}JGROUPS_PING");
     let stack = stack(properties(config), &table, Arc::new(super::table::Postgres));
-    let channel = JChannel::builder(stack.map_err(failed)?)
+    let mut builder = JChannel::builder(stack.map_err(failed)?)
         .name(super::node_name())
-        .address_generator(move |_| address.clone())
-        .build()
-        .await
-        .map_err(|e| failed(e.to_string()))?;
-    channel.gms().add_membership_listener(Arc::new(LogViews));
+        .address_generator(move |_| address.clone());
+    if let Some(tls) = &tls {
+        logging::info(CONFIGURATOR, "main", "JGroups Encryption enabled (mTLS).");
+        builder = builder.socket_factory(tls.sockets());
+    }
+    let channel = builder.build().await.map_err(|e| failed(e.to_string()))?;
+    let (views, viewed) = watch::channel(None);
+    channel
+        .gms()
+        .add_membership_listener(Arc::new(Views(views)));
+    let certificates = tls.map(|tls| tls.start(viewed));
     logging::info(
         CLUSTER_LOG,
         "main",
@@ -123,6 +129,9 @@ pub async fn start(config: &Config, ds: &Datasource) -> Result<(), Vec<String>> 
     );
     if let Err(e) = channel.connect(CLUSTER).await {
         channel.close().await;
+        if let Some(certificates) = &certificates {
+            certificates.stop();
+        }
         return Err(vec![
             "Unable to start JGroups Channel".to_owned(),
             e.to_string(),
@@ -140,6 +149,7 @@ pub async fn start(config: &Config, ds: &Datasource) -> Result<(), Vec<String>> 
     *MEMBER.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Member {
         channel,
         health: ClusterHealth::default(),
+        certificates,
     }));
     Ok(())
 }
@@ -165,6 +175,9 @@ pub async fn stop() {
             thread_id: 0,
             message: "The JGroups channel did not close in time; the next coordinator removes this node's discovery row.",
         });
+    }
+    if let Some(certificates) = &member.certificates {
+        certificates.stop();
     }
 }
 
@@ -251,10 +264,11 @@ fn stack(
     Ok(stack)
 }
 
-/// Infinispan's record of every view (`JGroupsTransport.receiveClusterView`).
-struct LogViews;
+/// Infinispan's record of every view (`JGroupsTransport.receiveClusterView`), and the view's news for the certificate's
+/// manager.
+struct Views(watch::Sender<mtls::Coordinator>);
 
-impl MembershipListener for LogViews {
+impl MembershipListener for Views {
     fn view_accepted<'a>(
         &'a self,
         view: &'a View,
@@ -273,6 +287,11 @@ impl MembershipListener for LogViews {
             ),
         };
         logging::info(CLUSTER_LOG, "jgroups", &text);
+        let coordinates = view
+            .members
+            .first()
+            .is_some_and(|first| first.print_name() == super::node_name());
+        self.0.send_replace(Some(coordinates));
         Box::pin(std::future::ready(()))
     }
 }
@@ -304,17 +323,14 @@ mod tests {
             ..Config::default()
         };
         let on = (OPTION, "true");
-        let plain = ("cache-embedded-mtls-enabled", "false");
         assert!(!enabled(&config(&[("db", "postgres")])), "off by default");
         assert!(!enabled(&config(&[on, ("cache", "local")])));
         assert_eq!(check(&config(&[("db", "mysql")])), Ok(()));
+        let plain = ("cache-embedded-mtls-enabled", "false");
+        assert_eq!(check(&config(&[on, ("db", "postgres")])), Ok(()));
         assert_eq!(check(&config(&[on, plain, ("db", "postgres")])), Ok(()));
         for (options, needs) in [
-            (
-                &[on, ("db", "postgres")][..],
-                "cache-embedded-mtls-enabled=false",
-            ),
-            (&[on, plain, ("db", "mysql")], "db=postgres"),
+            (&[on, ("db", "mysql")][..], "db=postgres"),
             (
                 &[on, plain, ("db", "postgres"), ("cache-stack", "tcp")],
                 "cache-stack=jdbc-ping",

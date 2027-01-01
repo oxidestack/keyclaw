@@ -50,7 +50,10 @@ pub(super) fn set_max_level(filter: &filter::Filter) {
 /// Whether a record of `level` from `target`, printed as `alias`, passes: the alias category's own level
 /// (`--log-level=org.hibernate:debug`) or the target's (`--log-level=org.hibernate.SQL:debug` compiles to the targets).
 fn passes(filter: &filter::Filter, level: Level, alias: &str, target: &str) -> bool {
-    filter.enabled(level, alias) || filter.enabled(level, target)
+    // JGroups' module is not a category an operator sets: its records are the Java class's alone, so that a category
+    // turned down turns them down.
+    filter.enabled(level, alias)
+        || (!target.starts_with("jgroups::") && filter.enabled(level, target))
 }
 
 /// Logs a statement record of `target` at `level` under its alias category, when [`passes`]; `text` is built only then.
@@ -160,6 +163,34 @@ mod tests {
         );
         assert_eq!(filter::alias_of("tokio_postgres::connection"), None);
         assert_eq!(filter::alias_of("hyper::proto"), None);
+    }
+
+    /// JGroups' warning of a refused connection is a `log` record of the crate's module, printed under the Java
+    /// class's category at the default levels (`tests/cluster.rs` reads it from a node).
+    #[test]
+    fn a_refused_connection_is_printed_under_jgroups_category() {
+        let target = "jgroups::transport::tcp::server";
+        assert_eq!(filter::alias_of(target), Some("org.jgroups.protocols.TCP"));
+        let default = filter_of(Level::Info, &[]);
+        assert!(passes(
+            &default,
+            Level::Warn,
+            "org.jgroups.protocols.TCP",
+            target
+        ));
+        assert!(!passes(
+            &default,
+            Level::Trace,
+            "org.jgroups.protocols.TCP",
+            target
+        ));
+        let quiet = filter_of(Level::Info, &[("org.jgroups", Level::Error)]);
+        assert!(!passes(
+            &quiet,
+            Level::Warn,
+            "org.jgroups.protocols.TCP",
+            target
+        ));
     }
 
     #[test]

@@ -208,6 +208,56 @@ impl Drop for RsProcess {
     }
 }
 
+/// A key store and a trust store for one self-signed certificate, made with the oracle image's `keytool`; the
+/// directory goes when they drop.
+pub struct Stores(PathBuf);
+
+impl Stores {
+    pub fn make() -> Stores {
+        // Under the build directory: a Docker VM (as on macOS) does not share the system's temporary directory.
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(unique("stores"));
+        std::fs::create_dir_all(&dir).expect("a directory for the stores");
+        // The image's user is not the test's.
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o777))
+            .expect("permissions");
+        let stores = Stores(dir.canonicalize().expect("the stores' directory"));
+        let mount = format!("{}:/stores", stores.0.display());
+        let script = "set -e; cd /stores; \
+            keytool -genkeypair -alias jgroups -keyalg RSA -keysize 2048 -validity 30 -dname CN=jgroups \
+              -storetype pkcs12 -keystore keys.p12 -storepass password; \
+            keytool -exportcert -alias jgroups -keystore keys.p12 -storepass password -file crt.der; \
+            keytool -importcert -noprompt -alias jgroups -file crt.der -storetype pkcs12 -keystore trust.p12 \
+              -storepass password; \
+            chmod 644 keys.p12 trust.p12";
+        let name = unique("keytool");
+        docker_ok(&[
+            "run",
+            "--rm",
+            "--name",
+            &name,
+            "-v",
+            &mount,
+            "--entrypoint",
+            "sh",
+            oracle_image(),
+            "-c",
+            script,
+        ]);
+        stores
+    }
+
+    /// `docker run` arguments that put the stores at `/stores`.
+    pub fn mounts(&self) -> [String; 2] {
+        ["-v".to_owned(), format!("{}:/stores:ro", self.0.display())]
+    }
+}
+
+impl Drop for Stores {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// One server of the cluster, reached from the host on `http_port` and `management_port` (0 when it has none).
 pub struct Node {
     pub kind: Kind,
@@ -232,6 +282,11 @@ impl Node {
             }
             Process::Rs(_) => self.stdout.lock().unwrap().clone(),
         }
+    }
+
+    /// The host's port for a container port that the node was started with `-p` for.
+    pub fn published_port(&self, container_port: &str) -> u16 {
+        published(&self.name, container_port)
     }
 
     pub fn request(&self, method: &str, path: &str, form: &[(&str, &str)]) -> Reply {
@@ -307,9 +362,9 @@ impl Cluster {
         }
         for (i, kind) in kinds.iter().enumerate() {
             let node = match kind {
-                Kind::Oracle => cluster.start_oracle(i, options),
+                Kind::Oracle => cluster.start_oracle(i, options, &[]),
                 Kind::Rs => cluster.start_rs(i),
-                Kind::Member => cluster.start_member(i, options),
+                Kind::Member => cluster.start_member(i, options, &[]),
             };
             cluster.nodes.push(node);
         }
@@ -350,13 +405,45 @@ impl Cluster {
         }
     }
 
-    fn start_oracle(&self, index: usize, options: &[&str]) -> Node {
-        let mut arguments = vec![oracle_image(), "start", "--optimized"];
-        arguments.extend(options);
-        self.start_container(index, Kind::Oracle, &[], &arguments)
+    /// One more node, with options of its own: the cluster's nodes need not agree.
+    pub fn add(&mut self, kind: Kind, options: &[&str]) {
+        self.add_with(kind, options, &[]);
     }
 
-    fn start_member(&self, index: usize, options: &[&str]) -> Node {
+    /// [`Cluster::add`] with `mounts` (`docker run` arguments) on the node's container.
+    pub fn add_with(&mut self, kind: Kind, options: &[&str], mounts: &[&str]) {
+        let index = self.nodes.len();
+        let node = match kind {
+            Kind::Oracle => self.start_oracle(index, options, mounts),
+            Kind::Rs => self.start_rs(index),
+            Kind::Member => self.start_member(index, options, mounts),
+        };
+        self.nodes.push(node);
+    }
+
+    /// `count` members started at the same moment.
+    pub fn add_members_together(&mut self, count: usize, options: &[&str]) {
+        let first = self.nodes.len();
+        let cluster = &*self;
+        let nodes = std::thread::scope(|scope| {
+            let started: Vec<_> = (first..first + count)
+                .map(|index| scope.spawn(move || cluster.start_member(index, options, &[])))
+                .collect();
+            started
+                .into_iter()
+                .map(|node| node.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect::<Vec<_>>()
+        });
+        self.nodes.extend(nodes);
+    }
+
+    fn start_oracle(&self, index: usize, options: &[&str], run: &[&str]) -> Node {
+        let mut arguments = vec![oracle_image(), "start", "--optimized"];
+        arguments.extend(options);
+        self.start_container(index, Kind::Oracle, run, &arguments)
+    }
+
+    fn start_member(&self, index: usize, options: &[&str], run: &[&str]) -> Node {
         let binary = match std::env::var("KEYCLOAK_RS_CLUSTER_BIN") {
             Ok(path) => path,
             Err(_) if cfg!(target_os = "linux") => env!("CARGO_BIN_EXE_keyclaw").to_owned(),
@@ -374,7 +461,8 @@ impl Cluster {
             "-e".to_owned(),
             "KC_RUN_IN_CONTAINER=true".to_owned(),
         ];
-        let mounts: Vec<&str> = mounts.iter().map(String::as_str).collect();
+        let mut mounts: Vec<&str> = mounts.iter().map(String::as_str).collect();
+        mounts.extend(run);
         // `exec`: the server is process 1 and gets `docker stop`'s SIGTERM.
         let script = "cd /opt/keycloak && mkdir -p data lib/quarkus providers themes && exec bin/kc.sh \"$@\"";
         let mut arguments = vec![MEMBER_IMAGE, "sh", "-c", script, "kc.sh", "start"];
