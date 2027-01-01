@@ -2666,39 +2666,6 @@ pub fn browser_logout(
     ))
 }
 
-/// The user sessions whose state is `LOGGING_OUT` (`UserSessionModel.setState`): set by a browser logout that went
-/// to the brokering provider, read by `logout_response`. Kept beside the session store, as upstream keeps the state
-/// in the session's cache entry.
-fn logging_out() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
-    static SET: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-        std::sync::OnceLock::new();
-    SET.get_or_init(Default::default)
-}
-
-/// `userSession.setState(LOGGING_OUT)`.
-pub fn set_logging_out(session_id: &str) {
-    logging_out()
-        .lock()
-        .expect("logging out")
-        .insert(session_id.to_owned());
-}
-
-/// `userSession.getState() == LOGGING_OUT`.
-pub fn is_logging_out(session_id: &str) -> bool {
-    logging_out()
-        .lock()
-        .expect("logging out")
-        .contains(session_id)
-}
-
-/// The user session is gone: its state with it.
-pub fn forget_logging_out(session_id: &str) {
-    logging_out()
-        .lock()
-        .expect("logging out")
-        .remove(session_id);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

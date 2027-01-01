@@ -106,3 +106,27 @@ fn one_oracle_logout_across_a_restart() {
         logout_flow("outr", &kinds, Between::Restart, "logout-across-restart");
     }
 }
+
+/// keycloak-rs keeps the logout session (`authenticationSessions`) in one node's memory, so across nodes the
+/// provider's return has no redirect URI and ends on the "You are logged out" page, where the oracle pair redirects
+/// (`docs/divergences.md`). Everything else, the user session's state first, is the oracle's.
+#[test]
+fn two_rs_logout_across_nodes() {
+    if !enabled("two_rs_logout_across_nodes") {
+        return;
+    }
+    let mut cluster = Cluster::start("out2rs", &[Kind::Rs, Kind::Rs]);
+    let actual = broker_logout::flow(&mut cluster, Between::OtherNode);
+    let mut expected = cluster_support::golden("logout-across-nodes");
+    let after_restart = cluster_support::golden("logout-across-restart");
+    expected["03 provider's return"] = after_restart["03 provider's return"].clone();
+    assert_eq!(expected, actual, "actual:\n{actual:#}");
+}
+
+#[test]
+fn one_rs_logout_across_a_restart() {
+    if enabled("one_rs_logout_across_a_restart") {
+        let kinds = [Kind::Rs];
+        logout_flow("outrrs", &kinds, Between::Restart, "logout-across-restart");
+    }
+}

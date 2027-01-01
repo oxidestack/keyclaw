@@ -1143,7 +1143,7 @@ async fn logout_request(
             }
         }
     }
-    for s in sessions.iter().filter(|s| !idb::is_logging_out(&s.id)) {
+    for s in sessions.iter().filter(|s| !s.logging_out) {
         // `backchannelLogout(..., logoutBroker = false)`; a failure is the WARN line and the next session.
         if let Err(e) = browser::backchannel_logout_session_local(request, realm, s).await {
             log_warn(&format!(
@@ -1231,7 +1231,7 @@ async fn logout_response(
             "identityProviderUnexpectedErrorMessage",
         );
     };
-    if !idb::is_logging_out(&us.id) {
+    if !us.logging_out {
         return refuse(
             ev,
             "usersession in different state",
