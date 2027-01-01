@@ -5,7 +5,7 @@
 //! `fed_user_consent` and its `federated_user` index row store. keyclaw must leave the same rows. The flow and the
 //! rendering are the PostgreSQL suite's (`tests/swap/ldap_no_import_flow.rs`); the row queries are T-SQL.
 //!
-//! SQL Server and the oracle run on a dc-pool amd64 stand and the suite runs ON it (`ci/mssql-swap.sh`; the variables
+//! SQL Server and the oracle run on a dc-pool amd64 stand and the suite runs ON it (`ci/mssql-suites.sh`; the variables
 //! are in `tests/mssql/admin_harness.rs`), together with the LDAP sidecar (Docker, on the stand): the oracle runs on
 //! the host network, so both implementations dial the directory's published port on `127.0.0.1`. Opt-in with
 //! `KEYCLOAK_RS_SWAP=1`. With `KEYCLOAK_RS_DUMP=<dir>` the oracle's and keyclaw's rows and answers are written there as

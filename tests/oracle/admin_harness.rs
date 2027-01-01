@@ -2,7 +2,8 @@
 //! (`quay.io/keycloak/keycloak:26.5.3` with `ojdbc17` and `orai18n` in `providers/`, fetched by `tests/oracle/stand-setup.sh`,
 //! never into the repository) started by `docker run`, and keyclaw as a child process.
 //!
-//! Variables: `KEYCLOAK_RS_ORACLE=1`, `KEYCLOAK_RS_ORACLE_PORT` (the database, 1521 on the stand), `KEYCLOAK_RS_ORACLE_KC_PORT`
+//! Variables: `KEYCLOAK_RS_ORACLE=1`, `KEYCLOAK_RS_ORACLE_PORT` (the database's port on the stand, and on this host when
+//! it is tunnelled: the same number), `KEYCLOAK_RS_ORACLE_KC_PORT`
 //! (the oracle's HTTP port), `KEYCLOAK_RS_ORACLE_KC_PROVIDERS` (a directory with the two jars), and optionally
 //! `KEYCLOAK_RS_ORACLE_KC_SSH` (the ssh command that reaches the stand; unset, `docker` runs on this host, which is how the
 //! suite runs ON the stand, where a round trip costs nothing).
@@ -45,6 +46,14 @@ impl Db {
 
     pub fn name(&self) -> &str {
         &self.inner.name
+    }
+
+    /// The oracle's `KC_DB_URL` setting: the database as the stand sees it.
+    pub fn stand_url(&self) -> String {
+        format!(
+            "KC_DB_URL=jdbc:oracle:thin:@//127.0.0.1:{}/FREEPDB1",
+            self.inner.port
+        )
     }
 
     /// keyclaw's connection options.
@@ -225,7 +234,7 @@ pub fn oracle_full(
          -e KC_DB_USERNAME={} -e KC_DB_PASSWORD=kc {bootstrap} {image} start-dev --db=oracle --http-port={http} --http-management-port={} {}",
         workdir.map(|w| format!("-w {w}")).unwrap_or_default(),
         quote(providers),
-        quote("KC_DB_URL=jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1"),
+        quote(&db.stand_url()),
         db.name(),
         http + 1000,
         extra.join(" "),

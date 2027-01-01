@@ -775,11 +775,14 @@ fn jar_bytes() -> Vec<u8> {
     .unwrap()
 }
 
-/// The oracle's log of a start that must succeed with the JAR in `providers/` (copied to `~/providers` of the stand
-/// beforehand, `scp`).
+/// The oracle's log of a start that must succeed with the JAR in `providers/` (uploaded from this checkout's
+/// `tests/fixtures/providers/` to a temporary directory of the stand).
 fn oracle_jar_log(db: &Db, admin: bool) -> String {
+    let dir = RemoteDir::new(&[], &[]);
+    dir.upload(TESTSUITE_JAR, &jar_bytes());
     let mount = format!(
-        "-v \"$HOME/providers/{TESTSUITE_JAR}:/opt/keycloak/providers/{TESTSUITE_JAR}:ro\""
+        "-v {}/{TESTSUITE_JAR}:/opt/keycloak/providers/{TESTSUITE_JAR}:ro",
+        dir.path
     );
     let (exit, log) = oracle_outcome_with(db, &[], admin, ("sa", SA), &mount);
     assert!(exit.is_none(), "the oracle exited {exit:?}:\n{log}");
@@ -1158,6 +1161,46 @@ impl RemoteDir {
         std::mem::forget(remote);
         assert!(ok, "preparing {path}: {text}");
         RemoteDir { ssh, path }
+    }
+}
+
+impl RemoteDir {
+    /// Runs `command` on the stand, without the `Remote`'s cleanup of the oracle container.
+    fn run(&self, command: &str) -> String {
+        let remote = Remote(self.ssh.clone());
+        let (ok, text) = remote.run(command);
+        std::mem::forget(remote);
+        assert!(ok, "{command}: {text}");
+        text
+    }
+
+    /// The realms of the `*-realm.json` files in the order the file system lists them, which is `File.listFiles`'s.
+    fn listed_realms(&self) -> Vec<String> {
+        self.run(&format!("ls -U {}", self.path))
+            .lines()
+            .filter_map(|n| n.strip_suffix("-realm.json"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn mkfifo(&self, name: &str) {
+        let path = format!("{}/{name}", self.path);
+        self.run(&format!("mkfifo {path} && chmod 666 {path}"));
+    }
+
+    /// Writes `bytes` (too long for a command line) to `name` through the command's standard input.
+    fn upload(&self, name: &str, bytes: &[u8]) {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let path = format!("{}/{name}", self.path);
+        let mut child = Command::new(&self.ssh[0])
+            .args(&self.ssh[1..])
+            .arg(format!("cat > {path} && chmod 644 {path}"))
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("ssh");
+        child.stdin.take().unwrap().write_all(bytes).unwrap();
+        assert!(child.wait().unwrap().success(), "uploading {path}");
     }
 }
 
@@ -1623,8 +1666,10 @@ fn an_import_failure_on_a_new_install_rolls_the_new_install_back() {
 }
 
 /// On SQL Server: a process that dies inside the new install's bootstrap leaves no realm. `kc.sh import
-/// --dir` imports realm `a`, then blocks reading realm `b`'s users file (a FIFO) and is killed there: neither master
-/// nor `a` may be in the database, on the oracle (`docker kill`) and on keyclaw alike.
+/// --dir` imports one realm, then blocks reading the other's users file (a FIFO) and is killed there: neither master
+/// nor the imported realm may be in the database, on the oracle (`docker kill`) and on keyclaw alike. keyclaw imports
+/// in name order (`a`, then `b`); the oracle in directory listing order (`DirImportProvider.getRealmsToImport`,
+/// `File.listFiles`), so its FIFO goes to the realm the stand's directory lists second.
 #[test]
 fn a_process_killed_inside_the_new_install_bootstrap_leaves_sql_server_empty() {
     let Some(port) = enabled() else { return };
@@ -1633,17 +1678,16 @@ fn a_process_killed_inside_the_new_install_bootstrap_leaves_sql_server_empty() {
         ("a-realm.json", r#"{"realm":"a","enabled":true}"#),
         ("b-realm.json", r#"{"realm":"b","enabled":true}"#),
     ];
-    let dir = RemoteDir::new(&files, &["b-users-0.json"]);
-    let (exit, log) = oracle_cli(
-        &o,
-        "import --dir=/import",
-        &[],
-        Some(&dir),
-        Some("Realm 'a' imported"),
-    );
+    let dir = RemoteDir::new(&files, &[]);
+    let listed = dir.listed_realms();
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    dir.mkfifo(&format!("{}-users-0.json", listed[1]));
+    let first = format!("Realm '{}' imported", listed[0]);
+    let (exit, log) = oracle_cli(&o, "import --dir=/import", &[], Some(&dir), Some(&first));
     assert_eq!(
         exit, None,
-        "the oracle was killed after importing a:\n{log}"
+        "the oracle was killed after importing {}:\n{log}",
+        listed[0]
     );
     let want = table_counts(&o);
     assert!(
