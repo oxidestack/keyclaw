@@ -4370,6 +4370,293 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         false,
     ),
     // Back to a server without TLS after every TLS set-up above.
+    (
+        "shape_nosan_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan"),
+        false,
+    ),
+    (
+        "shape_nosan_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan"),
+        false,
+    ),
+    (
+        "shape_nosan_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("nosan"),
+        false,
+    ),
+    (
+        "shape_nosan_wrong_name",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan-wrong"),
+        false,
+    ),
+    (
+        "shape_nosan_expired",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan-expired"),
+        false,
+    ),
+    (
+        "shape_nosan_foreign_root",
+        "?sslmode=verify-full&sslrootcert={certs}/other.crt",
+        "name",
+        TlsServer::Leaf("nosan"),
+        false,
+    ),
+    (
+        "shape_nosan_bad_signature",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan-broken"),
+        false,
+    ),
+    (
+        "shape_nosan_address",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "address",
+        TlsServer::Leaf("nosan-address"),
+        false,
+    ),
+    (
+        "shape_san_email_cn",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("san-email"),
+        false,
+    ),
+    (
+        "shape_san_email_cn_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("san-email"),
+        false,
+    ),
+    (
+        "shape_san_ip_cn",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("san-ip"),
+        false,
+    ),
+    (
+        "shape_san_ip_cn_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("san-ip"),
+        false,
+    ),
+    (
+        "shape_san_dns_other_cn",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("san-other"),
+        false,
+    ),
+    (
+        "shape_san_dns_other_cn_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("san-other"),
+        false,
+    ),
+    (
+        "shape_nosan_intermediate",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan-mid"),
+        false,
+    ),
+    (
+        "shape_nosan_constrained_intermediate",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan-ncmid"),
+        false,
+    ),
+    (
+        "shape_nosan_constrained_intermediate_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("nosan-ncmid"),
+        false,
+    ),
+    (
+        "shape_nosan_constrained_root",
+        "?sslmode=verify-full&sslrootcert={certs}/anchor-nc.crt",
+        "name",
+        TlsServer::Leaf("nosan-ncroot"),
+        false,
+    ),
+    (
+        "shape_v3_twin_root",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-twin.crt",
+        "name",
+        TlsServer::Leaf("server"),
+        false,
+    ),
+    (
+        "shape_v1_intermediate_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("v1-mid"),
+        false,
+    ),
+    (
+        "shape_v1_intermediate_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("v1-mid"),
+        false,
+    ),
+    (
+        "shape_pinned_expired",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_pinned_not_yet_valid",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-future.crt",
+        "name",
+        TlsServer::Leaf("pin-future"),
+        false,
+    ),
+    (
+        "shape_pinned_client_eku",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-eku.crt",
+        "name",
+        TlsServer::Leaf("pin-eku"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_v1",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-expired-v1.crt",
+        "name",
+        TlsServer::Leaf("pin-expired-v1"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_signed",
+        "?sslmode=verify-full&sslrootcert={certs}/server-expired.crt",
+        "name",
+        TlsServer::Leaf("server-expired"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_wrong_name",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-expired-name.crt",
+        "name",
+        TlsServer::Leaf("pin-expired-name"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_other_key",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired-other"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_same_key",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired-renewed"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_bad_signature",
+        "?sslmode=verify-full&sslrootcert={certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired-broken"),
+        false,
+    ),
+    (
+        "shape_pinned_expired_foreign_root",
+        "?sslmode=verify-full&sslrootcert={certs}/other.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_expired",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_client_eku",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pin-eku.crt",
+        "name",
+        TlsServer::Leaf("pin-eku"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_expired_other",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired-other"),
+        false,
+    ),
+    (
+        "shape_issuer_case",
+        "?sslmode=verify-ca&sslrootcert={certs}/anchor-case.crt",
+        "name",
+        TlsServer::Leaf("issuer-case"),
+        false,
+    ),
+    (
+        "shape_version_2",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("version-2"),
+        false,
+    ),
+    (
+        "shape_version_4",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("version-4"),
+        false,
+    ),
+    (
+        "shape_version_2_bare",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("version-2-bare"),
+        false,
+    ),
+    (
+        "shape_version_4_bare",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("version-4-bare"),
+        false,
+    ),
+    (
+        "shape_v3_twin_root_no_aki",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca-twin.crt",
+        "name",
+        TlsServer::Leaf("no-aki"),
+        false,
+    ),
     ("plain_again_prefer", "", "name", TlsServer::Plain, false),
     (
         "plain_again_require",
@@ -4381,6 +4668,32 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
 ];
 
 /// Where the oracle's container gets the certificates (copied in before it starts).
+/// The cases keyclaw knowingly answers otherwise than the oracle (docs/divergences.md), so that the replay holds it
+/// to its own answer: `None`, it starts; `Some`, it refuses with a line containing this.
+const TLS_OTHERWISE: &[(&str, Option<&str>)] = &[
+    (
+        "shape_nosan_constrained_intermediate",
+        Some("could not be verified by hostnameverifier"),
+    ),
+    ("shape_nosan_constrained_intermediate_ca", None),
+    (
+        "shape_v1_intermediate_verify_ca",
+        Some("unable to find valid certification path"),
+    ),
+    (
+        "shape_v1_intermediate_verify_full",
+        Some("unable to find valid certification path"),
+    ),
+    (
+        "shape_issuer_case",
+        Some("unable to find valid certification path"),
+    ),
+    ("shape_version_2", Some("UnsupportedCertVersion")),
+    ("shape_version_4", Some("UnsupportedCertVersion")),
+    ("shape_version_2_bare", Some("UnsupportedCertVersion")),
+    ("shape_version_4_bare", Some("UnsupportedCertVersion")),
+];
+
 const ORACLE_CERTS: &str = "/opt/keycloak/conf/pg-tls";
 
 /// The oracle's `user.home` (pgjdbc's default `sslrootcert` and client files are under it).
@@ -4910,11 +5223,271 @@ fn tls_review_certificates(dir: &Path, server: &str) {
     }
 }
 
+/// `<name>.csr` for `cn`, with the key `<key>.key`, which is made when it is not there yet.
+fn tls_request(dir: &Path, name: &str, cn: &str, key: &str) {
+    let (key, csr) = (format!("{key}.key"), format!("{name}.csr"));
+    let subject = format!("/CN={cn}");
+    let mut args = vec!["req", "-new", "-out", &csr, "-subj", &subject];
+    if dir.join(&key).exists() {
+        args.extend_from_slice(&["-key", &key]);
+    } else {
+        args.extend_from_slice(&["-newkey", "rsa:2048", "-nodes", "-keyout", &key]);
+    }
+    openssl(dir, &args);
+}
+
+/// A self-signed `<name>.crt` for `cn` with the extensions `ext`, valid from `start` to `end`, of the key `<key>.key`.
+fn tls_dated_self_signed(
+    dir: &Path,
+    name: &str,
+    cn: &str,
+    key: &str,
+    ext: &str,
+    (start, end): (&str, &str),
+) {
+    tls_request(dir, name, cn, key);
+    let (keyfile, csr, crt, cnf) = (
+        format!("{key}.key"),
+        format!("{name}.csr"),
+        format!("{name}.crt"),
+        format!("{name}.ext"),
+    );
+    std::fs::write(dir.join(&cnf), format!("[ext]\n{ext}")).unwrap();
+    openssl(
+        dir,
+        &[
+            "ca",
+            "-selfsign",
+            "-batch",
+            "-notext",
+            "-config",
+            "ca.cnf",
+            "-keyfile",
+            &keyfile,
+            "-in",
+            &csr,
+            "-extfile",
+            &cnf,
+            "-extensions",
+            "ext",
+            "-startdate",
+            start,
+            "-enddate",
+            end,
+            "-out",
+            &crt,
+        ],
+    );
+    if name != key {
+        std::fs::copy(dir.join(&keyfile), dir.join(format!("{name}.key"))).unwrap();
+    }
+}
+
+/// `<name>.crt` for `cn` with exactly the extensions `ext`, signed by `<ca>.crt`.
+fn tls_with_extensions(dir: &Path, name: &str, cn: &str, ca: &str, ext: &str) {
+    let cnf = format!("{name}.ext");
+    std::fs::write(dir.join(&cnf), ext).unwrap();
+    tls_signed(dir, name, cn, ca, &["-days", "2", "-extfile", &cnf]);
+}
+
+fn tls_write_certificate(path: &Path, der: &[u8]) {
+    use base64::Engine;
+    let base64 = base64::engine::general_purpose::STANDARD.encode(der);
+    let lines: Vec<&str> = base64
+        .as_bytes()
+        .chunks(64)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect();
+    let pem = format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        lines.join("\n")
+    );
+    std::fs::write(path, pem).unwrap();
+}
+
+/// `<to>.crt` and `<to>.key`: the certificate `<from>.crt` with one bit of its signature flipped.
+fn tls_broken_signature(dir: &Path, from: &str, to: &str) {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let der = CertificateDer::from_pem_file(dir.join(format!("{from}.crt"))).unwrap();
+    let mut der = der.to_vec();
+    *der.last_mut().unwrap() ^= 1;
+    tls_write_certificate(&dir.join(format!("{to}.crt")), &der);
+    std::fs::copy(
+        dir.join(format!("{from}.key")),
+        dir.join(format!("{to}.key")),
+    )
+    .unwrap();
+}
+
+/// `<name>.crt` for `cn` of the CA `ca`, whose version field says `version`.
+fn tls_of_version(dir: &Path, name: &str, cn: &str, ca: &str, version: u8, bare: bool) {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use x509_cert::der::{Decode, Encode, asn1::BitString};
+    tls_signed(dir, name, cn, ca, &["-days", "2", "-extfile", "ext.cnf"]);
+    let path = dir.join(format!("{name}.crt"));
+    let der = CertificateDer::from_pem_file(&path).unwrap();
+    let cert = x509_cert::Certificate::from_der(&der).unwrap();
+    let mut tbs = cert.tbs_certificate;
+    if bare {
+        tbs.extensions = None;
+    }
+    let mut tbs = tbs.to_der().unwrap();
+    // `[0] { INTEGER 2 }`, version 3, right after the sequence's four bytes of header.
+    assert_eq!(tbs[4..9], [0xa0, 3, 2, 1, 2]);
+    tbs[8] = version - 1;
+    std::fs::write(dir.join("tbs.der"), &tbs).unwrap();
+    let key = format!("{ca}.key");
+    openssl(
+        dir,
+        &[
+            "dgst", "-sha256", "-sign", &key, "-out", "tbs.sig", "tbs.der",
+        ],
+    );
+    let signature = BitString::from_bytes(&std::fs::read(dir.join("tbs.sig")).unwrap()).unwrap();
+    let mut content = tbs;
+    content.extend(cert.signature_algorithm.to_der().unwrap());
+    content.extend(signature.to_der().unwrap());
+    let mut whole = vec![0x30, 0x82];
+    whole.extend(u16::try_from(content.len()).unwrap().to_be_bytes());
+    whole.extend(content);
+    tls_write_certificate(&path, &whole);
+}
+
+/// Appends `<ca>.crt` to `<name>.crt`, so that the server sends it along.
+fn tls_send_with(dir: &Path, name: &str, ca: &str) {
+    let chain = [name, ca]
+        .map(|f| std::fs::read_to_string(dir.join(format!("{f}.crt"))).unwrap())
+        .concat();
+    std::fs::write(dir.join(format!("{name}.crt")), chain).unwrap();
+}
+
+/// The certificates of the `shape_` cases: version 3 server certificates without a dNSName, trusted server
+/// certificates that are expired or for clients only, and certificates of unusual shapes.
+fn tls_shape_certificates(dir: &Path, server: &str, address: &str) {
+    const PLAIN: &str = "basicConstraints=critical,CA:FALSE\n";
+    const CA: &str = "basicConstraints=critical,CA:TRUE\n";
+    const CONSTRAINED: &str =
+        "basicConstraints=critical,CA:TRUE\nnameConstraints=critical,permitted;DNS:other.invalid\n";
+    const PAST: (&str, &str) = ("20200101000000Z", "20200102000000Z");
+    const FUTURE: (&str, &str) = ("20990101000000Z", "20990102000000Z");
+    let san = std::fs::read_to_string(dir.join("ext.cnf")).unwrap();
+
+    tls_with_extensions(dir, "nosan", server, "ca", PLAIN);
+    tls_with_extensions(dir, "nosan-wrong", "other.invalid", "ca", PLAIN);
+    tls_with_extensions(dir, "nosan-address", address, "ca", PLAIN);
+    tls_broken_signature(dir, "nosan", "nosan-broken");
+    // `ca.cnf`'s `ext` section names the server, so this one has its own.
+    tls_request(dir, "nosan-expired", server, "nosan-expired");
+    std::fs::write(dir.join("nosan-expired.ext"), format!("[ext]\n{PLAIN}")).unwrap();
+    openssl(
+        dir,
+        &[
+            "ca",
+            "-batch",
+            "-notext",
+            "-config",
+            "ca.cnf",
+            "-cert",
+            "ca.crt",
+            "-keyfile",
+            "ca.key",
+            "-in",
+            "nosan-expired.csr",
+            "-extfile",
+            "nosan-expired.ext",
+            "-extensions",
+            "ext",
+            "-startdate",
+            PAST.0,
+            "-enddate",
+            PAST.1,
+            "-out",
+            "nosan-expired.crt",
+        ],
+    );
+    for (name, names) in [
+        ("san-email", "email:db@example.invalid"),
+        ("san-ip", "IP:192.0.2.1"),
+        ("san-other", "DNS:other.invalid"),
+    ] {
+        let ext = format!("{PLAIN}subjectAltName={names}\n");
+        tls_with_extensions(dir, name, server, "ca", &ext);
+    }
+    for (mid, ext) in [("mid", CA), ("ncmid", CONSTRAINED)] {
+        tls_with_extensions(dir, mid, &format!("keycloak-rs {mid}"), "ca", ext);
+        let leaf = format!("nosan-{mid}");
+        tls_with_extensions(dir, &leaf, server, mid, PLAIN);
+        tls_send_with(dir, &leaf, mid);
+    }
+    tls_self_signed(dir, "anchor-nc", "constrained anchor", CONSTRAINED);
+    tls_with_extensions(dir, "nosan-ncroot", server, "anchor-nc", PLAIN);
+    tls_ca(dir, "ca-twin", "keycloak-rs test CA");
+    tls_signed(dir, "v1-mid", server, "mid", &["-days", "2"]);
+    tls_to_v1(dir, "v1-mid", "mid");
+    tls_send_with(dir, "v1-mid", "mid");
+
+    let pinned = format!("{PLAIN}{san}");
+    let eku = format!("{PLAIN}extendedKeyUsage=clientAuth\n{san}");
+    let elsewhere = format!("{PLAIN}subjectAltName=DNS:other.invalid\n");
+    for (name, key, ext, dates) in [
+        ("pin-expired", "pin-expired", &pinned, PAST),
+        ("pin-future", "pin-future", &pinned, FUTURE),
+        ("pin-expired-name", "pin-expired-name", &elsewhere, PAST),
+        ("pin-expired-other", "pin-expired-other", &pinned, PAST),
+        // The pinned certificate's name and key, other bytes.
+        (
+            "pin-expired-renewed",
+            "pin-expired",
+            &pinned,
+            ("20200101000000Z", "20200103000000Z"),
+        ),
+    ] {
+        tls_dated_self_signed(dir, name, server, key, ext, dates);
+    }
+    tls_self_signed(dir, "pin-eku", server, &eku);
+    tls_dated_self_signed(
+        dir,
+        "pin-expired-v1",
+        server,
+        "pin-expired-v1",
+        &pinned,
+        PAST,
+    );
+    tls_to_v1(dir, "pin-expired-v1", "pin-expired-v1");
+    tls_broken_signature(dir, "pin-expired", "pin-expired-broken");
+
+    tls_self_signed(dir, "anchor-case", "Case anchor", CA);
+    std::fs::copy(dir.join("anchor-case.key"), dir.join("case-lower.key")).unwrap();
+    openssl(
+        dir,
+        &[
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            "case-lower.key",
+            "-days",
+            "2",
+            "-subj",
+            "/CN=case anchor",
+            "-out",
+            "case-lower.crt",
+        ],
+    );
+    tls_with_extensions(dir, "issuer-case", server, "case-lower", &pinned);
+    tls_of_version(dir, "version-2", server, "ca", 2, false);
+    tls_of_version(dir, "version-4", server, "ca", 4, false);
+    tls_of_version(dir, "version-2-bare", server, "ca", 2, true);
+    tls_of_version(dir, "version-4-bare", server, "ca", 4, true);
+    let unnamed_issuer_key = format!("authorityKeyIdentifier=none\n{pinned}");
+    tls_with_extensions(dir, "no-aki", server, "ca", &unnamed_issuer_key);
+}
+
 /// The test's certificates in `dir`: a CA, a server certificate it signs for the DNS names `names` (no address, so
 /// that a connection to an address names a host the certificate does not carry), an expired one, an unrelated CA, a
 /// client certificate for the database user from each CA, and the client key as pgjdbc reads it (DER PKCS#8
 /// `client.pk8`, the same encrypted with the password `secret` in `client-enc.pk8`) and as PEM (`client.key`).
-fn tls_certificates(dir: &Path, names: &[&str]) {
+fn tls_certificates(dir: &Path, names: &[&str], address: &str) {
     std::fs::create_dir_all(dir).unwrap();
     tls_ca(dir, "ca", "keycloak-rs test CA");
     tls_ca(dir, "other", "keycloak-rs other CA");
@@ -5082,6 +5655,7 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
     tls_v1_certificates(dir, names[usize::from(!recording())]);
     tls_review_certificates(dir, names[usize::from(!recording())]);
     tls_unusual_certificates(dir, names[usize::from(!recording())]);
+    tls_shape_certificates(dir, names[usize::from(!recording())], address);
     // Readable by the oracle's user once copied into its container.
     for entry in std::fs::read_dir(dir).unwrap() {
         use std::os::unix::fs::PermissionsExt;
@@ -5392,7 +5966,12 @@ fn tls_follows_the_ssl_options_as_the_oracle() {
     let pg = Pg::start("tls");
     let certs = std::env::temp_dir().join(unique("tls-certs"));
     let _ = std::fs::remove_dir_all(&certs);
-    tls_certificates(&certs, &[&pg.name, "localhost"]);
+    let address_of_server = if recording() {
+        docker_inspect_address(&pg.name)
+    } else {
+        "127.0.0.1".to_owned()
+    };
+    tls_certificates(&certs, &[&pg.name, "localhost"], &address_of_server);
     let address = regex::Regex::new(r"The hostname \S+ could not").unwrap();
     let hba_host = regex::Regex::new(r#"host "[^"]*""#).unwrap();
     // The CA certificate as a URL-encoded value (`{ca-pem}`), for `sslfactoryarg`'s inline form.
@@ -5507,7 +6086,18 @@ fn tls_follows_the_ssl_options_as_the_oracle() {
     }
     let mut failed = Vec::new();
     for (name, outcome) in &outcomes {
-        if *outcome != golden[name] {
+        if let Some((_, refusal)) = TLS_OTHERWISE.iter().find(|(case, _)| case == name) {
+            assert_ne!(
+                *outcome, golden[name],
+                "case {name} answers as the oracle now"
+            );
+            let lines = outcome["errors"].to_string();
+            if outcome["started"] != serde_json::json!(refusal.is_none())
+                || refusal.is_some_and(|text| !lines.contains(text))
+            {
+                failed.push(format!("case {name}:\n  actual   {outcome}"));
+            }
+        } else if *outcome != golden[name] {
             failed.push(format!(
                 "case {name}:\n  expected {}\n  actual   {outcome}",
                 golden[name]
