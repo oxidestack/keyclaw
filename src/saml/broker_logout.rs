@@ -118,10 +118,6 @@ fn logout_request(
     session: &StoredSession,
     destination: &str,
 ) -> El {
-    let assertion = |name: &'static str| El {
-        ns: ASSERTION_NS,
-        ..el("", name)
-    };
     let now = crate::clock::current_time_millis();
     let mut root = El {
         ns: PROTOCOL_NS,
@@ -134,10 +130,10 @@ fn logout_request(
     .attr("ID", format!("ID_{}", crate::crypto::uuid_v4()))
     .attr("IssueInstant", super::instant(now))
     .attr("Version", "2.0");
-    root = root.child(assertion("Issuer").text(super::broker::entity_id(request, realm, idp)));
+    root = root.child(el("saml", "Issuer").text(super::broker::entity_id(request, realm, idp)));
     if let Some(serialized) = note(session, SAML_FEDERATED_SUBJECT_NAMEID) {
         let id = NameId::deserialize(serialized);
-        let mut name = assertion("NameID");
+        let mut name = el("saml", "NameID");
         for (attr, value) in [
             ("Format", &id.format),
             ("NameQualifier", &id.name_qualifier),

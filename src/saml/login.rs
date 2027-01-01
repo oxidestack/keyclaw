@@ -574,7 +574,8 @@ pub async fn authenticated(
         let message = login.response(login.assertion());
         let artifact = super::artifact::build_and_store(
             request, realm, sid, &client.id, message, false, false,
-        );
+        )
+        .await?;
         return Ok(super::artifact::answer(
             request,
             realm,

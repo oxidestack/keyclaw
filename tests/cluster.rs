@@ -13,6 +13,7 @@
 mod cluster_support;
 
 use cluster_support::broker_logout::{self, Between};
+use cluster_support::saml_logout;
 use cluster_support::{Cluster, Kind, check_golden, enabled, session_flow};
 
 const FLOW: &str = "session-refresh-logout";
@@ -246,4 +247,67 @@ fn two_members_form_a_cluster_in_a_case_sensitive_schema() {
     cluster.stop(1, false);
     assert_eq!(rows(&cluster, schema), Vec::<String>::new());
     assert_eq!(sequence(&cluster, schema), "2|2");
+}
+
+/// Runs the SAML logout flows on `kinds` and checks their golden.
+fn saml_flow(tag: &str, kinds: &[Kind], between: Between, golden: &str) {
+    let mut cluster = Cluster::start(tag, kinds);
+    cluster.wait_view(kinds.len());
+    let actual = saml_logout::flow(&mut cluster, between);
+    check_golden(golden, &actual);
+}
+
+#[test]
+fn two_oracle_saml_logout_across_nodes() {
+    if enabled("two_oracle_saml_logout_across_nodes") {
+        let kinds = [Kind::Oracle, Kind::Oracle];
+        saml_flow(
+            "s1780n",
+            &kinds,
+            Between::OtherNode,
+            "saml-logout-across-nodes",
+        );
+    }
+}
+
+#[test]
+fn one_oracle_saml_logout_across_a_restart() {
+    if enabled("one_oracle_saml_logout_across_a_restart") {
+        let kinds = [Kind::Oracle];
+        saml_flow(
+            "s1780r",
+            &kinds,
+            Between::Restart,
+            "saml-logout-across-restart",
+        );
+    }
+}
+
+#[test]
+fn one_rs_saml_logout_across_a_restart() {
+    if enabled("one_rs_saml_logout_across_a_restart") {
+        let kinds = [Kind::Rs];
+        saml_flow(
+            "s1780rrs",
+            &kinds,
+            Between::Restart,
+            "saml-logout-across-restart",
+        );
+    }
+}
+
+/// keycloak-rs keeps the logout session and the artifacts (`authenticationSessions`, the single-use store) in one
+/// node's memory, so its other node answers as a restarted server does (`docs/divergences.md`), where the oracle pair
+/// finishes the logouts. The user sessions' notes and the client sessions' actions are in the database.
+#[test]
+fn two_rs_saml_logout_across_nodes() {
+    if enabled("two_rs_saml_logout_across_nodes") {
+        let kinds = [Kind::Rs, Kind::Rs];
+        saml_flow(
+            "s1780nrs",
+            &kinds,
+            Between::OtherNode,
+            "saml-logout-across-restart",
+        );
+    }
 }

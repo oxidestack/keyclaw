@@ -125,13 +125,13 @@ pub fn artifact_logout_url(request: &Request, realm: &Realm, client: &Client) ->
 /// `frontchannelLogout`'s artifact branch: the client session `LOGGING_OUT`, the `LogoutRequest` kept (unsigned: the
 /// resolve signs it) and its artifact sent over the login's binding (`isPostBinding(clientSession)`) with the login's
 /// relay state.
-fn frontchannel_artifact(
+async fn frontchannel_artifact(
     request: &Request,
     realm: &Realm,
     client: &Client,
     user_session_id: &str,
     client_session: &StoredClientSession,
-) -> Option<Response> {
+) -> Result<Option<Response>, String> {
     let Some(destination) = artifact_logout_url(request, realm, client) else {
         crate::logging::log(&crate::logging::Record {
             level: crate::logging::Level::Warn,
@@ -144,7 +144,7 @@ fn frontchannel_artifact(
                 client.client_id
             ),
         });
-        return None;
+        return Ok(None);
     };
     // `SAML2LogoutRequestBuilder` as the `ArtifactResponse`'s writer writes it (`saml:` prefixes).
     let mut name = el("saml", "NameID");
@@ -195,10 +195,11 @@ fn frontchannel_artifact(
         message,
         true,
         false,
-    );
+    )
+    .await?;
     let post = client_session.note(super::SAML_BINDING) == Some(super::POST_BINDING)
         || attribute_true(client, "saml.force.post.binding");
-    Some(super::artifact::answer(
+    Ok(Some(super::artifact::answer(
         request,
         realm,
         &destination,
@@ -208,7 +209,7 @@ fn frontchannel_artifact(
         crate::oidc::browser::Headers::default(),
         false,
         None,
-    ))
+    )))
 }
 
 /// `ResourceAdminManager.resolveUri` = `ResolveRelative.resolveRelativeUri(session, rootUrl, url)` and the property
@@ -263,12 +264,8 @@ pub fn logout_request(
     session_index: &str,
     key_name: Option<&str>,
 ) -> El {
-    let assertion = |name: &'static str| El {
-        ns: ASSERTION_NS,
-        ..el("", name)
-    };
     let mut root = El {
-        ns: ASSERTION_NS,
+        ns: PROTOCOL_NS,
         ..el("samlp", "LogoutRequest")
     }
     .declare("", ASSERTION_NS)
@@ -278,7 +275,7 @@ pub fn logout_request(
     .attr("ID", id)
     .attr("IssueInstant", super::instant(issue_instant))
     .attr("Version", "2.0");
-    root = root.child(assertion("Issuer").text(issuer));
+    root = root.child(el("saml", "Issuer").text(issuer));
     if let Some(key_name) = key_name {
         let info = El {
             ns: KEY_EXT_NS,
@@ -288,7 +285,7 @@ pub fn logout_request(
         .attr("MessageSigningKeyId", key_name);
         root = root.child(el("samlp", "Extensions").child(info));
     }
-    let mut name = assertion("NameID");
+    let mut name = el("saml", "NameID");
     if let Some(format) = name_id_format {
         name = name.attr("Format", format);
     }
@@ -368,13 +365,10 @@ pub async fn frontchannel_logout(
 ) -> Result<Option<Response>, String> {
     let binding = binding_type(client, client_session.note(super::SAML_BINDING));
     if binding == LogoutBinding::Artifact {
-        return Ok(frontchannel_artifact(
-            request,
-            realm,
-            client,
-            user_session_id,
-            client_session,
-        ));
+        return crate::stack::debug_boxed(|| {
+            frontchannel_artifact(request, realm, client, user_session_id, client_session)
+        })
+        .await;
     }
     let post = binding == LogoutBinding::Post;
     let url = if post {

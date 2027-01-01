@@ -27,6 +27,7 @@
 #![allow(dead_code)]
 
 pub mod broker_logout;
+pub mod saml_logout;
 
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};

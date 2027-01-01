@@ -26,10 +26,12 @@ use crate::http1::{Request, Response};
 use crate::oidc::auth_session::AuthSession;
 use crate::oidc::cookies::Cookies;
 use crate::oidc::event::{EventBuilder, details};
-use crate::oidc::{identity, session};
+use crate::oidc::identity;
+use crate::oidc::session::{self, StoredSession};
 use crate::realm::Realm;
 use crate::realm::model::Client;
 use crate::realm::saml_metadata::SignatureAlgorithm;
+use serde_json::Value;
 
 /// `KeycloakKeySamlExtensionGenerator`'s namespace.
 const KEY_EXT_NS: &str = "urn:keycloak:ext:key:1.0";
@@ -119,7 +121,7 @@ pub async fn logout_request(
         Some(c) => identity::authenticate_inactive(request, realm, c).await?,
         None => None,
     };
-    if let (Some(auth), Some(cookies)) = (auth, cookies) {
+    if let (Some(mut auth), Some(cookies)) = (auth, cookies) {
         // `getLogoutServiceUrl(..., backChannelLogout = false)` reads the artifact URL first for a client that forces
         // the artifact binding.
         let use_artifact = super::logout::use_artifact_for_logout(client);
@@ -138,15 +140,14 @@ pub async fn logout_request(
         };
         // The requesting client's session: the artifact binding's state goes on the user session, as the client
         // session no longer exists when the `LogoutResponse` is sent.
-        let artifact =
-            crate::oidc::session::client_sessions(&auth.session.id, auth.session.offline)
-                .await?
-                .into_iter()
-                .find(|cs| cs.client_id == client.id)
-                .is_some_and(|cs| {
-                    super::logout::binding_type(client, cs.note(super::SAML_BINDING))
-                        == super::logout::LogoutBinding::Artifact
-                });
+        let requester = session::client_sessions(&auth.session.id, auth.session.offline)
+            .await?
+            .into_iter()
+            .find(|cs| cs.client_id == client.id);
+        let artifact = requester.as_ref().is_some_and(|cs| {
+            super::logout::binding_type(client, cs.note(super::SAML_BINDING))
+                == super::logout::LogoutBinding::Artifact
+        });
         let notes = LogoutNotes {
             binding_uri,
             signature_algorithm: attribute_true(client, "saml.server.signature")
@@ -160,9 +161,38 @@ pub async fn logout_request(
                 .attribute("saml.server.signature.keyinfo.xmlSigKeyInfoKeyNameTransformer")
                 .unwrap_or("KEY_ID")
                 .to_owned(),
+            canonicalization: client
+                .attribute("saml_signature_canonicalization_method")
+                .map(str::to_owned),
             artifact_initiator: artifact.then(|| client.id.clone()),
         };
-        set_logout_notes(&auth.session.id, notes);
+        put_logout_notes(&mut auth.session.notes, &notes);
+        session::change_user_data(&auth.session.id, auth.session.offline, |data| {
+            let Some(stored) = data["notes"].as_object_mut() else {
+                return false;
+            };
+            put_logout_notes(stored, &notes);
+            true
+        })
+        .await?;
+        // `clientSession.setAction`: the requester is not asked to log out again.
+        if requester.is_some() {
+            session::change_client_data(
+                &auth.session.id,
+                auth.session.offline,
+                &client.id,
+                |data| {
+                    data["action"] = if artifact {
+                        "LOGGING_OUT"
+                    } else {
+                        "LOGGED_OUT"
+                    }
+                    .into();
+                    true
+                },
+            )
+            .await?;
+        }
         let answer = crate::oidc::logout::browser::saml_browser_logout(
             request,
             realm,
@@ -391,10 +421,22 @@ fn signature_algorithm(client: &Client) -> String {
         .to_owned()
 }
 
-/// The `SamlProtocol.SAML_LOGOUT_*` notes `logoutRequest` sets on the identity cookie's user session for
-/// `SamlProtocol.finishBrowserLogout`, which is also what `AuthenticationManager.finishBrowserLogout` reads as
-/// `KEYCLOAK_LOGOUT_PROTOCOL = saml`. Kept in memory beside the session's `LOGGING_OUT` state
-/// (`crate::oidc::session::set_logging_out`) and gone with the session.
+/// `AuthenticationManager.KEYCLOAK_LOGOUT_PROTOCOL`.
+pub const LOGOUT_PROTOCOL: &str = "KEYCLOAK_LOGOUT_PROTOCOL";
+/// `SamlProtocol.SAML_LOGOUT_*` and `SAML_SERVER_SIGNATURE_KEYINFO_KEY_NAME_TRANSFORMER`.
+const BINDING_URI: &str = "SAML_LOGOUT_BINDING_URI";
+const SIGNATURE_ALGORITHM: &str = "saml.logout.signature.algorithm";
+const RELAY_STATE: &str = "SAML_LOGOUT_RELAY_STATE";
+const REQUEST_ID: &str = "SAML_LOGOUT_REQUEST_ID";
+const BINDING: &str = "saml.logout.binding";
+const ADD_EXTENSION: &str = "saml.logout.addExtensionsElementWithKeyInfo";
+const KEY_NAME_TRANSFORMER: &str = "SAML_SERVER_SIGNATURE_KEYINFO_KEY_NAME_TRANSFORMER";
+const CANONICALIZATION: &str = "SAML_LOGOUT_CANONICALIZATION";
+const INITIATOR: &str = "SAML_LOGOUT_INITIATOR_CLIENT_ID";
+
+/// The notes `logoutRequest` sets on the identity cookie's user session for `SamlProtocol.finishBrowserLogout`, which
+/// is also what `AuthenticationManager.finishBrowserLogout` reads as `KEYCLOAK_LOGOUT_PROTOCOL = saml`. They are the
+/// user session's own notes, in its row, so a restart or another node reads them.
 #[derive(Clone, Debug)]
 pub struct LogoutNotes {
     /// `SAML_LOGOUT_BINDING_URI`: `getLogoutServiceUrl` of the logout binding; `None` when the client has none.
@@ -411,45 +453,72 @@ pub struct LogoutNotes {
     pub add_extension: bool,
     /// `SAML_SERVER_SIGNATURE_KEYINFO_KEY_NAME_TRANSFORMER`.
     pub key_name_transformer: String,
+    /// `SAML_LOGOUT_CANONICALIZATION`, when the client names one (stored only: keyclaw signs with the exclusive
+    /// canonicalization).
+    pub canonicalization: Option<String>,
     /// `SAML_HTTP_ARTIFACT_BINDING` and `SAML_LOGOUT_INITIATOR_CLIENT_ID`: the requesting client's session logs out
     /// over the artifact binding, so the `LogoutResponse` is sent as an artifact (`buildLogoutArtifactResponse`).
     pub artifact_initiator: Option<String>,
 }
 
-fn logout_notes_map() -> &'static std::sync::Mutex<std::collections::HashMap<String, LogoutNotes>> {
-    static NOTES: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, LogoutNotes>>,
-    > = std::sync::OnceLock::new();
-    NOTES.get_or_init(Default::default)
-}
-
-fn set_logout_notes(session_id: &str, notes: LogoutNotes) {
-    if let Some(initiator) = &notes.artifact_initiator {
-        // `clientSession.setAction(LOGGING_OUT)` of the requesting client over the artifact binding.
-        super::artifact::set_logging_out_action(session_id, initiator);
+/// `userSession.setNote(..)` of `logoutRequest`: a `null` value removes the binding URI's note and leaves the others
+/// that are only set when present as they were.
+fn put_logout_notes(us: &mut serde_json::Map<String, Value>, notes: &LogoutNotes) {
+    let mut put = |name: &str, value: &str| {
+        us.insert(name.to_owned(), Value::from(value));
+    };
+    if let Some(uri) = &notes.binding_uri {
+        put(BINDING_URI, uri);
     }
-    logout_notes_map()
-        .lock()
-        .expect("saml logout notes")
-        .insert(session_id.to_owned(), notes);
+    if let Some(algorithm) = &notes.signature_algorithm {
+        put(SIGNATURE_ALGORITHM, algorithm);
+    }
+    if let Some(relay_state) = &notes.relay_state {
+        put(RELAY_STATE, relay_state);
+    }
+    put(REQUEST_ID, &notes.request_id);
+    put(
+        BINDING,
+        if notes.post {
+            super::POST_BINDING
+        } else {
+            super::REDIRECT_BINDING
+        },
+    );
+    put(
+        ADD_EXTENSION,
+        if notes.add_extension { "true" } else { "false" },
+    );
+    put(KEY_NAME_TRANSFORMER, &notes.key_name_transformer);
+    if let Some(method) = &notes.canonicalization {
+        put(CANONICALIZATION, method);
+    }
+    put(LOGOUT_PROTOCOL, "saml");
+    if let Some(initiator) = &notes.artifact_initiator {
+        put(super::artifact::ARTIFACT_NOTE, "true");
+        put(INITIATOR, initiator);
+    }
+    if notes.binding_uri.is_none() {
+        us.remove(BINDING_URI);
+    }
 }
 
 /// The SAML logout notes of a user session: `Some` when its browser logout is the SAML protocol's.
-pub fn logout_notes(session_id: &str) -> Option<LogoutNotes> {
-    logout_notes_map()
-        .lock()
-        .expect("saml logout notes")
-        .get(session_id)
-        .cloned()
-}
-
-/// The user session is gone: its notes with it.
-pub fn forget_logout_notes(session_id: &str) {
-    super::artifact::forget_actions(session_id);
-    logout_notes_map()
-        .lock()
-        .expect("saml logout notes")
-        .remove(session_id);
+pub fn logout_notes(us: &StoredSession) -> Option<LogoutNotes> {
+    let note = |name: &str| us.notes.get(name).and_then(Value::as_str);
+    (note(LOGOUT_PROTOCOL) == Some("saml")).then(|| LogoutNotes {
+        binding_uri: note(BINDING_URI).map(str::to_owned),
+        signature_algorithm: note(SIGNATURE_ALGORITHM).map(str::to_owned),
+        relay_state: note(RELAY_STATE).map(str::to_owned),
+        request_id: note(REQUEST_ID).unwrap_or_default().to_owned(),
+        post: note(BINDING) == Some(super::POST_BINDING),
+        add_extension: note(ADD_EXTENSION) == Some("true"),
+        key_name_transformer: note(KEY_NAME_TRANSFORMER).unwrap_or("KEY_ID").to_owned(),
+        canonicalization: note(CANONICALIZATION).map(str::to_owned),
+        artifact_initiator: (note(super::artifact::ARTIFACT_NOTE) == Some("true"))
+            .then(|| note(INITIATOR).map(str::to_owned))
+            .flatten(),
+    })
 }
 
 /// The key name of a signature: the realm key's id, or what `XmlKeyInfoKeyNameTransformer` of that name makes of it.
@@ -641,7 +710,7 @@ pub(super) async fn answer_document(
 pub async fn finish_browser_logout(
     request: &Request,
     realm: &Realm,
-    us: &crate::oidc::session::StoredSession,
+    us: &StoredSession,
     notes: &LogoutNotes,
     client: Option<&Client>,
     tab: &AuthSession,
@@ -683,7 +752,15 @@ pub async fn finish_browser_logout(
         );
         let artifact = super::artifact::build_and_store(
             request, realm, &us.id, initiator, message, true, true,
-        );
+        )
+        .await?;
+        // `userSession.removeNote(SAML_LOGOUT_INITIATOR_CLIENT_ID)`.
+        session::change_user_data(&us.id, us.offline, |data| {
+            data["notes"]
+                .as_object_mut()
+                .is_some_and(|n| n.remove(INITIATOR).is_some())
+        })
+        .await?;
         super::artifact::answer(
             request,
             realm,

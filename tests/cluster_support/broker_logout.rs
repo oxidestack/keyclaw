@@ -16,19 +16,19 @@ const PROVIDER_LOGOUT: &str =
 
 /// One realm's cookies.
 #[derive(Default)]
-struct Jar(BTreeMap<String, String>);
+pub(super) struct Jar(BTreeMap<String, String>);
 
 impl Jar {
-    fn get(&mut self, node: &Node, url: &str) -> Reply {
+    pub(super) fn get(&mut self, node: &Node, url: &str) -> Reply {
         self.request(node, "GET", url, &[], "")
     }
 
-    fn post_form(&mut self, node: &Node, url: &str, body: &str) -> Reply {
+    pub(super) fn post_form(&mut self, node: &Node, url: &str, body: &str) -> Reply {
         let form = [("Content-Type", "application/x-www-form-urlencoded")];
         self.request(node, "POST", url, &form, body)
     }
 
-    fn request(
+    pub(super) fn request(
         &mut self,
         node: &Node,
         method: &str,
@@ -68,7 +68,7 @@ impl Jar {
     }
 }
 
-fn location(reply: &Reply) -> &str {
+pub(super) fn location(reply: &Reply) -> &str {
     reply
         .headers
         .iter()
@@ -92,7 +92,7 @@ fn param(text: &str, name: &str) -> String {
 }
 
 /// The text of the first element whose start tag carries `marker`, tags removed and spaces collapsed.
-fn element_text(page: &str, marker: &str) -> Option<String> {
+pub(super) fn element_text(page: &str, marker: &str) -> Option<String> {
     let rest = &page[page.find(marker)?..];
     let rest = &rest[rest.find('>')? + 1..];
     let end = rest
@@ -136,13 +136,13 @@ fn browser_answer(reply: &Reply, sid: &str) -> Value {
     entry
 }
 
-struct Admin {
+pub(super) struct Admin {
     token: String,
 }
 
 impl Admin {
     /// A fresh token each time: a restart outlives master's access token.
-    fn on(node: &Node) -> Admin {
+    pub(super) fn on(node: &Node) -> Admin {
         let reply = node.request(
             "POST",
             "/realms/master/protocol/openid-connect/token",
@@ -160,7 +160,7 @@ impl Admin {
         Admin { token }
     }
 
-    fn call(&self, node: &Node, method: &str, path: &str, body: &str) -> Reply {
+    pub(super) fn call(&self, node: &Node, method: &str, path: &str, body: &str) -> Reply {
         let bearer = format!("Bearer {}", self.token);
         let headers = [
             ("Authorization", bearer.as_str()),
@@ -169,7 +169,7 @@ impl Admin {
         send(node.http_port, method, path, &headers, body)
     }
 
-    fn json(&self, node: &Node, path: &str) -> Value {
+    pub(super) fn json(&self, node: &Node, path: &str) -> Value {
         let reply = self.call(node, "GET", path, "");
         assert_eq!(reply.status, 200, "{path}: {}", reply.body);
         reply.json().expect("json")
