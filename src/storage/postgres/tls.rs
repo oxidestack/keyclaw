@@ -43,6 +43,10 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 use super::url::{Datasource, SSL_MODES};
 use version1::Version1;
 
+mod anchor;
+mod names;
+#[cfg(test)]
+mod tests;
 mod version1;
 
 /// Marks a [`rustls::Error::General`] whose text is pgjdbc's failure lines, one per line.
@@ -164,7 +168,14 @@ fn check_name(
         NameCheck::Refused(lines) => Err(lines_error(lines)),
         NameCheck::Matching(verifier) => {
             let matches = match Version1::parse(end_entity) {
-                Some(cert) => cert.common_name_matches(&host_of(server_name)),
+                Some(cert) => {
+                    let pick = match *verifier {
+                        APACHE_VERIFIER => names::apache_common_name,
+                        _ => names::pgjdbc_common_name,
+                    };
+                    pick(cert.subject())
+                        .is_some_and(|cn| version1::name_matches(&host_of(server_name), &cn))
+                }
                 None => {
                     let parsed = rustls::server::ParsedCertificate::try_from(end_entity)?;
                     rustls::client::verify_server_name(&parsed, server_name).is_ok()
@@ -263,39 +274,7 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
             provider: provider.clone(),
         })
     };
-    let verifying = |roots: Vec<CertificateDer<'static>>,
-                     anchor: Option<CertificateDer<'static>>|
-     -> Arc<dyn ServerCertVerifier> {
-        let mut store = rustls::RootCertStore::empty();
-        let mut subjects = Vec::new();
-        let mut trusted = Vec::new();
-        for root in roots {
-            subjects.extend(subject_der(&root));
-            if store.add(root.clone()).is_ok() {
-                trusted.push(root);
-            }
-        }
-        if store.is_empty() {
-            return refusing(vec![
-                "SSL error: (internal_error) Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
-                "(internal_error) Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
-                "Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
-                "the trustAnchors parameter must be non-empty".into(),
-            ]);
-        }
-        match WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone()).build()
-        {
-            Ok(inner) => Arc::new(Verifying {
-                inner,
-                host_name: host_name.clone(),
-                anchor,
-                subjects,
-                roots: trusted,
-                provider: provider.clone(),
-            }),
-            Err(e) => refusing(vec![format!("SSL error: {e}")]),
-        }
-    };
+    let verifying = |roots, anchor| verifying(roots, anchor, host_name.clone(), &provider);
     let factory = ds.ssl_factory.as_deref();
     let libpq = factory.is_none_or(|f| LIBPQ_FACTORIES.contains(&f));
     let verifier: Arc<dyn ServerCertVerifier> = match factory {
@@ -338,6 +317,67 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
         config.alpn_protocols = vec![b"postgresql".to_vec()];
     }
     config
+}
+
+/// The verifier of the trust anchors `roots`. `anchor` is `SingleCertValidatingFactory`'s certificate.
+fn verifying(
+    roots: Vec<CertificateDer<'static>>,
+    anchor: Option<CertificateDer<'static>>,
+    host_name: Option<NameCheck>,
+    provider: &Arc<CryptoProvider>,
+) -> Arc<dyn ServerCertVerifier> {
+    let refusing = |lines: Vec<String>| -> Arc<dyn ServerCertVerifier> {
+        Arc::new(Refusing {
+            lines,
+            provider: provider.clone(),
+        })
+    };
+    let mut store = rustls::RootCertStore::empty();
+    let mut issuing = rustls::RootCertStore::empty();
+    let mut subjects = Vec::new();
+    let mut trusted = Vec::new();
+    for root in roots {
+        subjects.extend(subject_der(&root));
+        if store.add(root.clone()).is_ok() {
+            if anchor::refusal(&root).is_none() {
+                let _ = issuing.add(root.clone());
+            }
+            trusted.push(root);
+        }
+    }
+    if store.is_empty() {
+        return refusing(vec![
+            "SSL error: (internal_error) Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
+            "(internal_error) Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
+            "Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
+            "the trustAnchors parameter must be non-empty".into(),
+        ]);
+    }
+    let webpki = |store| {
+        WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone()).build()
+    };
+    let issuing = if issuing.len() == trusted.len() {
+        Issuing::All
+    } else if issuing.is_empty() {
+        Issuing::None
+    } else {
+        match webpki(issuing) {
+            Ok(verifier) => Issuing::Only(verifier),
+            Err(e) => return refusing(vec![format!("SSL error: {e}")]),
+        }
+    };
+    match webpki(store) {
+        Ok(inner) => Arc::new(Verifying {
+            inner,
+            issuing,
+            host_name,
+            anchor,
+            subjects,
+            roots: trusted,
+            provider: provider.clone(),
+        }),
+        Err(e) => refusing(vec![format!("SSL error: {e}")]),
+    }
 }
 
 /// pgjdbc's failure for an `sslmode` it does not know, before any connection attempt.
@@ -672,12 +712,22 @@ fn host_name_error(server_name: &ServerName<'_>, verifier: &str) -> Error {
     )])
 }
 
+/// Which of the trust anchors may issue ([`anchor`]).
+#[derive(Debug)]
+enum Issuing {
+    All,
+    None,
+    /// The verifier of those that may.
+    Only(Arc<WebPkiServerVerifier>),
+}
+
 /// `verify-ca` and `verify-full` (and the verifying factories): the chain against the trust anchors; the host name
 /// with `verify-full` only. A trusted `anchor` that is the server's certificate itself needs no issuer, as the JDK's
 /// PKIX accepts a trusted end-entity certificate.
 #[derive(Debug)]
 struct Verifying {
     inner: Arc<WebPkiServerVerifier>,
+    issuing: Issuing,
     host_name: Option<NameCheck>,
     anchor: Option<CertificateDer<'static>>,
     /// The subjects of the trust anchors, DER: the JDK builds the path first, so a certificate nobody vouches for is an
@@ -730,18 +780,70 @@ impl Verifying {
         now: UnixTime,
     ) -> Result<(), Error> {
         let algorithms = &self.provider.signature_verification_algorithms;
-        if !self
+        let issuers: Vec<_> = self
             .roots
             .iter()
-            .any(|root| cert.issued_by(root, algorithms))
-        {
+            .filter(|root| cert.issued_by(root, algorithms))
+            .collect();
+        if issuers.is_empty() {
             return Err(if self.roots.iter().any(|root| cert.names(root)) {
                 lines_error(&SIGNATURE_LINES.map(str::to_owned))
             } else {
                 Error::InvalidCertificate(CertificateError::UnknownIssuer)
             });
         }
-        Self::validity(end_entity, now)
+        Self::validity(end_entity, now)?;
+        match issuers
+            .iter()
+            .map(|root| anchor::refusal(root))
+            .collect::<Option<Vec<_>>>()
+        {
+            Some(refusals) => Err(lines_error(&refusals[0])),
+            None => Ok(()),
+        }
+    }
+
+    /// A version 3 server certificate: webpki's path, which must also end at an anchor that may issue.
+    fn verify_path(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let path = |verifier: &WebPkiServerVerifier| match verifier.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        ) {
+            Ok(_)
+            | Err(Error::InvalidCertificate(
+                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
+            )) => Ok(()),
+            Err(e) => Err(e),
+        };
+        path(&self.inner)?;
+        match &self.issuing {
+            Issuing::All => return Ok(()),
+            Issuing::Only(verifier) if path(verifier).is_ok() => return Ok(()),
+            Issuing::Only(_) | Issuing::None => {}
+        }
+        let issuers: Vec<Vec<u8>> = std::iter::once(end_entity)
+            .chain(intermediates)
+            .filter_map(issuer_der)
+            .collect();
+        let lines = self
+            .roots
+            .iter()
+            .filter(|root| subject_der(root).is_some_and(|s| issuers.contains(&s)))
+            .find_map(anchor::refusal);
+        Err(lines.map_or(
+            Error::InvalidCertificate(CertificateError::UnknownIssuer),
+            |lines| lines_error(&lines),
+        ))
     }
 
     /// The validity period of an end-entity certificate webpki does not check.
@@ -793,29 +895,35 @@ impl ServerCertVerifier for Verifying {
             Self::validity(end_entity, now)?;
             return self.name_step(end_entity, server_name);
         }
-        if let Some(cert) = Version1::parse(end_entity) {
-            return match self.verify_version1(&cert, end_entity, now) {
-                Ok(()) => self.name_step(end_entity, server_name),
-                Err(e) => Err(self.version1_issuer(end_entity, intermediates).unwrap_or(e)),
-            };
-        }
-        match self.inner.verify_server_cert(
-            end_entity,
-            intermediates,
-            server_name,
-            ocsp_response,
-            now,
-        ) {
-            Ok(_)
-            | Err(Error::InvalidCertificate(
-                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
-            )) => self.name_step(end_entity, server_name),
+        let path = match Version1::parse(end_entity) {
+            Some(cert) => self.verify_version1(&cert, end_entity, now),
+            None => self.verify_path(end_entity, intermediates, server_name, ocsp_response, now),
+        };
+        match path {
+            Ok(()) => self.name_step(end_entity, server_name),
+            // The JDK trusts a server certificate that is itself in the trust store, whatever it may issue and
+            // whoever issued it. It looks at neither its validity nor its purpose; both stay checked here
+            // (docs/divergences.md).
+            Err(e)
+                if !matches!(
+                    e,
+                    Error::InvalidCertificate(
+                        CertificateError::InvalidPurpose
+                            | CertificateError::InvalidPurposeContext { .. }
+                    )
+                ) && self.roots.iter().any(|r| r.as_ref() == end_entity.as_ref()) =>
+            {
+                Self::validity(end_entity, now)?;
+                self.name_step(end_entity, server_name)
+            }
             Err(Error::InvalidCertificate(
                 CertificateError::Expired
                 | CertificateError::ExpiredContext { .. }
                 | CertificateError::NotValidYet
                 | CertificateError::NotValidYetContext { .. },
-            )) if !self.issuer_trusted(intermediates.last().unwrap_or(end_entity)) => {
+            )) if Version1::parse(end_entity).is_none()
+                && !self.issuer_trusted(intermediates.last().unwrap_or(end_entity)) =>
+            {
                 Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
             }
             Err(e) => Err(self.version1_issuer(end_entity, intermediates).unwrap_or(e)),
