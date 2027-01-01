@@ -75,7 +75,8 @@
 //!   embedded ApacheDS, bind `uid=admin,ou=system` / `secret`, as `tests/oracle.rs`'s `ldap`) seeded from the LDIF for the
 //!   invocation's lifetime; its address is `{{ldap-host}}` (`host.docker.internal` for containers, `127.0.0.1` for
 //!   keyclaw) and `{{ldap-port}}` in the invocation's steps, and `{{ldap-host}}:{{ldap-port}}` in any output stands for
-//!   it (its `ldaps` port is `{{ldap-tls-port}}`). Steps drive the admin REST API (provider creation,
+//!   it (its `ldaps` port is `{{ldap-tls-port}}`;
+//!   `ldap_key_store` names the key store under `tests/fixtures/` its TLS listeners serve). Steps drive the admin REST API (provider creation,
 //!   `triggerFullSync`), so the sync's log records are compared like any other; the sidecar is removed when the invocation ends. Needs Docker.
 //!   An LDAP map in a record (`LDAP Configuration: {k=[v], ...}`, `attributes from LDAP: {k=[v], ...}`) is a Java
 //!   `HashMap`'s print: its entries are compared sorted ([`ldap_maps_as_sets`]).
@@ -1077,7 +1078,16 @@ impl LdapSidecar {
             .join(relative);
         let bytes =
             std::fs::read(&local).unwrap_or_else(|e| panic!("ldap: {}: {e}", local.display()));
-        let directory = common::ldap::Directory::start(name, &bytes, timeout()).await?;
+        let directory = match invocation["ldap_key_store"].as_str() {
+            Some(store) => {
+                let store = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures")
+                    .join(store);
+                common::ldap::Directory::start_with_key_store(name, &bytes, &store, timeout())
+                    .await?
+            }
+            None => common::ldap::Directory::start(name, &bytes, timeout()).await?,
+        };
         Ok(Some(LdapSidecar(directory, host.to_owned())))
     }
 

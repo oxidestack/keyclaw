@@ -1393,21 +1393,79 @@ async fn ldap_listed(
     Ok(())
 }
 
+/// A search's users and those of them already loaded and validated, by id.
+type Searched = (Vec<Candidate>, HashMap<String, User>);
+
+/// `getUserById` and `UserStorageManager.importValidation` over it, as a local search runs them on each user it
+/// streams. A user of an `ldap` component is validated once more, from its rows, when the user cache does not hold
+/// it ([`crate::ldap::session::uncached`]), and when this read cached it with a failed validation: the
+/// cached user loads its attributes from the storage on first use, which validates again. `None` when a validation
+/// removed the user.
+async fn searched_by_id(realm_id: &str, id: &str) -> Result<Option<User>, String> {
+    let held = crate::ldap::session::holds(id);
+    let Some(loaded) = crate::stack::debug_boxed(|| users::by_id_in(realm_id, id)).await? else {
+        return Ok(None);
+    };
+    let again = crate::realm::realm_by_id(&loaded.realm_id).is_some_and(|realm| {
+        loaded
+            .federation_link
+            .as_deref()
+            .and_then(|l| crate::ldap::provider(&realm, l))
+            .is_some_and(|p| {
+                crate::ldap::session::uncached(&p, id)
+                    || (!held && crate::ldap::session::failed(id).is_some())
+            })
+    });
+    if !again {
+        return Ok(Some(loaded));
+    }
+    match crate::stack::debug_boxed(|| users::local_by_id(id)).await? {
+        Some(stored) => crate::stack::debug_boxed(|| users::validate_user(stored)).await,
+        None => Ok(None),
+    }
+}
+
+/// `JpaUserProvider.searchForUserStream` streams each local user of the page through `getUserById` and validation
+/// before any storage provider is queried ([`searched_by_id`]): those at `page` are loaded into `loaded`, and
+/// those a validation removed leave `found`.
+async fn validate_local(
+    target: &Realm,
+    found: &mut Vec<Candidate>,
+    page: std::ops::Range<usize>,
+    loaded: &mut HashMap<String, User>,
+) -> Result<(), String> {
+    let end = page.end.min(found.len());
+    let mut at = page.start.min(end);
+    for _ in at..end {
+        let id = &found[at].id;
+        match crate::stack::debug_boxed(|| searched_by_id(&target.id, id)).await? {
+            Some(u) => {
+                loaded.insert(u.id.clone(), u);
+                at += 1;
+            }
+            None => {
+                found.remove(at);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `UserStorageManager.searchForUserStream`: the local users ([`search`]), then those of the realm's
 /// `user-password-map-arq` components (`custom_storage::listed`, which imports with `importEnabled`). `needed` is
-/// the page's end (`first + max`): the `ldap` components are not asked once the users before them fill it.
+/// the page's end (`first + max`): the `ldap` components are not asked once the users before them fill it. With an
+/// `ldap` component the local users of the page (`skip` on, up to `needed`) are validated first
+/// ([`validate_local`]).
 async fn search_with_storage(
     target: &Realm,
     params: &[(String, String)],
+    skip: usize,
     needed: Option<usize>,
-) -> Result<Vec<Candidate>, String> {
+) -> Result<Searched, String> {
     let mut users = crate::stack::debug_boxed(|| search(target, params)).await?;
     // The storage providers in component priority order (`UserStorageManager.getEnabledStorageProviders`): the custom components each, the `ldap` ones as one block at their lowest priority, after the custom
     // ones on a tie (the order `registrar` uses). Boundary: `ldap` components interleaved with custom ones of
     // priorities between theirs are listed together.
-    let blocks =
-        crate::stack::debug_boxed(|| custom_storage::listed_by_component(&target.id, params))
-            .await?;
     let ldap_priority = crate::ldap::providers(target)
         .iter()
         .map(|p| {
@@ -1416,6 +1474,14 @@ async fn search_with_storage(
                 .unwrap_or(0)
         })
         .min();
+    let mut loaded = HashMap::new();
+    if ldap_priority.is_some() {
+        let page = skip..needed.unwrap_or(usize::MAX);
+        crate::stack::debug_boxed(|| validate_local(target, &mut users, page, &mut loaded)).await?;
+    }
+    let blocks =
+        crate::stack::debug_boxed(|| custom_storage::listed_by_component(&target.id, params))
+            .await?;
     let mut storage_users: Vec<custom_storage::Listed> = Vec::new();
     let mut ldap_done = ldap_priority.is_none();
     for (priority, listed) in blocks {
@@ -1458,7 +1524,7 @@ async fn search_with_storage(
             service_account: false,
         });
     }
-    Ok(users)
+    Ok((users, loaded))
 }
 
 /// `UsersResource.getUsers` / `getUsersCount`: which search branch the parameters select.
@@ -1560,6 +1626,7 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
     } else {
         HashSet::new()
     };
+    let mut loaded: HashMap<String, User> = HashMap::new();
     let found: Vec<String> = match query_param(request, "search") {
         Some(s) if s.starts_with("id:") => s["id:".len()..]
             .split_whitespace()
@@ -1574,8 +1641,12 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
                 (_, m) if m >= 0 => Some(m as usize),
                 _ => None,
             };
-            match crate::stack::debug_boxed(|| search_with_storage(target, &params, needed)).await {
-                Ok(users) => {
+            let skip = usize::try_from(first).unwrap_or(0);
+            match crate::stack::debug_boxed(|| search_with_storage(target, &params, skip, needed))
+                .await
+            {
+                Ok((users, validated)) => {
+                    loaded = validated;
                     let users =
                         match crate::stack::debug_boxed(|| partially_evaluated(&p, users)).await {
                             Ok(u) => u,
@@ -1592,15 +1663,7 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
                         }
                     };
                     // `paginateQuery`: an offset caps `max` at 100 when it is negative.
-                    let mut max = max;
-                    let skip = if first >= 0 {
-                        if max < 0 {
-                            max = 100;
-                        }
-                        first as usize
-                    } else {
-                        0
-                    };
+                    let max = if first >= 0 && max < 0 { 100 } else { max };
                     let take = if max >= 0 { max as usize } else { usize::MAX };
                     users
                         .into_iter()
@@ -1638,7 +1701,11 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
     let mut disabled: Option<Vec<String>> = None;
     let mut items = Vec::new();
     for id in found {
-        let mut user = match crate::stack::debug_boxed(|| users::by_id_in(&target.id, &id)).await {
+        let by_id_read = match loaded.remove(&id) {
+            Some(u) => Ok(Some(u)),
+            None => crate::stack::debug_boxed(|| users::by_id_in(&target.id, &id)).await,
+        };
+        let mut user = match by_id_read {
             // `importValidation` of the query's users (`users::by_id_in` validates): a removed one drops out of the page.
             Ok(Some(u)) => u,
             Ok(_) => continue,

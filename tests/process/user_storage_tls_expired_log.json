@@ -1,0 +1,82 @@
+{
+  "note": "An ldaps directory whose certificate, issued by the trusted CA, has expired: the handshake failure's words in the search's records.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "org\\.keycloak\\.storage\\.ldap\\.idm\\.query\\.internal\\.LDAPQuery@[0-9a-f]+",
+    "No subject alternative (DNS name matching \\S+|names matching IP address \\S+) found\\.?"
+  ],
+  "files": {
+    "conf/truststores/ldap-ca.pem": {
+      "fixture": "ldap-tls/ldap-ca.pem"
+    }
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "ldap": "ldap/default-users.ldif",
+      "ldap_key_store": "ldap-tls/ldap-server-expired.jks",
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"id\": \"tlsexpired\", \"realm\": \"tlsexpired\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"tlsexpired-ldap\", \"name\": \"tlsexpired-ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldaps://{{ldap-host}}:{{ldap-tls-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"false\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"tlsexpired-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsexpired-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsexpired-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsexpired-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/tlsexpired/users?search=foo",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"id\": \"tlsexpiredstart\", \"realm\": \"tlsexpiredstart\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"tlsexpiredstart-ldap\", \"name\": \"tlsexpiredstart-ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"false\"], \"pagination\": [\"false\"], \"startTls\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"tlsexpired-username-start\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsexpired-email-start\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsexpired-firstName-start\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsexpired-lastName-start\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/tlsexpiredstart/users?search=foo",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -75,6 +75,27 @@ pub fn hash_set_to_string(added: &[&str], keep: impl Fn(&str) -> bool) -> String
     format!("[{}]", items.join(", "))
 }
 
+/// `java.util.Date.toString` in GMT: `EEE MMM dd HH:mm:ss zzz yyyy`.
+pub(crate) fn date_string(millis: i64) -> String {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let secs = millis.div_euclid(1000);
+    let c = crate::crypto::civil(secs);
+    let weekday = (secs.div_euclid(86_400) + 4).rem_euclid(7) as usize;
+    format!(
+        "{} {} {:02} {:02}:{:02}:{:02} GMT {}",
+        DAYS[weekday],
+        MONTHS[c.month as usize - 1],
+        c.day,
+        c.hour,
+        c.minute,
+        c.second,
+        c.year
+    )
+}
+
 #[cfg(test)]
 mod double_tests {
     use super::double_to_string;

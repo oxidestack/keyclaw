@@ -10,3 +10,7 @@ JDK `keytool` (RSA 2048, validity 100 years, password `changeit` everywhere):
 - `ldap-server.jks`: the sidecar's key store (ApacheDS `keystoreFile`, `certificatePassword`).
 - `ldap-truststore.jks`: trusts the sidecar's certificate (the Keycloak truststore SPI file in scenarios).
 - `ldap-untrusting-truststore.jks`: holds an unrelated self-signed entry only: the `SSLHandshakeFailed` case.
+- `ldap-ca.pem`, `ldap-server-expired.jks`, `ldap-server-wronghost.jks`: a throwaway CA (2027-01-01, its private key
+  not kept) and two server certificates it issued, one valid from 2000-01-01 for one day, one for `ldap.example.org`
+  only. Each key store holds the single entry `ldap` with its chain (ApacheDS refuses a second entry). A scenario
+  trusts the CA and picks the key store with `ldap_key_store`.

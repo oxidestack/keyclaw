@@ -351,6 +351,8 @@ fn load_from_ldap(path: &str, parsed: impl Fn(&[u8]) -> Loaded) -> Loaded {
         start_tls: false,
         use_truststore_spi: None,
         binary: vec![ATTRIBUTE.to_owned()],
+        // JNDI's default: referrals ignored.
+        manage_dsa_it: true,
     };
     let read = async {
         let mut connection = crate::ldap::directory::connect(&settings).await?;

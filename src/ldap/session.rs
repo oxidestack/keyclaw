@@ -205,10 +205,17 @@ pub(crate) fn cached(p: &Provider<'_>, loaded: &User) -> Option<User> {
     Some(user)
 }
 
+/// Whether the user cache holds nothing for user `id` of `p` whatever was just loaded: the component does not cache, or
+/// this request evicted the user. `UserCacheSession` then answers the storage's own user, which
+/// `importValidation` validates once more.
+pub(crate) fn uncached(p: &Provider<'_>, id: &str) -> bool {
+    !cacheable(p) || invalidated_here(id)
+}
+
 /// `UserCacheSession.cacheUser`: `validated` (what validation left of the user stored as `stored`) is cached, unless
 /// the component does not cache or this request evicted the user.
 pub(crate) fn put(p: &Provider<'_>, stored: &User, validated: &User) {
-    if !cacheable(p) || invalidated_here(&stored.id) {
+    if uncached(p, &stored.id) {
         return;
     }
     cache().insert(
@@ -226,7 +233,7 @@ pub(crate) fn put(p: &Provider<'_>, stored: &User, validated: &User) {
 /// `UserCacheSession.cacheUser` of a federated user `user` of `p` (no rows): cached unless the
 /// component does not cache (`getLifespan` 0) or this request evicted the user.
 pub(crate) fn put_federated(p: &Provider<'_>, user: &User) {
-    if !cacheable(p) || invalidated_here(&user.id) {
+    if uncached(p, &user.id) {
         return;
     }
     cache().insert(

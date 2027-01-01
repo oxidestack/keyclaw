@@ -98,6 +98,7 @@ pub(crate) fn settings(config: &Config, default_timeout: u64) -> Settings {
         start_tls: flag(config, "startTls", false),
         use_truststore_spi: first(config, "useTruststoreSpi").map(str::to_owned),
         binary: Vec::new(),
+        manage_dsa_it: !matches!(first(config, "referral"), Some("follow" | "throw")),
     }
 }
 
@@ -485,11 +486,7 @@ impl<'a> Provider<'a> {
     /// `LDAPUtils.createQueryForUserSearch`'s returned attributes: the mappers' LDAP attributes, the UUID, username
     /// and RDN attributes, the Kerberos principal attribute and the password change time.
     fn returned_attributes(&self) -> Vec<String> {
-        let mut attrs = vec![
-            "objectclass".to_owned(),
-            self.uuid_attribute(),
-            self.username_attribute(),
-        ];
+        let mut attrs = vec![self.uuid_attribute(), self.username_attribute()];
         if let Some(rdn) = self.get_set("rdnLDAPAttribute") {
             attrs.push(rdn.to_owned());
         }
@@ -514,6 +511,8 @@ impl<'a> Provider<'a> {
             .to_owned(),
         );
         attrs.extend(mappers::user_query_attributes(self));
+        // `LDAPOperationManager.getReturningAttributes` asks for `objectclass` last.
+        attrs.push("objectclass".to_owned());
         let mut seen = std::collections::HashSet::new();
         attrs.retain(|a| seen.insert(a.to_lowercase()));
         attrs
