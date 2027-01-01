@@ -96,8 +96,8 @@ infinispan-rs = { path = "crates/infinispan-rs" }
 # jks: SUN's JKS key store writer (and `KeyProtector`) for client key store downloads (src/admin/client_certificates.rs); its PKCS12 feature is off, p12-keystore writes PKCS12.
 jks = { version = "0.3.3", default-features = false, features = ["rand"] }
 # jgroups: the cluster channel Keycloak's embedded caches run on and its discovery over JGROUPS_PING (src/caches;
-# crates/jgroups-rs, the JGroups 5.3.16 port). Apache-2.0.
-jgroups = { path = "crates/jgroups-rs" }
+# crates/jgroups-rs, the JGroups 5.3.16 port; `tls` for the cluster's mutual TLS). Apache-2.0.
+jgroups = { path = "crates/jgroups-rs", features = ["tls"] }
 # keccak: Keccak-f[1600] for the test app's SPHINCS+ round 3.1 SHAKE signatures, one permutation per tweakable hash
 # (src/providers/app_oidc_sphincs.rs); already in the tree through sha3. Apache-2.0 OR MIT.
 keccak = "0.1.6"
@@ -147,7 +147,8 @@ tonic = { version = "0.14.6", default-features = false, features = ["channel", "
 opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic", "trace"] }
 prost = "0.14.4"
 # p12-keystore: pgjdbc's `PKCS12KeyManager`, a PKCS #12 `sslkey` (`.p12`/`.pfx`) of PostgreSQL TLS read with `sslpassword`
-# (src/storage/postgres/tls.rs); already in the tree through client-cli-rs. MIT.
+# (src/storage/postgres/tls.rs), and the cluster channel's key and trust stores (src/caches/stores.rs); already in
+# the tree through client-cli-rs. MIT.
 p12-keystore = "0.3.2"
 pbkdf2 = { version = "0.12.2", default-features = false, features = ["hmac"] }
 # pkcs12: the PKCS #12 key derivation (RFC 7292 appendix B) for the MAC of written PKCS12 key stores.
@@ -245,7 +246,8 @@ lru = "0.18"
 # src/providers/app_oidc.rs); ring keeps X25519 private keys sealed. BSD-3-Clause.
 x25519-dalek = { version = "3", default-features = false }
 # x509-cert: the subject alternative names and common name Apache's `DefaultHostnameVerifier` matches and names in
-# its `SSLPeerUnverifiedException` (src/outgoing.rs); already in the tree through pkcs12.
+# its `SSLPeerUnverifiedException` (src/outgoing.rs), and the cluster's certificate (src/caches/certificate.rs);
+# already in the tree through pkcs12.
 x509-cert = { version = "0.2.5", default-features = false }
 # x509-ocsp: the RFC 6960 OCSPRequest/BasicOCSPResponse types of the x509 authenticators' OCSP check
 # (src/oidc/password/x509/validator.rs); RustCrypto, on the same x509-cert 0.2. Apache-2.0 OR MIT.
@@ -287,9 +289,12 @@ prost = "0.14.4"
 # The sink's OTLP over HTTP/1.1 (`tracing-protocol=http/protobuf`): hyper's server side.
 hyper = { version = "1.11.1", features = ["server", "http1"] }
 quoted_printable = "0.5.1"
+# The certificates of the cluster channel's key store tests (src/caches/stores.rs), made when they run; as in
+# crates/jgroups-rs.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 regex = "1.13.1"
 serde_json = "1.0.151"
-tokio = { version = "1.53.1", features = ["process", "time", "sync"] }
+tokio = { version = "1.53.1", features = ["process", "time", "sync", "test-util"] }
 totp-rs = "6.0.0"
 
 # The lint set (CI job `clippy`): `cargo clippy --all-targets -p keyclaw --no-deps -- -D warnings`.
