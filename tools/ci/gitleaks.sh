@@ -1,7 +1,9 @@
 #!/bin/sh
 # The credential gate (the `gitleaks` job of .github/workflows/ci.yml): gitleaks' default rules plus .gitleaks.toml's
-# allowlist, over every commit the clone has (git mode) and over the tree as the next commit would take it, tracked and
-# new files, the submodules' content left out (dir mode). Private names are `make public-check`'s, not this gate's.
+# allowlist, over every commit reachable from the checked-out head (git mode) and over the tree as the next commit would
+# take it, tracked and new files, the submodules' content left out (dir mode). Another branch's commits are that
+# branch's to answer for; a pull request's checkout is the merge commit, so its head's and its base's histories are
+# both scanned. Private names are `make public-check`'s, not this gate's.
 # The binary is the one pinned in tools/lint/tools.txt, so this runs on Linux: a runner, or a container of the rust
 # image (`docker run --rm -v "$PWD:/src" -w /src rust:1.98.0-bookworm sh tools/ci/gitleaks.sh`).
 # Exit 0: clean; 1: findings.
@@ -15,7 +17,9 @@ git rev-parse -q --verify HEAD > /dev/null || {
 gitleaks=$(sh tools/lint/fetch-tool.sh gitleaks)
 rc=0
 root=$PWD
-"$gitleaks" git --no-banner --no-color --redact --config .gitleaks.toml . || rc=1
+# --log-opts replaces gitleaks' own `git log` arguments: these are those (8.30.1), with HEAD in the place of --all.
+"$gitleaks" git --no-banner --no-color --redact --config .gitleaks.toml \
+	--log-opts='--full-history --diff-filter=tuxdb HEAD --' . || rc=1
 tree=target/lint/gitleaks-tree
 rm -rf "$tree"
 mkdir -p "$tree"
