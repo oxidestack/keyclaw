@@ -618,7 +618,7 @@ pub async fn handle_response(
         ));
     };
     let us = auth.session;
-    if !crate::oidc::broker::is_logging_out(&us.id) {
+    if !us.logging_out {
         warn("Unknown saml response.");
         warn("UserSession is not tagged as logging out.");
         event.event("LOGOUT");

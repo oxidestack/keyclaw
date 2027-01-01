@@ -219,6 +219,9 @@ pub struct StoredSession {
     pub broker_session_id: Option<String>,
     /// `getBrokerUserId` (`PersistentUserSessionData.brokerUserId`).
     pub broker_user_id: Option<String>,
+    /// `getState() == LOGGING_OUT` (`PersistentUserSessionData.state`), set by [`set_logging_out`]: every node and a
+    /// restarted one read it from the row.
+    pub logging_out: bool,
     /// The user a transient session (`UserSessionUtil.createTransientSessionForClient`) was made for, already loaded
     /// and checked enabled: the token request needs no second read. `None` for a stored session.
     pub transient_user: Option<Box<crate::users::User>>,
@@ -376,8 +379,57 @@ pub async fn load(
         client,
         broker_session_id: broker_session_id_of(row, &data),
         broker_user_id: data["brokerUserId"].as_str().map(str::to_owned),
+        logging_out: logging_out_of(&data),
         transient_user: None,
     }))
+}
+
+/// `UserSessionModel.State.LOGGING_OUT` as `DATA.state` names it.
+const LOGGING_OUT: &str = "LOGGING_OUT";
+
+fn logging_out_of(data: &Value) -> bool {
+    data["state"].as_str() == Some(LOGGING_OUT)
+}
+
+/// `userSession.setState(LOGGING_OUT)` on a persistent session ([`set_state`]).
+pub async fn set_logging_out(us: &StoredSession) -> Result<(), String> {
+    set_state(us, LOGGING_OUT).await
+}
+
+/// `userSession.setState`: the row's `DATA` rewritten with the state, its `version` moved on. A session that is gone
+/// or already in that state is left as it is.
+pub async fn set_state(us: &StoredSession, state: &str) -> Result<(), String> {
+    let flag = if us.offline { "1" } else { "0" };
+    let key = vec![
+        ("user_session_id", json!(us.id)),
+        ("offline_flag", json!(flag)),
+    ];
+    let rows = store::backend()
+        .select("offline_user_session", &key)
+        .await?;
+    let Some(row) = rows.first() else {
+        return Ok(());
+    };
+    let Some(mut data) = row
+        .value("data")
+        .as_str()
+        .and_then(|d| serde_json::from_str::<Value>(d).ok())
+        .filter(|d| d.is_object() && d["state"].as_str() != Some(state))
+    else {
+        return Ok(());
+    };
+    data["state"] = json!(state);
+    let set = vec![
+        ("data", json!(data.to_string())),
+        ("version", json!(int(row.value("version")) + 1)),
+    ];
+    store::backend()
+        .execute(&[Write::Update {
+            table: "offline_user_session",
+            key,
+            set,
+        }])
+        .await
 }
 
 impl StoredSession {
@@ -650,6 +702,7 @@ async fn listed_session(
             client: None,
             broker_session_id: broker_session_id_of(row, &data),
             broker_user_id: data["brokerUserId"].as_str().map(str::to_owned),
+            logging_out: logging_out_of(&data),
             transient_user: None,
         },
         clients,
