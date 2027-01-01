@@ -2795,6 +2795,9 @@ enum TlsServer {
     ServerV1OfV1Root,
     /// TLS with `server-v1-name.crt`, a version 1 certificate of the test CA for another name.
     ServerV1Name,
+    /// TLS with `server-v1-nc.crt`, a version 1 certificate of `ca-nc.crt`, a root whose name constraints do not
+    /// permit the server's name.
+    ServerV1Constrained,
 }
 
 /// TLS to PostgreSQL: each case's JDBC URL properties, the host it connects to (`name`: the
@@ -4077,6 +4080,13 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::ServerV1Name,
         false,
     ),
+    (
+        "server_v1_constrained_root",
+        "?sslmode=verify-full&sslrootcert={certs}/ca-nc.crt",
+        "name",
+        TlsServer::ServerV1Constrained,
+        false,
+    ),
     // Back to a server without TLS after every TLS set-up above.
     ("plain_again_prefer", "", "name", TlsServer::Plain, false),
     (
@@ -4319,6 +4329,29 @@ fn tls_v1_certificates(dir: &Path, server: &str) {
         &["-days", "2"],
     );
     tls_to_v1(dir, "server-v1-name", "ca");
+    let (crt, key) = ("ca-nc.crt", "ca-nc.key");
+    openssl(
+        dir,
+        &[
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            key,
+            "-out",
+            crt,
+            "-days",
+            "2",
+            "-subj",
+            "/CN=keycloak-rs constrained CA",
+            "-addext",
+            "nameConstraints=critical,permitted;DNS:other.invalid",
+        ],
+    );
+    tls_signed(dir, "server-v1-nc", server, "ca-nc", &["-days", "2"]);
+    tls_to_v1(dir, "server-v1-nc", "ca-nc");
     // The test CA's name with another key, alone and beside the test CA.
     tls_ca(dir, "ca-twin", "keycloak-rs test CA");
     let both = ["ca-twin.crt", "ca.crt"]
@@ -4624,6 +4657,8 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
             "server-v1-v1ca.key",
             "server-v1-name.crt",
             "server-v1-name.key",
+            "server-v1-nc.crt",
+            "server-v1-nc.key",
             "ca.crt",
         ],
     );
@@ -4634,6 +4669,7 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
         TlsServer::ServerV1Expired => ("server-v1-expired.crt", "server-v1-expired.key"),
         TlsServer::ServerV1OfV1Root => ("server-v1-v1ca.crt", "server-v1-v1ca.key"),
         TlsServer::ServerV1Name => ("server-v1-name.crt", "server-v1-name.key"),
+        TlsServer::ServerV1Constrained => ("server-v1-nc.crt", "server-v1-nc.key"),
         TlsServer::ServerV1Root => ("server-v1ca.crt", "server-v1ca.key"),
         TlsServer::ServerV1RootExpired => ("server-v1ca-expired.crt", "server-v1ca-expired.key"),
         TlsServer::ServerV1Issuer => ("server-v1mid.crt", "server-v1mid.key"),
