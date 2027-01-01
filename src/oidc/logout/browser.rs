@@ -744,6 +744,22 @@ async fn create_or_join_logout_session(
     Ok((root, tab_id))
 }
 
+/// `userSession.setNote(KEYCLOAK_LOGOUT_PROTOCOL, "openid-connect")` of a logout at the OIDC endpoint, written only
+/// over a SAML logout left unfinished: without the note the end of the logout is OIDC's already.
+async fn take_over_saml_logout(us: &mut StoredSession) -> Result<(), String> {
+    const PROTOCOL: &str = crate::saml::idp_logout::LOGOUT_PROTOCOL;
+    if us.notes.get(PROTOCOL).is_none_or(|p| p != "saml") {
+        return Ok(());
+    }
+    us.notes
+        .insert(PROTOCOL.to_owned(), "openid-connect".into());
+    session::change_user_data(&us.id, us.offline, |data| {
+        data["notes"][PROTOCOL] = "openid-connect".into();
+        true
+    })
+    .await
+}
+
 /// The notes `LogoutEndpoint.logout` sets on the logout session, set again (as upstream overwrites them) on a joined
 /// one.
 fn set_logout_notes(
@@ -870,7 +886,8 @@ async fn do_browser_logout(
     // request's transaction rolls back: the sessions stay, only the cookies and the back-channel requests went out.
     let template_state =
         logout.redirect.is_some() && logout.state.as_deref().is_some_and(is_uri_template);
-    if let Some(us) = browser_session {
+    if let Some(mut us) = browser_session {
+        crate::stack::debug_boxed(|| take_over_saml_logout(&mut us)).await?;
         // `initiateBrowserLogout` -> `AuthenticationManager.browserLogout`: `keycloakInitiatedBrowserLogout` of the
         // brokering provider first.
         match super::super::broker::browser_logout(request, realm, &us, initiating_idp) {
@@ -1008,7 +1025,6 @@ async fn backchannel_logout_at(
         writes.extend(session::remove_user_session_writes(&us.id, false));
     }
     crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
-    crate::saml::idp_logout::forget_logout_notes(&us.id);
     // `backchannelLogout`'s `finally`: the root authentication session of the user session's id.
     auth_session::remove_root(&us.id);
     Ok(())
@@ -1125,7 +1141,7 @@ async fn finish_browser_logout(
         return Ok(redirect);
     }
     // `KEYCLOAK_LOGOUT_PROTOCOL = saml`: `SamlProtocol.finishBrowserLogout` answers.
-    if let Some(notes) = crate::saml::idp_logout::logout_notes(&us.id) {
+    if let Some(notes) = crate::saml::idp_logout::logout_notes(us) {
         cookies.expire(identity::IDENTITY);
         cookies.expire(identity::SESSION);
         cookies.expire(REMEMBER_ME);
@@ -1154,17 +1170,7 @@ async fn finish_browser_logout(
             )
         })
         .await?;
-        // `checkUserSessionOnlyHasLoggedOutClients`: the initiator's client session is still LOGGING_OUT (its
-        // `LogoutResponse` went out as an artifact), so the user session stays LOGGED_OUT_UNCONFIRMED until
-        // `SamlService.artifactResolve` finishes it (`crate::saml::artifact`).
-        if notes.artifact_initiator.is_none() {
-            store::backend()
-                .execute(&session::remove_user_session_writes(&us.id, us.offline))
-                .await?;
-            crate::saml::idp_logout::forget_logout_notes(&us.id);
-        } else {
-            crate::stack::debug_boxed(|| session::set_state(us, "LOGGED_OUT_UNCONFIRMED")).await?;
-        }
+        crate::stack::debug_boxed(|| session::end_browser_session(us)).await?;
         remove_root(realm, &logout.root_id);
         prepend_cookies(&mut response, cookies);
         return Ok(response);
@@ -1180,9 +1186,7 @@ async fn finish_browser_logout(
         .user(Some(&us.user_id))
         .session(Some(&us.id));
     event.success();
-    store::backend()
-        .execute(&session::remove_user_session_writes(&us.id, us.offline))
-        .await?;
+    crate::stack::debug_boxed(|| session::end_browser_session(us)).await?;
     // `removeRootAuthenticationSession`.
     remove_root(realm, &logout.root_id);
     if let Some(handler) = frontchannel {
@@ -1288,6 +1292,10 @@ async fn saml_frontchannel_logout(
         if client.protocol.as_deref() != Some("saml") || !frontchannel {
             continue;
         }
+        // The client session's own action outlives the logout session.
+        if matches!(cs.action.as_deref(), Some("LOGGED_OUT" | "LOGGING_OUT")) {
+            continue;
+        }
         if matches!(
             client_logout_state(realm, logout, &client.id).as_deref(),
             Some("LOGGED_OUT" | "LOGGING_OUT")
@@ -1298,7 +1306,7 @@ async fn saml_frontchannel_logout(
         let mut tab = auth_session::root(realm, &logout.root_id)
             .and_then(|r| r.tabs.iter().find(|t| t.tab_id == logout.tab_id).cloned())
             .ok_or("the logout session's tab is gone")?;
-        if crate::saml::idp_logout::logout_notes(&us.id).is_some() {
+        if crate::saml::idp_logout::logout_notes(us).is_some() {
             // A logout the SAML endpoint started: its forms provider predates the logout session and names no tab.
             tab.tab_id.clear();
         }
@@ -1529,7 +1537,6 @@ pub(crate) async fn saml_browser_logout(
     crate::stack::debug_boxed(|| event.flush()).await;
     if matches!(answer, Ok(None)) {
         crate::stack::debug_boxed(|| session::set_state(us, "LOGGED_IN")).await?;
-        crate::saml::idp_logout::forget_logout_notes(&us.id);
     }
     answer
 }

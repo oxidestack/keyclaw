@@ -153,6 +153,50 @@ pub fn write_saaj(e: &El, out: &mut String) {
     write(e, out, false);
 }
 
+/// A message as Keycloak's StAX writers serialize the model (`SAMLDataMarshaller`), the form of the client session note
+/// that keeps an `ArtifactResponse`: the namespaces each writer declares (`samlp`, `saml`, the default one), the `ID`,
+/// `Version`, `IssueInstant` and `Destination` attributes first, no self-closed element.
+pub fn write_stax(e: &El, out: &mut String) {
+    out.push('<');
+    out.push_str(&e.qname());
+    let declares: &[(&str, &str)] = match e.name {
+        "ArtifactResponse" | "LogoutRequest" | "LogoutResponse" => &[
+            ("samlp", PROTOCOL_NS),
+            ("saml", ASSERTION_NS),
+            ("", ASSERTION_NS),
+        ],
+        "Response" => &[("samlp", PROTOCOL_NS), ("saml", ASSERTION_NS)],
+        "Assertion" => &[("saml", ASSERTION_NS), ("", ASSERTION_NS)],
+        _ => &e.declares,
+    };
+    for (prefix, ns) in declares {
+        out.push_str(&declaration(prefix, ns));
+    }
+    let mut attrs: Vec<&Attr> = e.attrs.iter().collect();
+    attrs.sort_by_key(|a| {
+        let rank = ["ID", "Version", "IssueInstant", "Destination"]
+            .iter()
+            .position(|n| *n == a.name)
+            .unwrap_or(4);
+        (rank, a.qname())
+    });
+    for a in attrs {
+        out.push_str(&format!(
+            " {}=\"{}\"",
+            a.qname(),
+            escape_attr(&a.value).replace('>', "&gt;")
+        ));
+    }
+    out.push('>');
+    if let Some(t) = &e.text {
+        out.push_str(&escape_text(t));
+    }
+    for c in &e.children {
+        write_stax(c, out);
+    }
+    out.push_str(&format!("</{}>", e.qname()));
+}
+
 fn write(e: &El, out: &mut String, own_prefix_first: bool) {
     out.push('<');
     out.push_str(&e.qname());

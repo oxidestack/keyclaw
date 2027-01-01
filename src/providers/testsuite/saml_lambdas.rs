@@ -147,7 +147,8 @@ impl UserView {
         let Some(us) = crate::oidc::session::load(id, false, "").await? else {
             return Ok(None);
         };
-        let state = if crate::saml::artifact::logged_out_unconfirmed(id) {
+        let stored = crate::oidc::session::state(id).await?;
+        let state = if stored.as_deref() == Some("LOGGED_OUT_UNCONFIRMED") {
             "LOGGED_OUT_UNCONFIRMED"
         } else if us.logging_out {
             "LOGGING_OUT"
@@ -158,7 +159,11 @@ impl UserView {
             .await?
             .into_iter()
             .map(|c| {
-                let action = crate::saml::artifact::client_action(id, &c.client_id);
+                let action = match c.action.as_deref() {
+                    Some("LOGGING_OUT") => Some("LOGGING_OUT"),
+                    Some("LOGGED_OUT") => Some("LOGGED_OUT"),
+                    _ => None,
+                };
                 (c.client_id, action)
             })
             .collect();

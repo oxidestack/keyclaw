@@ -4,9 +4,12 @@
 //! (`POST {realm}/protocol/saml/resolve`, a SOAP `ArtifactResolve` answered with the `ArtifactResponse` that carries the
 //! message, signed then as the client requires).
 //!
-//! `DefaultSamlArtifactResolver` keeps the marshalled `ArtifactResponse` as a client session note and the single-use
-//! store maps the artifact to the user and client session for `realm.getAccessCodeLifespan()`. keyclaw keeps both in
-//! one in-memory map ([`STORE`]), like the SAML logout notes (`idp_logout::LogoutNotes`).
+//! `DefaultSamlArtifactResolver` keeps the marshalled `ArtifactResponse` as the client session note
+//! `SAMLart=<artifact>` and the single-use store maps the artifact to the user and client session for
+//! `realm.getAccessCodeLifespan()`. keyclaw writes the same note; its single-use store is this process's memory
+//! ([`STORE`], which holds the message too, ready to sign), so a restart forgets an unresolved artifact, as Keycloak
+//! does, and another node does not know it. The client session's `action` is in its row: `LOGGING_OUT` once its logout
+//! is under way over the artifact binding, `LOGGED_OUT` once the artifact is resolved.
 //!
 //! The artifact (`createArtifact`): `B64(0x0004 0x0000 SHA-1(entityId) handle)`, the handle 20 random bytes.
 //!
@@ -48,63 +51,12 @@ struct Entry {
     issuer: String,
     /// The message, unsigned.
     message: El,
-    /// The client session was `LOGGING_OUT` (a front-channel `LogoutRequest` or the final `LogoutResponse`).
-    logging_out: bool,
-    /// The final `LogoutResponse` of an SP-initiated logout: the user session is `LOGGED_OUT_UNCONFIRMED` upstream and
-    /// removed at the resolve; keyclaw's browser logout has already removed it.
+    /// The final `LogoutResponse` of an SP-initiated logout: the user session waits in `LOGGED_OUT_UNCONFIRMED` and
+    /// is removed at the resolve.
     logout_response: bool,
 }
 
 static STORE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
-
-/// `ClientSessionModel.getAction` of the client sessions an artifact logout touched, by user session id and client
-/// uuid: `LOGGING_OUT` once the client session's logout is under way over the artifact binding (the initiator's, set by
-/// `SamlService.logoutRequest`; a front-channel client's, set by `SamlProtocol.frontchannelLogout`), `LOGGED_OUT` once
-/// its artifact is resolved (`SamlService.artifactResolve`). Other logouts keep their state in the logout session.
-static ACTIONS: OnceLock<Mutex<HashMap<(String, String), (&'static str, i64)>>> = OnceLock::new();
-
-/// How long an action is kept: upstream's client session lives as long as its user session, whose default
-/// `ssoSessionMaxLifespan` is 10 hours (36000 s). The entry is removed earlier with the user session
-/// ([`forget_actions`], called by `session::remove_user_session_writes`); this bound only stops entries of a session
-/// that went another way (expiry) from living for ever.
-const ACTION_LIFETIME_MS: i64 = 36_000_000;
-
-fn actions() -> std::sync::MutexGuard<'static, HashMap<(String, String), (&'static str, i64)>> {
-    ACTIONS
-        .get_or_init(Default::default)
-        .lock()
-        .expect("saml artifact client session actions")
-}
-
-/// Records an action, dropping the expired entries first (as [`build_and_store`] does for the store).
-fn put_action(user_session_id: &str, client_uuid: &str, action: &'static str) {
-    let now = crate::clock::current_time_millis();
-    let mut a = actions();
-    a.retain(|_, (_, expires)| *expires > now);
-    a.insert(
-        (user_session_id.to_owned(), client_uuid.to_owned()),
-        (action, now + ACTION_LIFETIME_MS),
-    );
-}
-
-/// `clientSession.setAction(LOGGING_OUT)` of an artifact logout.
-pub fn set_logging_out_action(user_session_id: &str, client_uuid: &str) {
-    put_action(user_session_id, client_uuid, "LOGGING_OUT");
-}
-
-/// The client session's `getAction` as far as the artifact logout set it; an expired entry is absent.
-pub fn client_action(user_session_id: &str, client_uuid: &str) -> Option<&'static str> {
-    let now = crate::clock::current_time_millis();
-    actions()
-        .get(&(user_session_id.to_owned(), client_uuid.to_owned()))
-        .filter(|(_, expires)| *expires > now)
-        .map(|(action, _)| *action)
-}
-
-/// The user session is gone: so are its client sessions' actions.
-pub fn forget_actions(user_session_id: &str) {
-    actions().retain(|(sid, _), _| sid != user_session_id);
-}
 
 /// `singleUseObjects().get(artifact)` of a live artifact: its `USER_SESSION_ID` and `CLIENT_SESSION_ID`.
 pub fn lookup(artifact: &str) -> Option<(String, String)> {
@@ -113,16 +65,6 @@ pub fn lookup(artifact: &str) -> Option<(String, String)> {
         .get(artifact)
         .filter(|e| e.expires_at_ms > now)
         .map(|e| (e.user_session_id.clone(), e.client_uuid.clone()))
-}
-
-/// Whether the user session waits in `LOGGED_OUT_UNCONFIRMED`: the final `LogoutResponse` of an SP-initiated logout
-/// sits unresolved in the artifact store (`AuthenticationManager.checkUserSessionOnlyHasLoggedOutClients` left the
-/// session for `finishUnconfirmedUserSession` at the resolve).
-pub fn logged_out_unconfirmed(user_session_id: &str) -> bool {
-    let now = crate::clock::current_time_millis();
-    store()
-        .values()
-        .any(|e| e.logout_response && e.user_session_id == user_session_id && e.expires_at_ms > now)
 }
 
 fn store() -> std::sync::MutexGuard<'static, HashMap<String, Entry>> {
@@ -153,9 +95,10 @@ fn create_artifact(entity_id: &str) -> String {
 }
 
 /// `SamlProtocol.buildArtifactAndStoreResponse`: the `ArtifactResponse` around `message` kept for the client session
-/// (`user_session_id`, `client_uuid`), the artifact returned.
+/// (`user_session_id`, `client_uuid`), the artifact returned. `logging_out`: the client session's logout is under way
+/// (a front-channel `LogoutRequest` or the final `LogoutResponse`).
 #[allow(clippy::too_many_arguments)]
-pub fn build_and_store(
+pub async fn build_and_store(
     request: &Request,
     realm: &Realm,
     user_session_id: &str,
@@ -163,7 +106,7 @@ pub fn build_and_store(
     message: El,
     logging_out: bool,
     logout_response: bool,
-) -> String {
+) -> Result<String, String> {
     let issuer = crate::oidc::verify::realm_url(request, realm);
     let artifact = create_artifact(&issuer);
     let now = crate::clock::current_time_millis();
@@ -176,16 +119,27 @@ pub fn build_and_store(
         issue_instant: now,
         issuer,
         message,
-        logging_out,
         logout_response,
     };
-    if logging_out {
-        set_logging_out_action(user_session_id, client_uuid);
-    }
+    // The message keeps its own declarations in the note, unlike in the answer to the resolve.
+    let mut marshalled =
+        artifact_response(&entry.id, None, now, &entry.issuer, STATUS_SUCCESS, None);
+    marshalled.children.push(entry.message.clone());
+    let mut note = String::new();
+    xml::write_stax(&marshalled, &mut note);
+    let name = format!("{SAMLART}={artifact}");
+    crate::oidc::session::change_client_data(user_session_id, false, client_uuid, |data| {
+        data["notes"][name.as_str()] = note.into();
+        if logging_out {
+            data["action"] = "LOGGING_OUT".into();
+        }
+        true
+    })
+    .await?;
     let mut s = store();
     s.retain(|_, e| e.expires_at_ms > now);
     s.insert(artifact.clone(), entry);
-    artifact
+    Ok(artifact)
 }
 
 /// `HtmlUtils.escapeAttribute`.
@@ -640,23 +594,21 @@ async fn artifact_resolve(
         log_error(&format!("No data stored for artifact {artifact}"));
         return Ok(empty(request, realm, resolve, None, STATUS_SUCCESS));
     };
-    if !entry.logout_response {
-        let Some(us) =
-            crate::oidc::session::load(&entry.user_session_id, false, &entry.client_uuid).await?
-        else {
-            log_error(&format!(
-                "UserSession with id: {}, that corresponds to artifact: {artifact} does not exist.",
-                entry.user_session_id
-            ));
-            return Ok(empty(request, realm, resolve, None, STATUS_SUCCESS));
-        };
-        if us.client.is_none() {
-            log_error(&format!(
-                "ClientSession with id: {}, that corresponds to artifact: {artifact} and UserSession: {} does not exist.",
-                entry.client_uuid, entry.user_session_id
-            ));
-            return Ok(empty(request, realm, resolve, None, STATUS_SUCCESS));
-        }
+    let Some(us) =
+        crate::oidc::session::load(&entry.user_session_id, false, &entry.client_uuid).await?
+    else {
+        log_error(&format!(
+            "UserSession with id: {}, that corresponds to artifact: {artifact} does not exist.",
+            entry.user_session_id
+        ));
+        return Ok(empty(request, realm, resolve, None, STATUS_SUCCESS));
+    };
+    if us.client.is_none() {
+        log_error(&format!(
+            "ClientSession with id: {}, that corresponds to artifact: {artifact} and UserSession: {} does not exist.",
+            entry.client_uuid, entry.user_session_id
+        ));
+        return Ok(empty(request, realm, resolve, None, STATUS_SUCCESS));
     }
     // `getAndCheckClientModel`.
     let client = realm
@@ -696,14 +648,23 @@ async fn artifact_resolve(
     if store().remove(artifact).is_none() {
         return Ok(empty(request, realm, resolve, Some(client), STATUS_SUCCESS));
     }
-    // A `LOGGING_OUT` client session becomes `LOGGED_OUT`; keyclaw's browser logout keeps that state in the logout
-    // session and has already finished the user session of a final `LogoutResponse`
-    // (`AuthenticationManager.finishUnconfirmedUserSession`).
-    if entry.logging_out {
-        // `clientSessionModel.setAction(LOGGED_OUT)`.
-        put_action(&entry.user_session_id, &entry.client_uuid, "LOGGED_OUT");
-    }
-    if entry.logout_response {
+    // A `LOGGING_OUT` client session becomes `LOGGED_OUT`. Its `SAMLart=` note stays in the row: Keycloak's
+    // `removeNote` of a resolved artifact does not reach the database (recorded).
+    let mut was_logging_out = false;
+    crate::oidc::session::change_client_data(
+        &entry.user_session_id,
+        false,
+        &entry.client_uuid,
+        |data| {
+            was_logging_out = data["action"] == "LOGGING_OUT";
+            if was_logging_out {
+                data["action"] = "LOGGED_OUT".into();
+            }
+            was_logging_out
+        },
+    )
+    .await?;
+    if was_logging_out && entry.logout_response {
         // `AuthenticationManager.finishUnconfirmedUserSession`: the unconfirmed user session is removed.
         crate::store::backend()
             .execute(&crate::oidc::session::remove_user_session_writes(
@@ -711,7 +672,6 @@ async fn artifact_resolve(
                 false,
             ))
             .await?;
-        super::idp_logout::forget_logout_notes(&entry.user_session_id);
     }
     let root = artifact_response(
         &entry.id,

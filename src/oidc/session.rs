@@ -399,14 +399,52 @@ pub async fn set_logging_out(us: &StoredSession) -> Result<(), String> {
 /// `userSession.setState`: the row's `DATA` rewritten with the state, its `version` moved on. A session that is gone
 /// or already in that state is left as it is.
 pub async fn set_state(us: &StoredSession, state: &str) -> Result<(), String> {
-    let flag = if us.offline { "1" } else { "0" };
+    change_user_data(&us.id, us.offline, |data| {
+        let changed = data["state"].as_str() != Some(state);
+        data["state"] = json!(state);
+        changed
+    })
+    .await
+}
+
+/// A change to the user session's `DATA` (`PersistentUserSessionData`): rewritten, its `version` moved on, when
+/// `change` says so. A session that is gone is left alone.
+pub async fn change_user_data(
+    id: &str,
+    offline: bool,
+    change: impl FnOnce(&mut Value) -> bool,
+) -> Result<(), String> {
+    let flag = if offline { "1" } else { "0" };
     let key = vec![
-        ("user_session_id", json!(us.id)),
+        ("user_session_id", json!(id)),
         ("offline_flag", json!(flag)),
     ];
-    let rows = store::backend()
-        .select("offline_user_session", &key)
-        .await?;
+    change_data("offline_user_session", key, change).await
+}
+
+/// [`change_user_data`] for the client session of `client_internal_id` (`PersistentClientSessionData`: `notes`,
+/// `action`).
+pub async fn change_client_data(
+    id: &str,
+    offline: bool,
+    client_internal_id: &str,
+    change: impl FnOnce(&mut Value) -> bool,
+) -> Result<(), String> {
+    let flag = if offline { "1" } else { "0" };
+    let key = vec![
+        ("user_session_id", json!(id)),
+        ("offline_flag", json!(flag)),
+        ("client_id", json!(client_internal_id)),
+    ];
+    change_data("offline_client_session", key, change).await
+}
+
+async fn change_data(
+    table: &'static str,
+    key: Vec<(&'static str, Value)>,
+    change: impl FnOnce(&mut Value) -> bool,
+) -> Result<(), String> {
+    let rows = store::backend().select(table, &key).await?;
     let Some(row) = rows.first() else {
         return Ok(());
     };
@@ -414,21 +452,49 @@ pub async fn set_state(us: &StoredSession, state: &str) -> Result<(), String> {
         .value("data")
         .as_str()
         .and_then(|d| serde_json::from_str::<Value>(d).ok())
-        .filter(|d| d.is_object() && d["state"].as_str() != Some(state))
+        .filter(Value::is_object)
     else {
         return Ok(());
     };
-    data["state"] = json!(state);
+    if !change(&mut data) {
+        return Ok(());
+    }
     let set = vec![
         ("data", json!(data.to_string())),
         ("version", json!(int(row.value("version")) + 1)),
     ];
     store::backend()
-        .execute(&[Write::Update {
-            table: "offline_user_session",
-            key,
-            set,
-        }])
+        .execute(&[Write::Update { table, key, set }])
+        .await
+}
+
+/// The stored `UserSessionModel.State` of an online session.
+pub async fn state(id: &str) -> Result<Option<String>, String> {
+    let rows = store::backend()
+        .select(
+            "offline_user_session",
+            &[("user_session_id", json!(id)), ("offline_flag", json!("0"))],
+        )
+        .await?;
+    Ok(rows.first().and_then(|row| {
+        let data: Value = serde_json::from_str(row.value("data").as_str()?).ok()?;
+        data["state"].as_str().map(str::to_owned)
+    }))
+}
+
+/// The end of a browser logout (`AuthenticationManager.finishBrowserLogout`): a session with a client session still
+/// `LOGGING_OUT` (its logout message waits as an artifact) stays, `LOGGED_OUT_UNCONFIRMED`, until the artifact is
+/// resolved; any other is removed.
+pub async fn end_browser_session(us: &StoredSession) -> Result<(), String> {
+    let unconfirmed = client_sessions(&us.id, us.offline)
+        .await?
+        .iter()
+        .any(|c| c.action.as_deref() == Some(LOGGING_OUT));
+    if unconfirmed {
+        return set_state(us, "LOGGED_OUT_UNCONFIRMED").await;
+    }
+    store::backend()
+        .execute(&remove_user_session_writes(&us.id, us.offline))
         .await
 }
 
@@ -529,10 +595,6 @@ pub async fn client_session_count(id: &str, offline: bool) -> Result<usize, Stri
 /// `removeOfflineUserSession` removes the cache entry.
 pub fn remove_user_session_writes(id: &str, offline: bool) -> Vec<Write> {
     let flag = if offline { "1" } else { "0" };
-    if !offline {
-        // The artifact logout's client session actions go with the user session.
-        crate::saml::artifact::forget_actions(id);
-    }
     if offline {
         offline_cache()
             .lock()
