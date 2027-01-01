@@ -837,7 +837,8 @@ impl<'a> Provider<'a> {
     /// `doImportUser` + the mappers' `onImportUserFromLDAP`.
     fn imported(&self, entry: &Entry) -> Result<Imported, String> {
         let username_attr = self.username_attribute();
-        let Some(username) = entry.first(&username_attr) else {
+        // `LDAPUtils.getUsername`, which `importUserFromLDAP` reads before the mappers run.
+        let Some(username) = attribute_as_string(entry, &username_attr) else {
             return Err(format!(
                 "User returned from LDAP has null username! Check configuration of your LDAP mappings. Mapped \
                  username LDAP attribute: {username_attr}, user DN: {}, attributes from LDAP: {}",
@@ -853,16 +854,10 @@ impl<'a> Provider<'a> {
                 .is_some_and(|v| v.eq_ignore_ascii_case("true")),
             ..Imported::default()
         };
-        let mappers = self.mappers();
         // `importUserFromLDAP` runs the mappers in `sortDesc` order: a username mapper on the configured username
-        // attribute runs last and wins over other username mappers (`username-cn`).
-        let username_mapper = |model: &str, ldap: &str| {
-            model.eq_ignore_ascii_case("username") && ldap.eq_ignore_ascii_case(&username_attr)
-        };
-        let has_username_mapper = mappers.iter().any(
-            |m| matches!(m, Mapping::Attribute { model, ldap, .. } if username_mapper(model, ldap)),
-        );
-        for m in mappers {
+        // attribute runs last and wins over other username mappers (`username-cn`), and an attribute mapper wins
+        // over the full-name mapper.
+        for m in self.mappers().into_iter().rev() {
             match m {
                 // "We won't update binary attributes to Keycloak DB. They might be too big."
                 Mapping::Attribute { binary: true, .. } => {}
@@ -872,7 +867,6 @@ impl<'a> Provider<'a> {
                         .then(|| attribute_as_string(entry, &ldap).map(str::to_owned))
                         .flatten();
                     match property.as_str() {
-                        "username" if has_username_mapper && !username_mapper(&model, &ldap) => {}
                         "username" => {
                             if let Some(v) = value {
                                 user.username = crate::user_profile::java_lower(&v);
@@ -993,8 +987,12 @@ impl<'a> Provider<'a> {
             Some(uuid) => local_by_ldap_id(&self.realm.id, uuid).await?,
             None => None,
         };
-        // The mappers run, and log, only for a user that is imported: not for one already there.
-        if existing.is_some() && !forced && entry.first(&self.username_attribute()).is_some() {
+        // The mappers run, and log, only for a user that is imported: not for one already there, whose username the
+        // search's filter of local users still reads (`LDAPUtils.getUsername`).
+        if existing.is_some()
+            && !forced
+            && attribute_as_string(entry, &self.username_attribute()).is_some()
+        {
             return Ok(None);
         }
         let user = self.imported(entry)?;
@@ -3759,7 +3757,7 @@ fn is_user_property(model: &str) -> bool {
 }
 
 /// `LDAPObject.getAttributeAsString`: the first value of `name`, with a WARN when the entry has several.
-fn attribute_as_string<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
+pub(crate) fn attribute_as_string<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
     let values = entry.values(name)?;
     if values.len() > 1 {
         log_as(
