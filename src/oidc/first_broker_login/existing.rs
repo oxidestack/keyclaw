@@ -643,10 +643,15 @@ async fn login_page(
     // `UsernamePasswordForm.authenticate` fills the conditional UI for the flow's user (none here) before
     // `setupForm` asks about the existing user; a failed post's `challenge(context, error, field)` asks only the
     // latter.
-    let passkeys = crate::stack::debug_boxed(|| {
-        conditional_ui(run, if error.is_none() { None } else { existing })
-    })
-    .await?;
+    // A duplicate's page (`typed`) is `setDuplicateUserChallenge`'s own `context.form()`: no passkeys on it.
+    let passkeys = if typed.is_some() {
+        Default::default()
+    } else {
+        crate::stack::debug_boxed(|| {
+            conditional_ui(run, if error.is_none() { None } else { existing })
+        })
+        .await?
+    };
     // `setupForm`: a nested first broker login's provider and user are told as an error, once.
     let nested = run
         .state
@@ -752,7 +757,8 @@ pub(super) async fn password_action(
     };
     let typed = (field == "global" && message.ends_with("ExistsMessage"))
         .then(|| posted.first("username").unwrap_or_default().to_owned());
-    run.challenge_once = typed.is_some();
+    // An email's duplicate stores its error once, a username's with the challenge's second one.
+    run.challenge_once = message == "emailExistsMessage";
     let response = crate::stack::debug_boxed(|| {
         login_page(run, &e.id, existing.as_ref(), Some((field, message)), typed)
     })
@@ -859,7 +865,9 @@ fn attempted_typed_username(run: &mut Run<'_>, posted: &Params) {
 fn attempted(run: &mut Run<'_>, e: &Execution, message: Option<&'static str>) {
     // A duplicated email is only an `ldap` import's (the realm switches login with email off for duplicate emails),
     // and that refused import leaves the request's second error event unstored.
-    run.ldap_email_refused |= message == Some("emailExistsMessage");
+    let email = message == Some("emailExistsMessage");
+    run.ldap_email_refused |= email;
+    run.challenge_once |= email;
     run.pending_error = message;
     super::selection::mark_attempted(run, &e.id);
 }

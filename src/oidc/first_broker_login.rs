@@ -1285,8 +1285,8 @@ struct Run<'a> {
     /// `SessionCodeChecks.initialVerify`'s `SHOULD_UPDATE_BROWSER_HISTORY`: a refresh without `execution` while the
     /// tab has a current execution; a page it answers replaces the history entry too.
     refresh_history: bool,
-    /// The challenge of the request is a `context.challenge` (not a `failureChallenge`): the trailing event
-    /// [`finish_challenge`] sends is not sent (a duplicate user's `setDuplicateUserChallenge` sends its error once).
+    /// The trailing event [`finish_challenge`] sends is not stored: an email's duplicate
+    /// (`setDuplicateUserChallenge`) keeps its error once.
     challenge_once: bool,
     /// The `login-actions` path the flow's forms post to: [`PATH`], or the reset credentials flow's when it holds
     /// the brokered authenticators.
