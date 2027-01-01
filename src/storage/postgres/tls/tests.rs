@@ -21,14 +21,19 @@ use x509_cert::der::asn1::{
 };
 use x509_cert::der::{Decode, Encode, Header, Reader, SliceReader, Tag};
 use x509_cert::ext::Extension;
+use x509_cert::ext::pkix::constraints::name::GeneralSubtree;
 use x509_cert::ext::pkix::name::GeneralName;
-use x509_cert::ext::pkix::{BasicConstraints, SubjectAltName};
+use x509_cert::ext::pkix::{
+    AuthorityKeyIdentifier, BasicConstraints, ExtendedKeyUsage, NameConstraints, SubjectAltName,
+    SubjectKeyIdentifier,
+};
 use x509_cert::name::Name;
 use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 use x509_cert::time::{Time, Validity};
 
 use super::{
-    CertsError, Trusting, Verifying, Version1, anchor, read_certificates, rustls_lines, verifying,
+    CertsError, NameCheck, Trusting, Verifying, Version1, anchor, read_certificates, rustls_lines,
+    verifying,
 };
 
 const ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
@@ -40,6 +45,12 @@ const RSA_ENCRYPTION: &str = "1.2.840.113549.1.1.1";
 const BASIC_CONSTRAINTS: &str = "2.5.29.19";
 const SUBJECT_ALT_NAME: &str = "2.5.29.17";
 const KEY_USAGE: &str = "2.5.29.15";
+const EXTENDED_KEY_USAGE: &str = "2.5.29.37";
+const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
+const CLIENT_AUTH: &str = "1.3.6.1.5.5.7.3.2";
+const NAME_CONSTRAINTS: &str = "2.5.29.30";
+const SUBJECT_KEY_IDENTIFIER: &str = "2.5.29.14";
+const AUTHORITY_KEY_IDENTIFIER: &str = "2.5.29.35";
 /// Seconds since 1970 around which the certificates are dated: 2023 and 2090.
 const PAST: u64 = 1_700_000_000;
 const FUTURE: u64 = 3_800_000_000;
@@ -267,7 +278,7 @@ fn verify_sent(
     intermediates: &[CertificateDer<'static>],
 ) -> Result<(), Error> {
     let name = ServerName::try_from("localhost").unwrap();
-    verifying(vec![root.clone()], None, None, &provider())
+    verifying(vec![root.clone()], None, &provider())
         .verify_server_cert(leaf, intermediates, &name, &[], UnixTime::now())
         .map(|_| ())
 }
@@ -342,7 +353,7 @@ fn server_holds_its_key(kind: Kind) {
                 host_name: None,
             })
         };
-        let checking = || verifying(vec![chain.ca.clone()], None, None, &provider());
+        let checking = || verifying(vec![chain.ca.clone()], None, &provider());
         for verifier in [trusting(), checking()] {
             let held = handshake(verifier.clone(), &chain.leaf, &chain.leaf_key, version);
             assert_eq!(held, Ok(()), "{kind:?} {version:?}");
@@ -476,22 +487,177 @@ fn a_root_that_cannot_be_read_may_not_issue() {
     assert!(anchor::refusal(&unreadable).is_some());
 }
 
-#[test]
-fn a_pinned_certificate_keeps_its_validity_whatever_its_serial_number() {
-    let key = key();
-    let mut tbs = body("CN=localhost", &key, "CN=localhost", PAST);
+/// A self-signed server certificate for `localhost` that expired, marked for `purpose` only.
+fn expired_for_localhost(key: &Key, purpose: &str) -> TbsCertificate {
+    let mut tbs = body("CN=localhost", key, "CN=localhost", PAST);
     tbs.validity.not_after = time(PAST + 1_000);
-    let tbs = version_3(tbs, vec![basic_constraints(false), alt_name_localhost()]);
-    let expired = issue_long(tbs, &key);
-    assert!(refused_with(
-        verify(&expired, &expired),
-        "validity check failed"
-    ));
+    let usage = ExtendedKeyUsage(vec![ObjectIdentifier::new_unwrap(purpose)]);
+    let usage = extension(EXTENDED_KEY_USAGE, usage.to_der().unwrap());
+    version_3(
+        tbs,
+        vec![basic_constraints(false), alt_name_localhost(), usage],
+    )
+}
+
+/// `verify-full`'s verifier of the trust anchor `root`.
+fn full(root: &CertificateDer<'static>) -> Arc<dyn ServerCertVerifier> {
+    let check = NameCheck::Matching("PgjdbcHostnameVerifier");
+    verifying(vec![root.clone()], Some(check), &provider())
+}
+
+fn verify_full(
+    root: &CertificateDer<'static>,
+    leaf: &CertificateDer<'static>,
+    intermediates: &[CertificateDer<'static>],
+    host: &'static str,
+) -> Result<(), Error> {
+    let name = ServerName::try_from(host).unwrap();
+    full(root)
+        .verify_server_cert(leaf, intermediates, &name, &[], UnixTime::now())
+        .map(|_| ())
+}
+
+/// Trust in the exact certificate of `sslrootcert`, and in no other: not one of its name and key, not one with its
+/// bytes but for the signature. The server must still hold its key and carry the name asked for.
+#[test]
+fn only_the_pinned_certificate_itself_may_be_expired_and_for_clients() {
+    let (key, other) = (key(), key_of(Kind::Ec));
+    for issue_pinned in [issue, issue_long] {
+        let pinned = issue_pinned(expired_for_localhost(&key, CLIENT_AUTH), &key);
+        assert_eq!(verify_full(&pinned, &pinned, &[], "localhost"), Ok(()));
+        assert!(refused_with(
+            verify_full(&pinned, &pinned, &[], "elsewhere"),
+            "could not be verified"
+        ));
+        for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
+            assert_eq!(handshake(full(&pinned), &pinned, &key, version), Ok(()));
+            assert_eq!(
+                handshake(full(&pinned), &pinned, &other, version),
+                Err(Error::InvalidCertificate(CertificateError::BadSignature))
+            );
+        }
+    }
+    let pinned = issue(expired_for_localhost(&key, SERVER_AUTH), &key);
+    let mut renewed = expired_for_localhost(&key, SERVER_AUTH);
+    renewed.validity.not_after = time(PAST + 2_000);
+    let mut broken = pinned.as_ref().to_vec();
+    *broken.last_mut().unwrap() ^= 1;
+    for presented in [
+        issue(renewed, &key),
+        issue(expired_for_localhost(&other, SERVER_AUTH), &other),
+        CertificateDer::from(broken),
+    ] {
+        assert!(verify_full(&pinned, &presented, &[], "localhost").is_err());
+    }
     let unreadable = CertificateDer::from(vec![0x30, 0x00]);
     assert_eq!(
         Verifying::validity(&unreadable, UnixTime::now()),
         Err(Error::InvalidCertificate(CertificateError::BadEncoding))
     );
+}
+
+/// A version 3 CA of `key` named `name`, signed by `issuer_key`, with `more` extensions.
+fn authority(
+    name: &str,
+    key: &Key,
+    issuer_key: &Key,
+    more: Vec<Extension>,
+) -> CertificateDer<'static> {
+    let mut extensions = vec![basic_constraints(true)];
+    extensions.extend(more);
+    let tbs = version_3(body(name, key, "CN=ca", PAST), extensions);
+    issue(tbs, issuer_key)
+}
+
+fn alt_name(name: GeneralName) -> Extension {
+    let names = SubjectAltName(vec![name]);
+    extension(SUBJECT_ALT_NAME, names.to_der().unwrap())
+}
+
+#[test]
+fn the_common_name_counts_only_without_alternative_names_and_constraints() {
+    let (root_key, mid_key, leaf_key) = (key(), key(), key());
+    let root = authority("CN=ca", &root_key, &root_key, vec![]);
+    let leaf = |subject: &str, issuer: &str, key: &Key, names: Vec<Extension>| {
+        let tbs = body(subject, &leaf_key, issuer, PAST);
+        issue(version_3(tbs, names), key)
+    };
+    let direct = |subject: &str, names: Vec<Extension>| leaf(subject, "CN=ca", &root_key, names);
+    let address = || GeneralName::IpAddress(OctetString::new(vec![192, 0, 2, 1]).unwrap());
+    let other_name = || GeneralName::DnsName(Ia5String::new("other.invalid").unwrap());
+    let refused = |result| refused_with(result, "could not be verified");
+
+    let bare = direct("CN=LocalHost", vec![]);
+    assert_eq!(verify_full(&root, &bare, &[], "localhost"), Ok(()));
+    assert!(refused(verify_full(&root, &bare, &[], "elsewhere")));
+    let by_address = direct("CN=localhost", vec![alt_name(address())]);
+    assert_eq!(verify_full(&root, &by_address, &[], "localhost"), Ok(()));
+    let named = direct("CN=localhost", vec![alt_name(other_name())]);
+    assert!(refused(verify_full(&root, &named, &[], "localhost")));
+    let wildcard = direct("CN=*.example.com", vec![]);
+    assert!(refused(verify_full(
+        &root,
+        &wildcard,
+        &[],
+        "db.example.com"
+    )));
+    // An address asked for, and an address entry that is another one.
+    let numbered = direct("CN=192.0.2.2", vec![alt_name(address())]);
+    assert!(refused(verify_full(&root, &numbered, &[], "192.0.2.2")));
+
+    let constraints = NameConstraints {
+        permitted_subtrees: Some(vec![GeneralSubtree {
+            base: other_name(),
+            minimum: 0,
+            maximum: None,
+        }]),
+        excluded_subtrees: None,
+    };
+    let constraints = extension(NAME_CONSTRAINTS, constraints.to_der().unwrap());
+    let below = leaf("CN=localhost", "CN=mid", &mid_key, vec![]);
+    let plain = authority("CN=mid", &mid_key, &root_key, vec![]);
+    assert_eq!(verify_full(&root, &below, &[plain], "localhost"), Ok(()));
+    let constrained = authority("CN=mid", &mid_key, &root_key, vec![constraints]);
+    assert!(refused(verify_full(
+        &root,
+        &below,
+        &[constrained],
+        "localhost"
+    )));
+}
+
+/// The JDK's two texts for a signature that does not verify, by whether the certificate names the anchor's key.
+#[test]
+fn a_root_of_the_same_name_with_another_key_is_refused_as_the_jdk_words_it() {
+    let (root_key, signer, leaf_key) = (key(), key(), key());
+    let named = |id: u8| {
+        let id = SubjectKeyIdentifier(OctetString::new(vec![id; 20]).unwrap());
+        extension(SUBJECT_KEY_IDENTIFIER, id.to_der().unwrap())
+    };
+    let root = authority("CN=ca", &root_key, &root_key, vec![named(1)]);
+    let leaf = |key_id: Option<u8>| {
+        let mut extensions = vec![alt_name_localhost()];
+        if let Some(id) = key_id {
+            let id = AuthorityKeyIdentifier {
+                key_identifier: Some(OctetString::new(vec![id; 20]).unwrap()),
+                authority_cert_issuer: None,
+                authority_cert_serial_number: None,
+            };
+            extensions.push(extension(AUTHORITY_KEY_IDENTIFIER, id.to_der().unwrap()));
+        }
+        let tbs = body("CN=localhost", &leaf_key, "CN=ca", PAST);
+        issue(version_3(tbs, extensions), &signer)
+    };
+    assert!(refused_with(
+        verify(&root, &leaf(Some(2))),
+        "Path does not chain"
+    ));
+    for key_id in [Some(1), None] {
+        assert!(refused_with(
+            verify(&root, &leaf(key_id)),
+            "signature check failed"
+        ));
+    }
 }
 
 /// The peer chooses how many certificates it sends: only the first few are tried as the issuer the failure names.

@@ -39,6 +39,10 @@ use rustls::sign::CertifiedKey;
 use rustls::{CertificateError, DigitallySignedStruct, Error, SignatureScheme};
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres_rustls::MakeRustlsConnect;
+use x509_cert::ext::pkix::name::GeneralName;
+use x509_cert::ext::pkix::{
+    AuthorityKeyIdentifier, NameConstraints, SubjectAltName, SubjectKeyIdentifier,
+};
 
 use super::url::{Datasource, SSL_MODES};
 use version1::Version1;
@@ -81,6 +85,14 @@ const SIGNATURE_LINES: [&str; 5] = [
     "PKIX path validation failed: java.security.cert.CertPathValidatorException: signature check failed",
     "signature check failed",
     "Signature does not match.",
+];
+
+/// The JDK's text when the anchor of the issuer's name is not the one whose key the certificate says signed it.
+const CHAIN_LINES: [&str; 4] = [
+    "SSL error: (certificate_unknown) PKIX path validation failed: java.security.cert.CertPathValidatorException: Path does not chain with any of the trust anchors",
+    "(certificate_unknown) PKIX path validation failed: java.security.cert.CertPathValidatorException: Path does not chain with any of the trust anchors",
+    "PKIX path validation failed: java.security.cert.CertPathValidatorException: Path does not chain with any of the trust anchors",
+    "Path does not chain with any of the trust anchors",
 ];
 
 /// `sslfactory` values that are pgjdbc's default `LibPQFactory` (`SocketFactoryFactory.getSslSocketFactory`).
@@ -161,10 +173,56 @@ fn host_of(server_name: &ServerName<'_>) -> String {
     }
 }
 
+/// Whether the common name of the version 3 certificate `cert` names `server_name` for `verifier`: only when the
+/// certificate has no alternative name of the kinds that verifier reads (a DNS name for pgjdbc's, a DNS name or an
+/// address for httpclient's), and never by a wildcard. `intermediates` are the certificates the path may go through:
+/// the JDK holds such a common name against their name constraints, which webpki does not, so with any of them
+/// constrained no common name counts.
+fn common_name_matches(
+    verifier: &str,
+    cert: &CertificateDer<'_>,
+    intermediates: &[CertificateDer<'_>],
+    server_name: &ServerName<'_>,
+) -> bool {
+    let Some(cert) = anchor::read(cert) else {
+        return false;
+    };
+    let tbs = cert.tbs_certificate;
+    let apache = verifier == APACHE_VERIFIER;
+    // pgjdbc compares an address with the address entries too: with one that does not match, nothing is assumed.
+    let addresses_count = apache || matches!(server_name, ServerName::IpAddress(_));
+    let named = match tbs.get::<SubjectAltName>() {
+        Ok(None) => false,
+        Ok(Some((_, names))) => names.0.iter().any(|name| match name {
+            GeneralName::DnsName(_) => true,
+            GeneralName::IpAddress(_) => addresses_count,
+            _ => false,
+        }),
+        Err(_) => true,
+    };
+    if named || intermediates.iter().any(constrains_names) {
+        return false;
+    }
+    let pick = if apache {
+        names::apache_common_name
+    } else {
+        names::pgjdbc_common_name
+    };
+    pick(&tbs.subject)
+        .is_some_and(|cn| !cn.contains('*') && host_of(server_name).eq_ignore_ascii_case(&cn))
+}
+
+/// Whether `cert` has name constraints, or cannot be read.
+fn constrains_names(cert: &CertificateDer<'_>) -> bool {
+    anchor::read(cert)
+        .is_none_or(|cert| !matches!(cert.tbs_certificate.get::<NameConstraints>(), Ok(None)))
+}
+
 /// The host name step of `verify-full`.
 fn check_name(
     check: &NameCheck,
     end_entity: &CertificateDer<'_>,
+    intermediates: &[CertificateDer<'_>],
     server_name: &ServerName<'_>,
 ) -> Result<(), Error> {
     match check {
@@ -183,6 +241,7 @@ fn check_name(
                 None => {
                     let parsed = rustls::server::ParsedCertificate::try_from(end_entity)?;
                     rustls::client::verify_server_name(&parsed, server_name).is_ok()
+                        || common_name_matches(verifier, end_entity, intermediates, server_name)
                 }
             };
             if matches {
@@ -278,14 +337,14 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
             provider: provider.clone(),
         })
     };
-    let verifying = |roots, anchor| verifying(roots, anchor, host_name.clone(), &provider);
+    let verifying = |roots| verifying(roots, host_name.clone(), &provider);
     let factory = ds.ssl_factory.as_deref();
     let libpq = factory.is_none_or(|f| LIBPQ_FACTORIES.contains(&f));
     let verifier: Arc<dyn ServerCertVerifier> = match factory {
         _ if libpq => match (&ds.ssl_password_callback, ds.ssl_mode.as_str()) {
             (Some(callback), _) => refusing(not_instantiated("password callback", callback)),
             (None, "verify-ca" | "verify-full") => match trust_anchors(ds) {
-                Ok(roots) => verifying(roots, None),
+                Ok(roots) => verifying(roots),
                 Err(lines) => refusing(lines),
             },
             (None, _) => Arc::new(Trusting {
@@ -297,9 +356,9 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
             provider: provider.clone(),
             host_name,
         }),
-        Some(DEFAULT_JAVA_FACTORY) => verifying(java_trust_roots(), None),
+        Some(DEFAULT_JAVA_FACTORY) => verifying(java_trust_roots()),
         Some(SINGLE_CERT_FACTORY) => match single_certificate(ds.ssl_factory_arg.as_deref()) {
-            Ok(cert) => verifying(vec![cert.clone()], Some(cert)),
+            Ok(cert) => verifying(vec![cert]),
             Err(lines) => refusing(lines),
         },
         other => refusing(not_instantiated(
@@ -323,10 +382,9 @@ fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig 
     config
 }
 
-/// The verifier of the trust anchors `roots`. `anchor` is `SingleCertValidatingFactory`'s certificate.
+/// The verifier of the trust anchors `roots`.
 fn verifying(
     roots: Vec<CertificateDer<'static>>,
-    anchor: Option<CertificateDer<'static>>,
     host_name: Option<NameCheck>,
     provider: &Arc<CryptoProvider>,
 ) -> Arc<dyn ServerCertVerifier> {
@@ -375,7 +433,6 @@ fn verifying(
             inner,
             issuing,
             host_name,
-            anchor,
             subjects,
             roots: trusted,
             provider: provider.clone(),
@@ -691,7 +748,7 @@ impl ServerCertVerifier for Trusting {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         if let Some(check) = &self.host_name {
-            check_name(check, end_entity, server_name)?;
+            check_name(check, end_entity, &[], server_name)?;
         }
         Ok(ServerCertVerified::assertion())
     }
@@ -739,18 +796,20 @@ enum Issuing {
 }
 
 /// `verify-ca` and `verify-full` (and the verifying factories): the chain against the trust anchors; the host name
-/// with `verify-full` only. A trusted `anchor` that is the server's certificate itself needs no issuer, as the JDK's
-/// PKIX accepts a trusted end-entity certificate.
+/// with `verify-full` only.
+///
+/// A server certificate that is, byte for byte, one of the trust anchors is trusted as it stands, as the JDK's PKIX
+/// trusts it: no issuer, validity period or purpose is looked at. The handshake still shows that the server holds its
+/// key, and `verify-full` still checks the host name.
 #[derive(Debug)]
 struct Verifying {
     inner: Arc<WebPkiServerVerifier>,
     issuing: Issuing,
     host_name: Option<NameCheck>,
-    anchor: Option<CertificateDer<'static>>,
     /// The subjects of the trust anchors, DER: the JDK builds the path first, so a certificate nobody vouches for is an
     /// unknown issuer whatever its validity (WebPKI checks the validity first).
     subjects: Vec<Vec<u8>>,
-    /// The trust anchors, which a version 1 server certificate must come from directly.
+    /// The trust anchors: a version 1 server certificate must come from one directly, or be one.
     roots: Vec<CertificateDer<'static>>,
     provider: Arc<CryptoProvider>,
 }
@@ -765,10 +824,11 @@ impl Verifying {
     fn name_step(
         &self,
         end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
         server_name: &ServerName<'_>,
     ) -> Result<ServerCertVerified, Error> {
         if let Some(check) = &self.host_name {
-            check_name(check, end_entity, server_name)?;
+            check_name(check, end_entity, intermediates, server_name)?;
         }
         Ok(ServerCertVerified::assertion())
     }
@@ -788,6 +848,32 @@ impl Verifying {
             .filter_map(Version1::parse)
             .any(|c| self.roots.iter().any(|root| c.issued_by(root, algorithms)))
             .then(|| lines_error(&BASIC_CONSTRAINTS_LINES.map(str::to_owned)))
+    }
+
+    /// The refusal of a path whose signatures do not verify, `top` being the last certificate the server sent.
+    fn signature_failure(&self, top: &CertificateDer<'_>) -> Error {
+        let signer = anchor::read(top).and_then(|top| {
+            let key = top.tbs_certificate.get::<AuthorityKeyIdentifier>();
+            let key = key.ok().flatten()?.1.key_identifier?;
+            Some((top.tbs_certificate.issuer, key))
+        });
+        let elsewhere = signer.is_some_and(|(issuer, key)| {
+            self.roots
+                .iter()
+                .filter_map(|root| anchor::read(root))
+                .filter(|root| root.tbs_certificate.subject == issuer)
+                .all(|root| {
+                    let own = root.tbs_certificate.get::<SubjectKeyIdentifier>();
+                    own.ok()
+                        .flatten()
+                        .is_some_and(|(_, own)| own.0.as_bytes() != key.as_bytes())
+                })
+        });
+        if elsewhere {
+            lines_error(&CHAIN_LINES.map(str::to_owned))
+        } else {
+            lines_error(&SIGNATURE_LINES.map(str::to_owned))
+        }
     }
 
     /// A version 1 server certificate: signed by a trust anchor itself, and within its validity.
@@ -843,7 +929,12 @@ impl Verifying {
             )) => Ok(()),
             Err(e) => Err(e),
         };
-        path(&self.inner)?;
+        path(&self.inner).map_err(|e| match e {
+            Error::InvalidCertificate(CertificateError::BadSignature) => {
+                self.signature_failure(intermediates.last().unwrap_or(end_entity))
+            }
+            e => e,
+        })?;
         match &self.issuing {
             Issuing::All => return Ok(()),
             Issuing::Only(verifier) if path(verifier).is_ok() => return Ok(()),
@@ -904,35 +995,15 @@ impl ServerCertVerifier for Verifying {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        if self
-            .anchor
-            .as_ref()
-            .is_some_and(|a| a.as_ref() == end_entity.as_ref())
-        {
-            Self::validity(end_entity, now)?;
-            return self.name_step(end_entity, server_name);
+        if self.roots.iter().any(|r| r.as_ref() == end_entity.as_ref()) {
+            return self.name_step(end_entity, &[], server_name);
         }
         let path = match Version1::parse(end_entity) {
             Some(cert) => self.verify_version1(&cert, end_entity, now),
             None => self.verify_path(end_entity, intermediates, server_name, ocsp_response, now),
         };
         match path {
-            Ok(()) => self.name_step(end_entity, server_name),
-            // The JDK trusts a server certificate that is itself in the trust store, whatever it may issue and
-            // whoever issued it. It looks at neither its validity nor its purpose; both stay checked here
-            // (docs/divergences.md).
-            Err(e)
-                if !matches!(
-                    e,
-                    Error::InvalidCertificate(
-                        CertificateError::InvalidPurpose
-                            | CertificateError::InvalidPurposeContext { .. }
-                    )
-                ) && self.roots.iter().any(|r| r.as_ref() == end_entity.as_ref()) =>
-            {
-                Self::validity(end_entity, now)?;
-                self.name_step(end_entity, server_name)
-            }
+            Ok(()) => self.name_step(end_entity, intermediates, server_name),
             Err(Error::InvalidCertificate(
                 CertificateError::Expired
                 | CertificateError::ExpiredContext { .. }
