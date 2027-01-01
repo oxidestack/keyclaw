@@ -321,8 +321,13 @@ async fn user_resource(
         [id, tail @ ..] => {
             let p = auth.on(target);
             // `getUserById(realm, id)` validates the realm's user only (`users::by_id_in`, `validateUser`).
-            let mut user = match crate::stack::debug_boxed(|| users::by_id_in(&target.id, id)).await
-            {
+            // The representation reads the attributes, which a cached user loads on first use.
+            let found = if tail.is_empty() && method == "GET" {
+                crate::stack::debug_boxed(|| validated_by_id(&target.id, id, false)).await
+            } else {
+                crate::stack::debug_boxed(|| users::by_id_in(&target.id, id)).await
+            };
+            let mut user = match found {
                 Ok(Some(u)) => u,
                 Ok(_) => {
                     let thrown = if p.can_query_users() {
@@ -1361,22 +1366,29 @@ pub(crate) async fn search(
 }
 
 /// The `ldap` components' entries that are not local yet, imported; without import, served, appended to
-/// `out`; `before` users precede them.
+/// `out` and kept in `loaded`; `before` users precede them.
 async fn ldap_listed(
     target: &Realm,
     params: &[(String, String)],
     before: usize,
     needed: Option<usize>,
+    cover: Option<usize>,
+    loaded: &mut HashMap<String, User>,
     out: &mut Vec<custom_storage::Listed>,
 ) -> Result<(), String> {
     for found in
-        crate::stack::debug_boxed(|| crate::ldap::searched(target, params, before, needed)).await?
+        crate::stack::debug_boxed(|| crate::ldap::searched(target, params, before, needed, cover))
+            .await?
     {
         let user = match found {
             crate::ldap::Found::Local(id) => {
                 crate::stack::debug_boxed(|| users::imported_uncached(&id)).await?
             }
-            crate::ldap::Found::Federated(u) => Some(*u),
+            // Listed as the search served it: `toRepresentation` asks the directory for nothing more.
+            crate::ldap::Found::Federated(u) => {
+                loaded.insert(u.id.clone(), (*u).clone());
+                Some(*u)
+            }
         };
         if let Some(u) = user {
             out.push(custom_storage::Listed {
@@ -1402,6 +1414,12 @@ type Searched = (Vec<Candidate>, HashMap<String, User>);
 /// cached user loads its attributes from the storage on first use, which validates again. `None` when a validation
 /// removed the user.
 async fn searched_by_id(realm_id: &str, id: &str) -> Result<Option<User>, String> {
+    validated_by_id(realm_id, id, true).await
+}
+
+/// [`searched_by_id`] when `streamed`; without it, the by-id read of the user resource, where no stream validates an
+/// uncached user again and only the cached user's lazy attribute load does.
+async fn validated_by_id(realm_id: &str, id: &str, streamed: bool) -> Result<Option<User>, String> {
     let held = crate::ldap::session::holds(id);
     let Some(loaded) = crate::stack::debug_boxed(|| users::by_id_in(realm_id, id)).await? else {
         return Ok(None);
@@ -1412,8 +1430,11 @@ async fn searched_by_id(realm_id: &str, id: &str) -> Result<Option<User>, String
             .as_deref()
             .and_then(|l| crate::ldap::provider(&realm, l))
             .is_some_and(|p| {
-                crate::ldap::session::uncached(&p, id)
-                    || (!held && crate::ldap::session::failed(id).is_some())
+                if crate::ldap::session::uncached(&p, id) {
+                    streamed
+                } else {
+                    !held && crate::ldap::session::failed(id).is_some()
+                }
             })
     });
     if !again {
@@ -1461,6 +1482,7 @@ async fn search_with_storage(
     params: &[(String, String)],
     skip: usize,
     needed: Option<usize>,
+    cover: Option<usize>,
 ) -> Result<Searched, String> {
     let mut users = crate::stack::debug_boxed(|| search(target, params)).await?;
     // The storage providers in component priority order (`UserStorageManager.getEnabledStorageProviders`): the custom components each, the `ldap` ones as one block at their lowest priority, after the custom
@@ -1493,6 +1515,8 @@ async fn search_with_storage(
                     params,
                     users.len() + storage_users.len(),
                     needed,
+                    cover,
+                    &mut loaded,
                     &mut storage_users,
                 )
             })
@@ -1507,6 +1531,8 @@ async fn search_with_storage(
                 params,
                 users.len() + storage_users.len(),
                 needed,
+                cover,
+                &mut loaded,
                 &mut storage_users,
             )
         })
@@ -1642,8 +1668,14 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
                 _ => None,
             };
             let skip = usize::try_from(first).unwrap_or(0);
-            match crate::stack::debug_boxed(|| search_with_storage(target, &params, skip, needed))
-                .await
+            let cover = usize::try_from(max)
+                .map(|m| skip + m)
+                .ok()
+                .or((first > 0).then_some(skip));
+            match crate::stack::debug_boxed(|| {
+                search_with_storage(target, &params, skip, needed, cover)
+            })
+            .await
             {
                 Ok((users, validated)) => {
                     loaded = validated;

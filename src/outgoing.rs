@@ -3285,6 +3285,30 @@ pub fn reenable_hostname_policy() -> bool {
     PROVIDER_REPLACED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// TLS 1.3 and 1.2 with `verifier`, presenting `identity` when given.
+fn client_config_of(
+    provider: Arc<rustls::crypto::CryptoProvider>,
+    verifier: Arc<dyn ServerCertVerifier>,
+    identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
+) -> Result<Arc<rustls::ClientConfig>, String> {
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier);
+    let config = match identity {
+        Some((chain, key)) => builder
+            .with_client_auth_cert(chain, key)
+            .map_err(|e| e.to_string())?,
+        None => builder.with_no_client_auth(),
+    };
+    Ok(Arc::new(config))
+}
+
 impl Trust {
     /// `KeycloakRecorder.configureTruststore`: the default trust store merged with `conf/truststores` and
     /// `truststore-paths`. The host name policy is `tls-hostname-verifier`.
@@ -3320,46 +3344,46 @@ impl Trust {
         self.client_config_with(false, None)
     }
 
+    /// [`Trust::client_config`] for an LDAP directory: JNDI identifies the server itself (`LDAPS` on `ldaps://` and
+    /// after StartTLS), so `tls-hostname-verifier=ANY` does not skip the name check there.
+    pub fn directory_client_config(&self) -> Result<Arc<rustls::ClientConfig>, String> {
+        client_config_of(provider(), self.verifier_with(false)?, None)
+    }
+
     /// [`Trust::client_config`], trusting any server for `disable-trust-manager` and presenting a client certificate.
     fn client_config_with(
         &self,
         trust_any: bool,
         identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
     ) -> Result<Arc<rustls::ClientConfig>, String> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = provider();
         let verifier: Arc<dyn ServerCertVerifier> = if trust_any {
             Arc::new(TrustAll(provider.clone()))
         } else {
             self.verifier()?
         };
-        let builder = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| e.to_string())?
-            .dangerous()
-            .with_custom_certificate_verifier(verifier);
-        let config = match identity {
-            Some((chain, key)) => builder
-                .with_client_auth_cert(chain, key)
-                .map_err(|e| e.to_string())?,
-            None => builder.with_no_client_auth(),
-        };
-        Ok(Arc::new(config))
+        client_config_of(provider, verifier, identity)
     }
 
     /// The certificate verifier: WebPKI over the trust anchors, without the name check for `ANY` (the configured policy,
     /// or the one a test server's `modify-truststore-spi-hostname-policy` set at run time).
     fn verifier(&self) -> Result<Arc<dyn ServerCertVerifier>, String> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(self.certificates.iter().cloned());
-        let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
-            .build()
-            .map_err(|e| format!("no trusted certificates for outgoing HTTPS: {e}"))?;
         let any = match HOSTNAME_POLICY_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
             OVERRIDE_ANY => true,
             OVERRIDE_CHECKED => false,
             _ => self.any_hostname,
         };
+        self.verifier_with(any)
+    }
+
+    /// WebPKI over the trust anchors, without the name check when `any`.
+    fn verifier_with(&self, any: bool) -> Result<Arc<dyn ServerCertVerifier>, String> {
+        let provider = provider();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add_parsable_certificates(self.certificates.iter().cloned());
+        let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+            .build()
+            .map_err(|e| format!("no trusted certificates for outgoing HTTPS: {e}"))?;
         Ok(if any {
             Arc::new(AnyHostname(webpki))
         } else {

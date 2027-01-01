@@ -19,7 +19,9 @@
 use serde_json::{Value, json};
 
 use super::directory::Entry;
-use super::{LDAP_ID, Mapping, Provider, local_by_ldap_id, log_as};
+use super::{
+    LDAP_ID, Mapping, Provider, attribute_as_string, is_user_property, local_by_ldap_id, log_as,
+};
 use crate::logging::Level;
 use crate::store::{self, Write};
 use crate::user_storage_sync::{BoxFuture, ImportSynchronization, ProviderModel, SyncResult};
@@ -394,9 +396,12 @@ async fn update_writes(
             // `onImportUserFromLDAP` returns at once for a binary attribute.
             Mapping::Attribute { binary: true, .. } => {}
             Mapping::Attribute { model, ldap, .. } => {
-                let value = entry.first(&ldap).map(str::to_owned);
+                let property = model.to_lowercase();
+                let value = is_user_property(&property)
+                    .then(|| attribute_as_string(entry, &ldap).map(str::to_owned))
+                    .flatten();
                 // `userModelProperties`: the `UserModel` properties of type `String` or `boolean`.
-                match model.to_lowercase().as_str() {
+                match property.as_str() {
                     "username" => {
                         after.username = value.map(|v| crate::user_profile::java_lower(&v));
                     }
@@ -430,7 +435,7 @@ async fn update_writes(
                 write_only: true, ..
             } => {}
             Mapping::FullName { ldap, .. } => {
-                if let Some(full) = entry.first(&ldap) {
+                if let Some(full) = attribute_as_string(entry, &ldap) {
                     let full = full.trim();
                     if !full.is_empty() {
                         match full.rfind(' ') {

@@ -632,15 +632,26 @@ impl<'a> Provider<'a> {
     /// (`syncImpl`): the pages of a paged search on one connection, `next_page` reading each in turn.
     async fn query_paged(&self, conditions: &str, page_size: i32) -> Result<PagedQuery, Failure> {
         let base = self.users_dn();
-        let scope = self.search_scope();
         let filter = self.user_filter(conditions);
+        let connection = directory::connect(&self.settings()).await?;
+        Ok(self.paged_query(connection, base, self.search_scope(), filter, page_size))
+    }
+
+    /// The paged search of `filter` under `base` over `connection`.
+    fn paged_query(
+        &self,
+        connection: directory::Connection,
+        base: String,
+        scope: i32,
+        filter: String,
+        page_size: i32,
+    ) -> PagedQuery {
         let operation = format!(
             "LdapOperation: searchPaginated\n baseDn: {base}\n filter: {filter}\n searchScope: {scope}\n \
              returningAttrs: [{}]\n limit: {page_size}\n resultSize: 0",
             self.query_attributes().join(", ")
         );
-        let connection = directory::connect(&self.settings()).await?;
-        Ok(PagedQuery {
+        PagedQuery {
             connection,
             base,
             scope,
@@ -650,7 +661,7 @@ impl<'a> Provider<'a> {
             cookie: Vec::new(),
             more: true,
             operation,
-        })
+        }
     }
 
     /// One search on a connection of its own (`LDAPOperationManager.execute` with a new `LDAPContextManager`).
@@ -698,24 +709,23 @@ impl<'a> Provider<'a> {
             .join("\nCaused by: ")
     }
 
-    /// The user search of `paginatedSearchLDAP` with `pagination`. `initPagination` opens the connection: a
-    /// `CommunicationException` or `NameNotFoundException` there is logged and answers nothing; any other failure,
-    /// and every failure of the search itself, is thrown (`Err`) while Jackson writes the answer.
+    /// The user search of `paginatedSearchLDAP` with `pagination`, its pages of `page_size` entries read on demand.
+    /// `initPagination` opens the connection: a `CommunicationException` or `NameNotFoundException` there is logged
+    /// and answers nothing (`Ok(None)`); any other failure, and every failure of the search itself, is thrown (`Err`)
+    /// while Jackson writes the answer.
     async fn paged_user_search(
         &self,
-        base: &str,
+        base: String,
         scope: i32,
         conditions: &str,
-    ) -> Result<Vec<Entry>, ()> {
-        let filter = self.user_filter(conditions);
-        let operation = format!(
-            "LdapOperation: search\n baseDn: {base}\n filter: {filter}\n searchScope: {scope}\n returningAttrs: \
-             [{}]\n resultSize: 0",
-            self.query_attributes().join(", ")
-        );
+        page_size: i32,
+    ) -> Result<Option<PagedQuery>, ()> {
         let settings = self.settings();
-        let mut c = match directory::connect(&settings).await {
-            Ok(c) => c,
+        match directory::connect(&settings).await {
+            Ok(c) => {
+                let filter = self.user_filter(conditions);
+                Ok(Some(self.paged_query(c, base, scope, filter, page_size)))
+            }
             // A StartTLS handshake fails as an `AuthenticationException`.
             Err(e)
                 if e.ends_paged_search()
@@ -730,15 +740,10 @@ impl<'a> Provider<'a> {
                         self.java_chain(&e)
                     ),
                 );
-                return Ok(Vec::new());
+                Ok(None)
             }
-            Err(_) => return Err(()),
-        };
-        let found = c
-            .search(base, scope, &filter, &self.returned_attributes(), operation)
-            .await;
-        c.close().await;
-        found.map_err(|e| self.log_query_failure(base, &filter, &e))
+            Err(_) => Err(()),
+        }
     }
 
     /// `LDAPQuery.getFirstResult`; several entries are a `ModelDuplicateException`.
@@ -862,8 +867,11 @@ impl<'a> Provider<'a> {
                 // "We won't update binary attributes to Keycloak DB. They might be too big."
                 Mapping::Attribute { binary: true, .. } => {}
                 Mapping::Attribute { model, ldap, .. } => {
-                    let value = entry.first(&ldap).map(str::to_owned);
-                    match model.to_lowercase().as_str() {
+                    let property = model.to_lowercase();
+                    let value = is_user_property(&property)
+                        .then(|| attribute_as_string(entry, &ldap).map(str::to_owned))
+                        .flatten();
+                    match property.as_str() {
                         "username" if has_username_mapper && !username_mapper(&model, &ldap) => {}
                         "username" => {
                             if let Some(v) = value {
@@ -903,7 +911,7 @@ impl<'a> Provider<'a> {
                     write_only: true, ..
                 } => {}
                 Mapping::FullName { ldap, .. } => {
-                    if let Some(full) = entry.first(&ldap) {
+                    if let Some(full) = attribute_as_string(entry, &ldap) {
                         let full = full.trim();
                         match full.rfind(' ') {
                             None => user.last_name = Some(full.to_owned()),
@@ -981,9 +989,17 @@ impl<'a> Provider<'a> {
     /// `importUserFromLDAP`: an entry already imported (a local user with its `LDAP_ID`) answers that user unless
     /// `forced` is false (`NOT_FORCED_RETURN_NULL`); otherwise a new local user linked to the component.
     async fn import(&self, entry: &Entry, forced: bool) -> Result<Option<String>, UserError> {
+        let existing = match entry.first(&self.uuid_attribute()) {
+            Some(uuid) => local_by_ldap_id(&self.realm.id, uuid).await?,
+            None => None,
+        };
+        // The mappers run, and log, only for a user that is imported: not for one already there.
+        if existing.is_some() && !forced && entry.first(&self.username_attribute()).is_some() {
+            return Ok(None);
+        }
         let user = self.imported(entry)?;
         let uuid = self.uuid(entry)?;
-        if let Some(existing) = local_by_ldap_id(&self.realm.id, &uuid).await? {
+        if let Some(existing) = existing {
             if !forced {
                 return Ok(None);
             }
@@ -2147,7 +2163,8 @@ pub const PAGED_SEARCH_FAILED: &str =
 /// unavailable directory or a failing query answers nothing (`queryWithGracefulDegradation`).
 ///
 /// `queryProviders` reads the providers lazily, after the local users: once `before` users (those ahead of them) reach
-/// `needed` (the page's end), no provider is asked. A provider with `pagination` (`paginatedSearchLDAP`) answers a
+/// `needed` (the page's end), no provider is asked. `cover` is the count `queryProviders` asks a provider to cover
+/// (`first` + `max`; without a `max`, `first`): it sizes the pages of a paged search. A provider with `pagination` (`paginatedSearchLDAP`) answers a
 /// lazy stream, so only a connection that cannot be opened answers nothing; a bind refused or a failing search (a
 /// missing base DN too) is thrown while Jackson writes the answer, outside the degradation: [`PAGED_SEARCH_FAILED`].
 pub async fn searched(
@@ -2155,6 +2172,7 @@ pub async fn searched(
     params: &[(String, String)],
     before: usize,
     needed: Option<usize>,
+    cover: Option<usize>,
 ) -> Result<Vec<Found>, String> {
     let mut ids = Vec::new();
     for p in providers(realm) {
@@ -2189,56 +2207,102 @@ pub async fn searched(
                 }
             }
         };
-        let entries = if p.paginated() {
-            p.paged_user_search(&base, scope, &conditions)
+        // `paginatedSearchLDAP`: the page's remainder (`currentMax`), `batchSizeForSync` at most and without one.
+        let page_size = if p.paginated() {
+            let batch = p
+                .get("batchSizeForSync")
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(1000);
+            cover
+                .map(|c| c.saturating_sub(before + ids.len()))
+                .filter(|&n| n > 0)
+                .map_or(batch, |n| batch.min(i32::try_from(n).unwrap_or(i32::MAX)))
+        } else {
+            0
+        };
+        if page_size > 0 {
+            let Some(mut pages) = p
+                .paged_user_search(base, scope, &conditions, page_size)
                 .await
                 .map_err(|()| PAGED_SEARCH_FAILED.to_owned())?
-        } else {
-            match p.query_at(&base, scope, &conditions).await {
-                Ok(e) => e,
-                Err(e) => {
-                    degraded(&format!(
-                        "User storage provider LDAPStorageProvider failed during query operation. Continuing with \
+            else {
+                continue;
+            };
+            let outcome = loop {
+                let entries = match pages.next_page().await {
+                    Ok(e) => e,
+                    Err(e) => {
+                        p.log_query_failure(&pages.base, &pages.filter, &e);
+                        break Err(PAGED_SEARCH_FAILED.to_owned());
+                    }
+                };
+                if let Err(e) = import_found(&p, &entries, &mut ids, before, needed).await {
+                    break Err(e);
+                }
+                if !pages.has_next_page() || needed.is_some_and(|n| before + ids.len() >= n) {
+                    break Ok(());
+                }
+            };
+            pages.close().await;
+            outcome?;
+            continue;
+        }
+        let entries = match p.query_at(&base, scope, &conditions).await {
+            Ok(e) => e,
+            Err(e) => {
+                degraded(&format!(
+                    "User storage provider LDAPStorageProvider failed during query operation. Continuing with \
                          other providers for graceful degradation. This may indicate an issue with external user \
                          store connectivity (e.g., LDAP server down).: {}",
-                        match p.lookup_failure(e) {
-                            Lookup::Unavailable(m, c) => p.unavailable_text(&m, &c, None),
-                            Lookup::Error(m) => format!("org.keycloak.models.ModelException: {m}"),
-                        }
-                    ));
-                    continue;
-                }
+                    match p.lookup_failure(e) {
+                        Lookup::Unavailable(m, c) => p.unavailable_text(&m, &c, None),
+                        Lookup::Error(m) => format!("org.keycloak.models.ModelException: {m}"),
+                    }
+                ));
+                continue;
             }
         };
-        for entry in &entries {
-            // The page's end: the entries past it are never imported. Keycloak asks the directory for the page's
-            // remainder only (`UserStorageManager.queryProviders`' `currentMax` becomes the query's limit) and
-            // imports the entries of its lazy stream as they are read.
-            if needed.is_some_and(|n| before + ids.len() >= n) {
-                break;
-            }
-            // `importUserFromLDAP` of an entry without the username attribute throws `ModelException` ("User returned
-            // from LDAP has null username!") while Jackson writes the stream: an unparsable body, like a failed
-            // paged search.
-            match p.found(entry, false).await {
-                // `UserCacheSession.returnFromCacheIfPresent`: a federated user the user cache holds is answered as
-                // cached.
-                Ok(Some(Found::Federated(u))) => match cached_federated(&u.id).await? {
-                    Some(hit) => ids.push(Found::Federated(Box::new(hit))),
-                    None => ids.push(Found::Federated(u)),
-                },
-                Ok(Some(found)) => ids.push(found),
-                Ok(None) => {}
-                Err(UserError::Failed(e))
-                    if e.starts_with("User returned from LDAP has null username!") =>
-                {
-                    return Err(PAGED_SEARCH_FAILED.to_owned());
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
+        import_found(&p, &entries, &mut ids, before, needed).await?;
     }
     Ok(ids)
+}
+
+/// The entries of a search as users, appended to `ids` up to the page's end.
+async fn import_found(
+    p: &Provider<'_>,
+    entries: &[Entry],
+    ids: &mut Vec<Found>,
+    before: usize,
+    needed: Option<usize>,
+) -> Result<(), String> {
+    for entry in entries {
+        // The page's end: the entries past it are never imported. Keycloak asks the directory for the page's
+        // remainder only (`UserStorageManager.queryProviders`' `currentMax` becomes the query's limit) and
+        // imports the entries of its lazy stream as they are read.
+        if needed.is_some_and(|n| before + ids.len() >= n) {
+            break;
+        }
+        // `importUserFromLDAP` of an entry without the username attribute throws `ModelException` ("User returned
+        // from LDAP has null username!") while Jackson writes the stream: an unparsable body, like a failed
+        // paged search.
+        match p.found(entry, false).await {
+            // `UserCacheSession.returnFromCacheIfPresent`: a federated user the user cache holds is answered as
+            // cached.
+            Ok(Some(Found::Federated(u))) => match cached_federated(&u.id).await? {
+                Some(hit) => ids.push(Found::Federated(Box::new(hit))),
+                None => ids.push(Found::Federated(u)),
+            },
+            Ok(Some(found)) => ids.push(found),
+            Ok(None) => {}
+            Err(UserError::Failed(e))
+                if e.starts_with("User returned from LDAP has null username!") =>
+            {
+                return Err(PAGED_SEARCH_FAILED.to_owned());
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
 }
 
 /// `UserCredentialManager.isValid` for a password of a user linked to an enabled `ldap` component
@@ -3675,6 +3739,41 @@ fn join_dn(rdn: &str, parent: &str) -> String {
     } else {
         format!("{rdn},{parent}")
     }
+}
+
+/// `userModelProperties`: whether the lower-cased model attribute is a `UserModel` property, whose value
+/// `UserAttributeLDAPStorageMapper.onImportUserFromLDAP` reads with `getAttributeAsString`.
+fn is_user_property(model: &str) -> bool {
+    matches!(
+        model,
+        "username"
+            | "email"
+            | "firstname"
+            | "lastname"
+            | "enabled"
+            | "emailverified"
+            | "createdtimestamp"
+            | "federationlink"
+            | "serviceaccountclientlink"
+    )
+}
+
+/// `LDAPObject.getAttributeAsString`: the first value of `name`, with a WARN when the entry has several.
+fn attribute_as_string<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
+    let values = entry.values(name)?;
+    if values.len() > 1 {
+        log_as(
+            crate::logging::Level::Warn,
+            "org.keycloak.storage.ldap.idm.model.LDAPObject",
+            &format!(
+                "Expected String but attribute '{name}' has more values '[{}]' on object '{}' . Returning just \
+                 first value",
+                values.join(", "),
+                entry.dn
+            ),
+        );
+    }
+    values.first().map(String::as_str)
 }
 
 fn log_as(level: crate::logging::Level, category: &'static str, message: &str) {
