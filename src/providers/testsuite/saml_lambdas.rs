@@ -10,7 +10,7 @@
 //!   test chained (`expectedState`, `expectedNumberOfClientSessions`, `expectedAction`, the tests' own not-null and
 //!   null checks), all of them serialized lambdas captured by the outer one. The user session's `getState()` and the
 //!   client sessions' `getAction()` are the view [`UserView`] takes over the artifact logout's state
-//!   (`crate::saml::artifact`, `crate::oidc::broker::is_logging_out`).
+//!   (`crate::saml::artifact`, `StoredSession::logging_out`).
 //!   Source: `SessionStateChecker.java:run`, `HandleArtifactStepBuilder.java:200-201`.
 
 use crate::java::jser::Value;
@@ -144,12 +144,12 @@ struct UserView {
 
 impl UserView {
     async fn of(id: &str) -> Result<Option<UserView>, String> {
-        if crate::oidc::session::load(id, false, "").await?.is_none() {
+        let Some(us) = crate::oidc::session::load(id, false, "").await? else {
             return Ok(None);
-        }
+        };
         let state = if crate::saml::artifact::logged_out_unconfirmed(id) {
             "LOGGED_OUT_UNCONFIRMED"
-        } else if crate::oidc::broker::is_logging_out(id) {
+        } else if us.logging_out {
             "LOGGING_OUT"
         } else {
             "LOGGED_IN"

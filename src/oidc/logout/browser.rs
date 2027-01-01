@@ -877,7 +877,7 @@ async fn do_browser_logout(
             BrowserLogout::NotPorted => return Ok(None),
             BrowserLogout::Redirect(location) => {
                 // The user session `LOGGING_OUT` and the logout session kept for `logout_response`.
-                super::super::broker::set_logging_out(&us.id);
+                crate::stack::debug_boxed(|| session::set_logging_out(&us)).await?;
                 keep_logout_session(realm, cookie_root, &logout, initiating_idp);
                 // The endpoint's `@NoCache`.
                 let mut headers = super::super::browser::Headers::default();
@@ -889,7 +889,7 @@ async fn do_browser_logout(
             BrowserLogout::Saml(pending) => {
                 // As for the OIDC provider: the user session `LOGGING_OUT`, the logout session kept for the
                 // provider's `LogoutResponse` (`SAMLEndpoint.handleLogoutResponse`), whose page this is.
-                super::super::broker::set_logging_out(&us.id);
+                crate::stack::debug_boxed(|| session::set_logging_out(&us)).await?;
                 keep_logout_session(realm, cookie_root, &logout, initiating_idp);
                 let tab = auth_session::root(realm, &logout.root_id)
                     .and_then(|r| r.tabs.into_iter().find(|t| t.tab_id == logout.tab_id))
@@ -904,7 +904,7 @@ async fn do_browser_logout(
         }
         if template_state {
             // `browserLogout`'s `setState(LOGGING_OUT)` (`AuthenticationManager.java:714-715`) outlives the rollback.
-            super::super::broker::set_logging_out(&us.id);
+            crate::stack::debug_boxed(|| session::set_logging_out(&us)).await?;
             let now = crate::clock::current_time();
             for request_out in
                 crate::stack::debug_boxed(|| backchannel_logout_requests(request, realm, &us, now))
@@ -925,10 +925,10 @@ async fn do_browser_logout(
     }
     // A session already logging out is left alone (`LogoutEndpoint.java:453`): a logout that failed after
     // `backchannelLogout`'s `setState(LOGGING_OUT)` (`AuthenticationManager.java:315-316`) leaves it so.
-    let hinted_session = hinted_session.filter(|s| !super::super::broker::is_logging_out(&s.id));
+    let hinted_session = hinted_session.filter(|s| !s.logging_out);
     if template_state {
         if let Some(us) = &hinted_session {
-            super::super::broker::set_logging_out(&us.id);
+            crate::stack::debug_boxed(|| session::set_logging_out(us)).await?;
             let now = crate::clock::current_time();
             for request_out in
                 crate::stack::debug_boxed(|| backchannel_logout_requests(request, realm, us, now))
@@ -1008,7 +1008,6 @@ async fn backchannel_logout_at(
         writes.extend(session::remove_user_session_writes(&us.id, false));
     }
     crate::stack::debug_boxed(|| store::backend().execute(&writes)).await?;
-    super::super::broker::forget_logging_out(&us.id);
     crate::saml::idp_logout::forget_logout_notes(&us.id);
     // `backchannelLogout`'s `finally`: the root authentication session of the user session's id.
     auth_session::remove_root(&us.id);
@@ -1163,8 +1162,9 @@ async fn finish_browser_logout(
                 .execute(&session::remove_user_session_writes(&us.id, us.offline))
                 .await?;
             crate::saml::idp_logout::forget_logout_notes(&us.id);
+        } else {
+            crate::stack::debug_boxed(|| session::set_state(us, "LOGGED_OUT_UNCONFIRMED")).await?;
         }
-        super::super::broker::forget_logging_out(&us.id);
         remove_root(realm, &logout.root_id);
         prepend_cookies(&mut response, cookies);
         return Ok(response);
@@ -1183,7 +1183,6 @@ async fn finish_browser_logout(
     store::backend()
         .execute(&session::remove_user_session_writes(&us.id, us.offline))
         .await?;
-    super::super::broker::forget_logging_out(&us.id);
     // `removeRootAuthenticationSession`.
     remove_root(realm, &logout.root_id);
     if let Some(handler) = frontchannel {
@@ -1309,7 +1308,7 @@ async fn saml_frontchannel_logout(
         .await?
         {
             set_client_logout_state(realm, logout, &client.id, "LOGGED_OUT");
-            super::super::broker::set_logging_out(&us.id);
+            crate::stack::debug_boxed(|| session::set_logging_out(us)).await?;
             return Ok(Some(response));
         }
     }
@@ -1442,7 +1441,7 @@ async fn logout_response_inner(
         })
         .await);
     };
-    if !super::super::broker::is_logging_out(&us.id) {
+    if !us.logging_out {
         refuse(event, "usersession in different state");
         return Ok(crate::stack::debug_boxed(|| {
             error_page(
@@ -1521,7 +1520,7 @@ pub(crate) async fn saml_browser_logout(
     us: &StoredSession,
     client: &Client,
 ) -> Result<Option<Response>, String> {
-    super::super::broker::set_logging_out(&us.id);
+    crate::stack::debug_boxed(|| session::set_logging_out(us)).await?;
     let mut event = EventBuilder::new(realm, request);
     let answer = crate::stack::debug_boxed(|| {
         saml_browser_logout_inner(request, realm, cookies, &mut event, us, client)
@@ -1529,7 +1528,7 @@ pub(crate) async fn saml_browser_logout(
     .await;
     crate::stack::debug_boxed(|| event.flush()).await;
     if matches!(answer, Ok(None)) {
-        super::super::broker::forget_logging_out(&us.id);
+        crate::stack::debug_boxed(|| session::set_state(us, "LOGGED_IN")).await?;
         crate::saml::idp_logout::forget_logout_notes(&us.id);
     }
     answer

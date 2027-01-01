@@ -394,7 +394,7 @@ fn signature_algorithm(client: &Client) -> String {
 /// The `SamlProtocol.SAML_LOGOUT_*` notes `logoutRequest` sets on the identity cookie's user session for
 /// `SamlProtocol.finishBrowserLogout`, which is also what `AuthenticationManager.finishBrowserLogout` reads as
 /// `KEYCLOAK_LOGOUT_PROTOCOL = saml`. Kept in memory beside the session's `LOGGING_OUT` state
-/// (`crate::oidc::broker::set_logging_out`) and gone with the session.
+/// (`crate::oidc::session::set_logging_out`) and gone with the session.
 #[derive(Clone, Debug)]
 pub struct LogoutNotes {
     /// `SAML_LOGOUT_BINDING_URI`: `getLogoutServiceUrl` of the logout binding; `None` when the client has none.
