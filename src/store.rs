@@ -36,6 +36,74 @@ pub enum Write {
     },
 }
 
+/// The column of `table` that holds a user's key and is checked where a row of it is added (`KeyUtils.assertValidKey`,
+/// from the setters of the JPA entities of these tables).
+fn user_key_column(table: &str) -> Option<&'static str> {
+    match table {
+        "offline_user_session"
+        | "broker_link"
+        | "fed_user_required_action"
+        | "fed_user_role_mapping"
+        | "fed_user_group_membership" => Some("user_id"),
+        "federated_user" => Some("id"),
+        _ => None,
+    }
+}
+
+/// `KeyUtils.isValidKey`: a UUID, `f:<UUID or 22-character id>:<anything>`, or `lightweight-<UUID>`.
+fn is_valid_key(key: &str) -> bool {
+    fn uuid(s: &[u8]) -> bool {
+        s.len() == 36
+            && s.iter().enumerate().all(|(i, c)| match i {
+                8 | 13 | 18 | 23 => *c == b'-',
+                _ => c.is_ascii_hexdigit(),
+            })
+    }
+    if let Some(rest) = key.strip_prefix("f:") {
+        return rest.split_once(':').is_some_and(|(provider, external)| {
+            let short = provider.len() == 22
+                && provider
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            // Java's `.` stops at a line terminator.
+            (short || uuid(provider.as_bytes()))
+                && !external.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
+        });
+    }
+    let id = key
+        .strip_prefix(crate::lightweight::ID_PREFIX)
+        .unwrap_or(key);
+    uuid(id.as_bytes())
+}
+
+fn check_user_key(key: &Value) {
+    let Some(key) = key.as_str().filter(|k| !is_valid_key(k)) else {
+        return;
+    };
+    crate::logging::log(&crate::logging::Record {
+        level: crate::logging::Level::Warn,
+        category: "org.keycloak.storage.jpa.KeyUtils",
+        logger_class: "org.jboss.logging.Logger",
+        thread: "executor-thread-1",
+        thread_id: 1,
+        message: &format!(
+            "The given key is not a valid key per specification, future migration might fail: {key}"
+        ),
+    });
+}
+
+/// [`check_user_key`] for every row `writes` adds.
+fn check_inserted_keys(writes: &[Write]) {
+    for w in writes {
+        if let Write::Insert { table, values } = w
+            && let Some(column) = user_key_column(table)
+            && let Some((_, key)) = values.iter().find(|(c, _)| *c == column)
+        {
+            check_user_key(key);
+        }
+    }
+}
+
 impl Write {
     /// The table the write changes.
     pub fn table(&self) -> &'static str {
@@ -690,6 +758,7 @@ impl Backend {
     /// Inserts whole tables of rows and then applies `writes`, in one transaction (realm creation: the template's rows
     /// in table order, then the grants to the creator).
     pub async fn insert_tables(&self, tables: &Tables, writes: &[Write]) -> Result<(), String> {
+        check_inserted_keys(writes);
         match self {
             Backend::Memory(store) => {
                 if let Some(mirror) = crate::storage::mirror::installed() {
@@ -766,6 +835,7 @@ impl Backend {
     /// Applies the writes in one transaction; once committed, the session cache follows the session rows it wrote
     /// (`crate::oidc::session_cache::observe`).
     pub async fn execute(&self, writes: &[Write]) -> Result<(), String> {
+        check_inserted_keys(writes);
         let result = self.execute_writes(writes).await;
         if result.is_ok() {
             crate::oidc::session_cache::observe(writes);
@@ -1304,6 +1374,34 @@ fn remove_rows(tables: &mut Tables, table: &str, removed: &[usize]) {
 
 #[cfg(test)]
 mod tests {
+    /// `KeyUtilsTest` of `model/jpa`.
+    #[test]
+    fn valid_keys_are_the_ones_key_utils_takes() {
+        let uuid = "01234567-1234-1234-aAAf-123456789012";
+        for key in [
+            uuid.to_owned(),
+            format!("f:{uuid}:dsadsada"),
+            "f:22charsValidShort-uuid:dsadsada".to_owned(),
+            "f:RaQXxaH_SGamVvd-6CBB2w:dsadsada".to_owned(),
+            format!("lightweight-{uuid}"),
+        ] {
+            assert!(super::is_valid_key(&key), "{key}");
+        }
+        for key in [
+            "any string",
+            "0",
+            "01234567-1234-1234-aAAg-123456789012a",
+            "z1234567-1234-1234-aAAa-123456789012",
+            "22charsValidShort-uuid",
+            "f:g1234567-1234-1234-aAAa-123456789012:dsadsada",
+            "g:a1234567-1234-1234-aAAa-123456789012:dsadsada",
+            "f:a1234567-1234-1234-aAAa-123456789012",
+            "f:short-Id:Invalid-Ch@rs:dsadsada",
+        ] {
+            assert!(!super::is_valid_key(key), "{key}");
+        }
+    }
+
     use super::*;
     use serde_json::json;
 
