@@ -120,7 +120,7 @@ async fn concurrent_startup() {
     let coord = channels[0].view().await.and_then(|v| v.coord().cloned());
     let (last, members): (Vec<_>, Vec<_>) = channels
         .into_iter()
-        .partition(|c| Some(c.local_address()) == coord.as_ref());
+        .partition(|c| Some(c.local_address()) == coord);
     for channel in members.into_iter().chain(last) {
         channel.close().await;
     }
