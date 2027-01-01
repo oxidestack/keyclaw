@@ -371,7 +371,7 @@ async fn connect_as(
         // Without the truststore SPI the JVM's default trust applies: ldap3's own (the system certificate store).
         if settings.uses_truststore_spi() {
             let config = crate::outgoing::trust()
-                .client_config()
+                .directory_client_config()
                 .map_err(Failure::Naming)?;
             conn_settings = conn_settings.set_config(config);
         }

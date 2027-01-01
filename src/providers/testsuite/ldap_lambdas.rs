@@ -5201,7 +5201,7 @@ async fn search_users(realm: &Realm, query: &str) -> Result<Vec<crate::users::Us
         }
     }
     let before = users.len();
-    for found in crate::ldap::searched(realm, &params, before, None).await? {
+    for found in crate::ldap::searched(realm, &params, before, None, None).await? {
         let user = match found {
             crate::ldap::Found::Local(id) => crate::users::imported_uncached(&id).await?,
             crate::ldap::Found::Federated(u) => Some(*u),
@@ -6246,7 +6246,7 @@ fn steps_5<'a>(
                     {
                         Some(u) => Some(u),
                         None => match boxed(|| async {
-                            crate::ldap::searched(&realm, &params, 0, None).await
+                            crate::ldap::searched(&realm, &params, 0, None, None).await
                         })
                         .await?
                         .into_iter()
