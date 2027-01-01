@@ -223,6 +223,17 @@ async fn mapper_sync(
     }
     // An empty `direction` reads as Java `null` (the oracle answers "Unknown direction: null").
     let direction = super::realms::query_param(request, "direction").filter(|d| !d.is_empty());
+    // `ServicesLogger.syncingDataForMapper`, before the direction is checked.
+    crate::logging::info(
+        "org.keycloak.services",
+        "executor-thread-1",
+        &format!(
+            "KC-SERVICES0087: Syncing data for mapper '{}' of type '{}'. Direction: {}",
+            mapper.name.as_deref().unwrap_or("null"),
+            mapper.provider_id.as_deref().unwrap_or("null"),
+            direction.as_deref().unwrap_or("null")
+        ),
+    );
     let run = match direction.as_deref() {
         Some("fedToKeycloak") => mappers::sync_from_federation(&ldap, mapper).await,
         Some("keycloakToFed") => mappers::sync_to_federation(&ldap, mapper).await,

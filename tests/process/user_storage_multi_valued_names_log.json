@@ -1,0 +1,223 @@
+{
+  "note": "A user name, a group name and a role name with two values: the records of the user's import and reads and of the group and role mappers' syncs.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "org\\.keycloak\\.storage\\.ldap\\.idm\\.query\\.internal\\.LDAPQuery@[0-9a-f]+",
+    "No subject alternative (DNS name matching \\S+|names matching IP address \\S+) found\\.?",
+    "hostname of the server '[^']*'",
+    "\"createdTimestamp\":[0-9]+",
+    "\"attributes\":\\{\"LDAP_[^}]*\\}",
+    "\"userProfileMetadata\":.*",
+    "lastSync_[A-Z]+=\\[[0-9]+\\]",
+    "\"(id_token|not-before-policy)\":[^,}]*"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "ldap": "ldap/multi-names.ldif",
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"id\": \"nm\", \"realm\": \"nm\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"nm-ldap\", \"name\": \"ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"pagination\": [\"false\"], \"cachePolicy\": [\"NO_CACHE\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"nm-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"nm-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"nm-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"nm-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"nm-group\", \"name\": \"group\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"preserve.group.inheritance\": [\"false\"], \"memberof.ldap.attribute\": [\"memberOf\"]}}, {\"id\": \"nm-role\", \"name\": \"role\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"use.realm.roles.mapping\": [\"true\"], \"memberof.ldap.attribute\": [\"memberOf\"]}}]}}]}}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker1&password=x"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/nm/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=bob&password=password"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker2&password=x"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/nm/users?username=bob&exact=true&briefRepresentation=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "bob": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker3&password=x"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/nm/users/{{bob}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker4&password=x"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/nm/user-storage/nm-ldap/mappers/nm-group/sync?direction=fedToKeycloak",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker5&password=x"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/nm/user-storage/nm-ldap/mappers/nm-role/sync?direction=fedToKeycloak",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker6&password=x"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/nm/user-storage/nm-ldap/mappers/nm-group/sync?direction=fedToKeycloak",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker7&password=x"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/nm/user-storage/nm-ldap/mappers/nm-role/sync?direction=fedToKeycloak",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker8&password=x"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/nm/users?username=alice&exact=true&briefRepresentation=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker9&password=x"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/nm/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=bob&password=password"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=marker10&password=x"
+        }
+      ]
+    }
+  ]
+}

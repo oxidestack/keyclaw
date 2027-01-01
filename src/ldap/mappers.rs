@@ -558,7 +558,7 @@ async fn role_from_federation(
     let mut known: HashSet<String> = container_roles(p, &container).into_iter().collect();
     let mut writes = Vec::new();
     for entry in &entries {
-        let Some(name) = entry.first(&config.name_attribute) else {
+        let Some(name) = super::attribute_as_string(entry, &config.name_attribute) else {
             continue;
         };
         if known.contains(name) {
@@ -603,7 +603,7 @@ async fn role_to_federation(p: &Provider<'_>, mapper: &Component) -> Result<Mapp
     let entries = config.query(p, &[]).await?;
     let ldap_names: HashSet<&str> = entries
         .iter()
-        .filter_map(|e| e.first(&config.name_attribute))
+        .filter_map(|e| super::attribute_as_string(e, &config.name_attribute))
         .collect();
     for name in container_roles(p, &container) {
         if ldap_names.contains(name.as_str()) {
@@ -1076,7 +1076,7 @@ async fn group_from_federation(
     let mut ldap_groups: Vec<(String, &Entry)> = Vec::new();
     let mut rep: Vec<(String, Vec<String>)> = Vec::new();
     for entry in &entries {
-        let Some(name) = entry.first(&config.common.name_attribute) else {
+        let Some(name) = super::attribute_as_string(entry, &config.common.name_attribute) else {
             continue;
         };
         if config.preserve_inheritance {
