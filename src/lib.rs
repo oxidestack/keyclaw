@@ -37,6 +37,7 @@ pub mod logging;
 pub mod main_plane;
 pub mod management;
 pub mod mappersync;
+pub mod marshalling;
 pub mod metrics;
 pub mod oid4vc;
 pub mod oidc;
