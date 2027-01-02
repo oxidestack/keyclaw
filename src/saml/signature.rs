@@ -29,7 +29,7 @@ use bergshamra_xml::uppsala::{self, Document, NodeId, NodeKind};
 
 use super::metadata_keys::{self, Use};
 use super::url_decode;
-use super::xml::ASSERTION_NS;
+use super::xml::{ASSERTION_NS, PROTOCOL_NS};
 use crate::realm::model::Client;
 
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
@@ -670,11 +670,14 @@ pub fn verify_redirect<'q>(
 pub enum Covers {
     /// The whole message: its document element is signed (`AssertionUtil.isSignedElement(documentElement)`).
     Message,
-    /// Each of its assertions, and nothing else of the message.
+    /// Each assertion of a response, and nothing else of it.
     Assertions,
 }
 
-/// `verifyDocumentSignature(session, client, document)` of the POST binding's decoded document.
+/// `verifyDocumentSignature(session, client, document)` of the POST binding's decoded document. A signature covers the
+/// element it references (SAML 2.0 core 5.4.2), so a message is verified by the signature of its document element; only a
+/// response may instead carry assertions that are each signed (core 5.4.1), as Web Browser SSO allows (profiles 4.1.3.5),
+/// and the caller then uses those alone.
 pub fn verify_document(xml: &str, locator: &Locator) -> Result<Covers, Failure> {
     let doc = uppsala::parse(xml).map_err(|e| e.to_string())?;
     let signatures = elements(&doc, DSIG_NS, "Signature");
@@ -695,11 +698,30 @@ pub fn verify_document(xml: &str, locator: &Locator) -> Result<Covers, Failure> 
     if signed.contains(&root) {
         return Ok(Covers::Message);
     }
-    let assertions = elements(&doc, ASSERTION_NS, "Assertion");
-    if !assertions.is_empty() && assertions.iter().all(|a| signed.contains(a)) {
+    if has_response_assertion(&doc, root)
+        && elements(&doc, ASSERTION_NS, "Assertion")
+            .iter()
+            .all(|a| signed.contains(a))
+    {
         return Ok(Covers::Assertions);
     }
     Err("Invalid signature on document".into())
+}
+
+/// Whether the message is a `Response` with an assertion of its own, or the `ArtifactResponse` that carries one.
+fn has_response_assertion(doc: &Document, root: NodeId) -> bool {
+    let response = if is(doc, root, PROTOCOL_NS, "ArtifactResponse") {
+        child_elements(doc, root)
+            .into_iter()
+            .find(|&c| is(doc, c, PROTOCOL_NS, "Response"))
+    } else {
+        Some(root).filter(|&r| is(doc, r, PROTOCOL_NS, "Response"))
+    };
+    response.is_some_and(|r| {
+        child_elements(doc, r)
+            .into_iter()
+            .any(|c| is(doc, c, ASSERTION_NS, "Assertion"))
+    })
 }
 
 /// The assertion the caller read from the same text, named by the bytes it takes there: the element whose signature is
@@ -1265,6 +1287,37 @@ mod tests {
         ));
         assert_eq!(covers(&whole), Some(Covers::Message));
         assert_eq!(covers(&whole.replace(">idp<", ">other<")), None);
+
+        // an artifact's response is a response; no other message is covered by an assertion it holds
+        let carried = format!("<samlp:Response>{good}</samlp:Response>");
+        assert_eq!(
+            covers(&message("ArtifactResponse", &carried)),
+            Some(Covers::Assertions)
+        );
+        assert_eq!(covers(&message("ArtifactResponse", &good)), None);
+        for name in [
+            "AuthnRequest",
+            "LogoutRequest",
+            "LogoutResponse",
+            "ArtifactResolve",
+        ] {
+            assert_eq!(covers(&message(name, &good)), None, "{name}");
+            let request = signed_element(
+                &private,
+                xml::el("samlp", name)
+                    .declare("samlp", PROTOCOL_NS)
+                    .declare("saml", ASSERTION_NS)
+                    .attr("ID", "m"),
+            );
+            assert_eq!(
+                covers(&xml::to_string(&request)),
+                Some(Covers::Message),
+                "{name}"
+            );
+        }
+        // an assertion that is not the response's own
+        let extensions = format!("<samlp:Extensions>{good}</samlp:Extensions>");
+        assert_eq!(covers(&message("Response", &extensions)), None);
     }
 
     #[test]

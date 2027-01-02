@@ -547,6 +547,7 @@ async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     redirect_parameters(&mut server).await;
     the_processed_assertion_is_the_signed_one(&mut server).await;
     a_certificate_without_use_turns_validation_on(&mut server).await;
+    a_request_is_signed_as_a_whole(&mut server).await;
     server.finish().await;
 }
 
@@ -744,6 +745,97 @@ async fn a_certificate_without_use_turns_validation_on(server: &mut Server) {
         config["validateSignature"] == "true"
             && config["wantAuthnRequestsSigned"] == "false"
             && config["signingCertificate"] == json!(certificate()),
+        &answer,
+    );
+}
+
+/// SAML 2.0 core 5.4.1 and 5.4.2: a request is covered by the signature of its own element; a signed assertion inside
+/// it does not sign it.
+async fn a_request_is_signed_as_a_whole(server: &mut Server) {
+    let logout = |destination: String, issuer: &str, extensions: bool| {
+        let mut e = el("samlp", "LogoutRequest")
+            .declare("samlp", PROTOCOL_NS)
+            .declare("saml", ASSERTION_NS)
+            .attr("Destination", destination)
+            .attr("ID", unique("L"))
+            .attr("IssueInstant", at(0))
+            .attr("Version", "2.0")
+            .child(el("saml", "Issuer").text(issuer));
+        if extensions {
+            e = e.child(
+                el("samlp", "Extensions").child(signed(Assertion::of("signed-user").element())),
+            );
+        }
+        e.child(el("saml", "NameID").text("somebody"))
+    };
+    let form =
+        |param: &str, e: &El| format!("{param}={}", encode(&b64(xml::to_string(e).as_bytes())));
+    let broker = "/realms/consumer/broker/checked/endpoint";
+    let here = format!("http://localhost:{}{broker}", server.port);
+    let answer = server
+        .form(
+            broker,
+            &form(
+                "SAMLRequest",
+                &signed(logout(here.clone(), "http://idp.example", false)),
+            ),
+        )
+        .await;
+    server.expect("a signed logout request", answer.status < 400, &answer);
+    let answer = server
+        .form(
+            broker,
+            &form(
+                "SAMLRequest",
+                &logout(here.clone(), "http://idp.example", true),
+            ),
+        )
+        .await;
+    server.expect(
+        "a logout request around a signed assertion",
+        answer.refused(INVALID_REQUESTER),
+        &answer,
+    );
+    let mut reply = logout(here, "http://idp.example", true);
+    reply.name = "LogoutResponse";
+    let answer = server.form(broker, &form("SAMLResponse", &reply)).await;
+    server.expect(
+        "a logout response around a signed assertion",
+        answer.refused(INVALID_SIGNATURE),
+        &answer,
+    );
+
+    let path = "/realms/provider/protocol/saml";
+    let here = format!("http://localhost:{}{path}", server.port);
+    let answer = server
+        .form(
+            path,
+            &form("SAMLRequest", &signed(logout(here.clone(), "sp", false))),
+        )
+        .await;
+    server.expect(
+        "a client's signed logout request",
+        !answer.refused(INVALID_REQUESTER),
+        &answer,
+    );
+    let answer = server
+        .form(
+            path,
+            &form("SAMLRequest", &logout(here.clone(), "sp", true)),
+        )
+        .await;
+    server.expect(
+        "a client's logout request around a signed assertion",
+        answer.refused(INVALID_REQUESTER),
+        &answer,
+    );
+    let mut login = logout(here, "sp", true);
+    login.name = "AuthnRequest";
+    login.children.pop();
+    let answer = server.form(path, &form("SAMLRequest", &login)).await;
+    server.expect(
+        "a client's login request around a signed assertion",
+        answer.refused(INVALID_REQUESTER),
         &answer,
     );
 }
