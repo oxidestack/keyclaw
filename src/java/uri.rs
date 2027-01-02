@@ -16,6 +16,8 @@ pub struct JavaUri {
     pub scheme: Option<String>,
     /// `getRawFragment()`.
     pub fragment: Option<String>,
+    /// `getRawAuthority()`: server-based or registry-based.
+    pub authority: Option<String>,
     /// `getHost()`: the host of a server-based authority (an IPv6 literal with its brackets), `None` otherwise.
     pub host: Option<String>,
     /// `getPort()`: the port of a server-based authority, -1 when it has none (or the authority is registry-based).
@@ -57,6 +59,7 @@ pub fn parse(input: &str) -> Result<JavaUri, String> {
         s: input.encode_utf16().collect(),
         input,
         ipv6_bytes: 0,
+        authority: None,
         host: None,
         port: -1,
         user_info: None,
@@ -133,6 +136,7 @@ struct JavaUriParser<'a> {
     s: Vec<u16>,
     input: &'a str,
     ipv6_bytes: usize,
+    authority: Option<String>,
     host: Option<String>,
     port: i32,
     user_info: Option<String>,
@@ -283,6 +287,7 @@ impl JavaUriParser<'_> {
         Ok(JavaUri {
             scheme,
             fragment,
+            authority: self.authority.take(),
             host: self.host.take(),
             port: self.port,
             user_info: self.user_info.take(),
@@ -297,6 +302,7 @@ impl JavaUriParser<'_> {
             p += 2;
             let q = self.scan_stop(p, n, "", "/?#").unwrap_or(n);
             if q > p {
+                self.authority = Some(self.sub(p, q));
                 p = self.parse_authority(p, q)?;
             } else if q >= n {
                 return Err(self.expecting("authority", p));
