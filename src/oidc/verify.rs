@@ -490,6 +490,24 @@ pub async fn user_enabled(realm: &Realm, user: &crate::users::User) -> Result<bo
     Ok(user.enabled && !crate::admin::users::read_only(realm, user).await?)
 }
 
+/// Whether a grant without a login of its own may act for a user ([`user_access`]).
+pub enum UserAccess {
+    Allowed,
+    /// Not [`user_enabled`].
+    Disabled,
+    /// Locked out by brute force detection: the event error.
+    LockedOut(&'static str),
+}
+
+/// The user as the CIBA and device grants check it: enabled, then `getDisabledByBruteForceEventError`.
+pub async fn user_access(realm: &Realm, user: &crate::users::User) -> Result<UserAccess, String> {
+    if !user_enabled(realm, user).await? {
+        return Ok(UserAccess::Disabled);
+    }
+    Ok(crate::admin::attack_detection::disabled_error(realm, user)
+        .map_or(UserAccess::Allowed, UserAccess::LockedOut))
+}
+
 /// The user's role mappings with those of their groups and the groups' parents.
 pub async fn user_role_ids(user: &crate::users::User) -> Result<Vec<String>, String> {
     let mut role_ids = user.role_ids.clone();

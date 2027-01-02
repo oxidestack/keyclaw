@@ -24,6 +24,7 @@ use serde_json::Value;
 
 use super::event::{EventBuilder, details};
 use super::jose;
+use super::verify::UserAccess;
 use super::{Answer, CorsMode, Params, client_auth, reply};
 use crate::crypto;
 use crate::http1::{Request, Response};
@@ -738,9 +739,23 @@ async fn authenticate(
     } else {
         None
     };
-    if !user.as_ref().is_some_and(|u| u.enabled) {
-        return bad(event, "invalid_request", "invalid user");
-    }
+    // A user who may not log in is answered as an unknown one.
+    let access = match &user {
+        Some(user) => super::verify::user_access(realm, user).await,
+        None => Ok(UserAccess::Disabled),
+    };
+    let user = match (user, access) {
+        (Some(user), Ok(UserAccess::Allowed)) => user,
+        (_, Ok(_)) => return bad(event, "invalid_request", "invalid_user"),
+        (_, Err(message)) => {
+            super::log_uncaught(&message);
+            return Some(json(
+                Some(realm),
+                500,
+                r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#,
+            ));
+        }
+    };
     let Some(scope) = parsed.scope.as_deref() else {
         return bad(event, "invalid_request", "missing parameter : scope");
     };
@@ -789,7 +804,6 @@ async fn authenticate(
     let policy_expiry = expires_in(realm);
     let interval = polling_interval(realm);
     let issuer = crate::hostname::realm_issuer(request, realm);
-    let user = user.expect("checked above");
     let iat = now_seconds();
     let mut auth = AuthRequest {
         id: crypto::uuid_v4(),

@@ -188,3 +188,16 @@ async fn ciba_refuses_public_clients() {
     assert_eq!(a.status("made-confidential"), 204);
     assert_eq!(a.subject("confidential-tokens"), USER);
 }
+
+/// Keycloak 26.6.5: a CIBA request for a locked user is answered as one for an unknown user.
+#[tokio::test(flavor = "multi_thread")]
+async fn ciba_requests_name_a_user_who_may_log_in() {
+    let a = Answers::of("ciba_locked_user").await;
+    a.ok("before");
+    assert_eq!(a.ok("lock")["disabled"], true);
+    for label in ["locked-request", "disabled-request", "unknown-request"] {
+        a.refused(label, 400, "invalid_request", "invalid_user");
+    }
+    a.nothing_sent("locked-channel");
+    a.ok("unlocked-request");
+}
