@@ -271,30 +271,68 @@ fn decrypt_content(data: &str, key: &[u8], content: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// `document` with the element of `range` replaced by `plain`.
-pub fn replace(document: &str, range: std::ops::Range<usize>, plain: &str) -> String {
-    format!(
-        "{}{}{}",
+/// `document` with the element of `range` replaced by `plain`, which must be one `name` element of the assertion
+/// namespace: the element that is read there is the decrypted one and nothing beside it.
+pub fn replace(
+    document: &str,
+    range: std::ops::Range<usize>,
+    plain: &str,
+    name: &str,
+) -> Result<String, Failure> {
+    let plain = plain.trim();
+    let text = format!(
+        "{}{plain}{}",
         &document[..range.start],
-        plain,
         &document[range.end..]
-    )
-}
-
-/// The first element of the assertion namespace named `name` among the descendants of `root` in document order, with
-/// its byte range.
-pub fn find<'a, 'i>(root: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
-    root.descendants().find(|n| {
+    );
+    let element = range.start..range.start + plain.len();
+    let parsed =
+        roxmltree::Document::parse(&text).map_err(|e| Failure::Processing(e.to_string()))?;
+    if !parsed.descendants().any(|n| {
         n.is_element()
+            && n.range() == element
             && n.tag_name().namespace() == Some(ASSERTION_NS)
             && n.tag_name().name() == name
-    })
+    }) {
+        return Err(Failure::Processing(format!(
+            "The encrypted element does not hold one {name}"
+        )));
+    }
+    Ok(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rsa::pkcs1::DecodeRsaPrivateKey;
+
+    /// What replaces an encrypted element is the one element it held.
+    #[test]
+    fn a_decrypted_element_takes_the_place_of_the_encrypted_one() {
+        let document = format!(r#"<r xmlns:saml="{ASSERTION_NS}"><e/><saml:NameID/></r>"#);
+        let at = document.find("<e/>").unwrap();
+        let replaced = |plain: &str| replace(&document, at..at + 4, plain, "NameID").ok();
+        assert_eq!(
+            replaced(" <saml:NameID>a</saml:NameID>\n").as_deref(),
+            Some(
+                document
+                    .replace("<e/>", "<saml:NameID>a</saml:NameID>")
+                    .as_str()
+            )
+        );
+        for other in [
+            "",
+            "text",
+            "<saml:NameID/><saml:NameID/>",
+            "<saml:NameID/>text",
+            "<saml:Assertion/>",
+            "<NameID/>",
+            "<saml:NameID>",
+            "</r><r>",
+        ] {
+            assert_eq!(replaced(other), None, "{other}");
+        }
+    }
 
     /// Every content algorithm and key transport [`super::super::encrypt`] writes opens again.
     #[test]

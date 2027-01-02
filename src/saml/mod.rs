@@ -625,7 +625,7 @@ fn verify_client_signature(
             if post {
                 let bytes = request::mime_base64(saml_request)?;
                 let xml = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-                signature::verify_document(&xml, &locator)
+                signature::verify_document(&xml, &locator).map(drop)
             } else {
                 let xml = request::redirect_xml(saml_request);
                 let processed = signature::Redirect {
