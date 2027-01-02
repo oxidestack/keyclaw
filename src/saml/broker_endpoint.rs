@@ -30,6 +30,8 @@ use crate::realm::idps::IdentityProvider;
 
 const STATUS_SUCCESS: &str = "urn:oasis:names:tc:SAML:2.0:status:Success";
 const NAMEID_FORMAT_EMAIL: &str = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress";
+/// `JBossSAMLURIConstants.SUBJECT_CONFIRMATION_BEARER`.
+const CONFIRMATION_BEARER: &str = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
 /// `Constants.AUTHENTICATION_EXPIRED_MESSAGE`.
 const AUTHENTICATION_EXPIRED: &str = "authentication_expired";
 /// `X500SAMLProfileConstants.EMAIL`.
@@ -121,6 +123,15 @@ pub struct Conditions {
     pub unknown: bool,
 }
 
+/// What `SubjectConfirmationDataValidator` reads of a `SubjectConfirmationDataType`.
+#[derive(Clone, Debug, Default)]
+pub struct Confirmation {
+    pub not_before: Option<String>,
+    pub not_on_or_after: Option<String>,
+    pub recipient: Option<String>,
+    pub in_response_to: Option<String>,
+}
+
 /// What `SAMLEndpoint` reads of an `AssertionType`.
 #[derive(Clone, Debug, Default)]
 pub struct Assertion {
@@ -130,8 +141,8 @@ pub struct Assertion {
     pub issuer: Option<String>,
     pub name_id: Option<NameId>,
     pub has_subject: bool,
-    /// The first `SubjectConfirmation`'s `SubjectConfirmationData/@InResponseTo`, when there is one.
-    pub confirmation_in_response_to: Option<String>,
+    /// The `SubjectConfirmationData` of each bearer `SubjectConfirmation` that has one.
+    pub confirmations: Vec<Confirmation>,
     pub conditions: Option<Conditions>,
     pub authn_statement: bool,
     pub session_index: Option<String>,
@@ -385,10 +396,18 @@ fn assertion(n: Node) -> Assertion {
             sp_name_qualifier: attr(e, "SPNameQualifier"),
             sp_provided_id: attr(e, "SPProvidedID"),
         });
-    let confirmation_in_response_to = subject
-        .and_then(|s| child(s, ASSERTION_NS, "SubjectConfirmation"))
-        .and_then(|c| child(c, ASSERTION_NS, "SubjectConfirmationData"))
-        .and_then(|d| attr(d, "InResponseTo"));
+    let confirmations = subject
+        .into_iter()
+        .flat_map(|s| children(s, ASSERTION_NS, "SubjectConfirmation"))
+        .filter(|c| c.attribute("Method") == Some(CONFIRMATION_BEARER))
+        .filter_map(|c| child(c, ASSERTION_NS, "SubjectConfirmationData"))
+        .map(|d| Confirmation {
+            not_before: attr(d, "NotBefore"),
+            not_on_or_after: attr(d, "NotOnOrAfter"),
+            recipient: attr(d, "Recipient"),
+            in_response_to: attr(d, "InResponseTo"),
+        })
+        .collect();
     let conditions = child(n, ASSERTION_NS, "Conditions").map(|c| {
         let mut out = Conditions {
             not_before: attr(c, "NotBefore"),
@@ -425,7 +444,7 @@ fn assertion(n: Node) -> Assertion {
         issuer: child(n, ASSERTION_NS, "Issuer").map(node_text),
         has_subject: subject.is_some(),
         name_id,
-        confirmation_in_response_to,
+        confirmations,
         conditions,
         authn_statement: authn.is_some(),
         session_index: authn.and_then(|a| attr(a, "SessionIndex")),
@@ -514,14 +533,16 @@ pub fn destination_valid(expected: &str, actual: Option<&str>) -> bool {
     updated == actual
 }
 
-/// `ConditionsValidator.isValid`: the validity window widened by the clock skew, then each condition (an audience
-/// restriction must name one of the allowed audiences; an unknown condition is not valid).
-fn conditions_valid(conditions: Option<&Conditions>, skew_millis: i64, allowed: &[String]) -> bool {
-    let Some(c) = conditions else {
-        return true;
-    };
-    let not_before = c.not_before.as_deref().map(instant_millis);
-    let not_on_or_after = c.not_on_or_after.as_deref().map(instant_millis);
+/// `ConditionsValidator.validateExpiration`: now is in the window widened by the clock skew, and the window is not
+/// empty. An absent bound is open; one that is not an instant is not valid.
+fn window_valid(
+    not_before: Option<&str>,
+    not_on_or_after: Option<&str>,
+    now: i64,
+    skew_millis: i64,
+) -> bool {
+    let not_before = not_before.map(instant_millis);
+    let not_on_or_after = not_on_or_after.map(instant_millis);
     if not_before == Some(None) || not_on_or_after == Some(None) {
         return false;
     }
@@ -531,10 +552,54 @@ fn conditions_valid(conditions: Option<&Conditions>, skew_millis: i64, allowed: 
     {
         return false;
     }
-    let now = crate::clock::current_time() * 1000;
-    if not_before.is_some_and(|nb| now < nb - skew_millis)
-        || not_on_or_after.is_some_and(|na| now >= na + skew_millis)
-    {
+    not_before.is_none_or(|nb| now >= nb - skew_millis)
+        && not_on_or_after.is_none_or(|na| now < na + skew_millis)
+}
+
+/// `validateSubjectConfirmationData` of Keycloak 26.8.4 (`SubjectConfirmationDataValidator`, SAML 2.0 profiles 4.1.4.3):
+/// one of the bearer confirmations is valid now, names `endpoint` where it names a recipient, and the `expected` request
+/// where it names one. An assertion without such a confirmation is not valid.
+fn subject_confirmed(
+    assertion: &Assertion,
+    expected: Option<&str>,
+    endpoint: &str,
+    now: i64,
+    skew_millis: i64,
+) -> bool {
+    assertion.confirmations.iter().any(|c| {
+        window_valid(
+            c.not_before.as_deref(),
+            c.not_on_or_after.as_deref(),
+            now,
+            skew_millis,
+        ) && c
+            .recipient
+            .as_deref()
+            .is_none_or(|r| destination_valid(r, Some(endpoint)))
+            && match (expected, c.in_response_to.as_deref()) {
+                (Some(expected), Some(answered)) => answered == expected,
+                _ => true,
+            }
+    })
+}
+
+/// `ConditionsValidator.isValid`: the validity window widened by the clock skew, then each condition (an audience
+/// restriction must name one of the allowed audiences; an unknown condition is not valid).
+fn conditions_valid(
+    conditions: Option<&Conditions>,
+    now: i64,
+    skew_millis: i64,
+    allowed: &[String],
+) -> bool {
+    let Some(c) = conditions else {
+        return true;
+    };
+    if !window_valid(
+        c.not_before.as_deref(),
+        c.not_on_or_after.as_deref(),
+        now,
+        skew_millis,
+    ) {
         return false;
     }
     if c.unknown {
@@ -913,7 +978,7 @@ async fn execute(
             no_back_button,
             ev,
             event,
-            artifact,
+            &expected,
             covered == Ok(Covers::Message),
         )
     })
@@ -1335,7 +1400,7 @@ async fn checked_assertion(
     idp: &IdentityProvider,
     doc: &SamlResponse,
     tab: &crate::oidc::auth_session::AuthSession,
-    artifact: bool,
+    endpoint: &str,
     message_signed: bool,
     decrypting: &mut bool,
 ) -> Result<(Assertion, String), Refused> {
@@ -1371,14 +1436,19 @@ async fn checked_assertion(
         return Err(Refused::Page(Refusal::INVALID_REQUESTER));
     }
     let assertion = doc.assertion.clone().unwrap_or_default();
-    // An artifact's login response is embedded in the `ArtifactResponse`: its `InResponseTo` is not validated.
-    if !artifact
-        && !in_response_to_valid(
-            doc,
-            &assertion,
-            tab.note(super::broker::SAML_REQUEST_ID_BROKER),
-        )
-    {
+    let now = crate::clock::current_time_millis();
+    let skew_millis = 1000 * idp.allowed_clock_skew();
+    let expected_id = tab
+        .note(super::broker::SAML_REQUEST_ID_BROKER)
+        .filter(|id| !id.is_empty());
+    if !in_response_to_valid(doc, expected_id) {
+        return Err(Refused::Page(Refusal::INVALID_REQUESTER));
+    }
+    let recipient = doc.destination.as_deref().unwrap_or(endpoint);
+    if !subject_confirmed(&assertion, expected_id, recipient, now, skew_millis) {
+        log_error(
+            "Response Validation Error: the assertion has no valid bearer SubjectConfirmation",
+        );
         return Err(Refused::Page(Refusal::INVALID_REQUESTER));
     }
     let validate = idp_config_true(idp, "validateSignature");
@@ -1437,11 +1507,7 @@ async fn checked_assertion(
     if let Some(d) = &doc.destination {
         allowed.push(d.clone());
     }
-    if !conditions_valid(
-        assertion.conditions.as_ref(),
-        1000 * idp.allowed_clock_skew(),
-        &allowed,
-    ) {
+    if !conditions_valid(assertion.conditions.as_ref(), now, skew_millis, &allowed) {
         log_error("Assertion expired.");
         return Err(Refused::Page(Refusal {
             error: "invalid_saml_response",
@@ -1464,7 +1530,7 @@ async fn login_response(
     no_back_button: &mut bool,
     ev: &mut EventBuilder,
     event: &mut EventBuilder,
-    artifact: bool,
+    endpoint: &str,
     message_signed: bool,
 ) -> Result<Response, String> {
     // The cookies of an IdP-initiated login's new root session, for the answer.
@@ -1583,7 +1649,7 @@ async fn login_response(
             idp,
             doc,
             &tab,
-            artifact,
+            endpoint,
             message_signed,
             &mut decrypting,
         )
@@ -1773,8 +1839,8 @@ fn expand_template(template: &str, alias: &str, assertion: &Assertion) -> Result
 }
 
 /// `validateInResponseToAttribute`.
-fn in_response_to_valid(doc: &SamlResponse, assertion: &Assertion, expected: Option<&str>) -> bool {
-    let Some(expected) = expected.filter(|e| !e.is_empty()) else {
+fn in_response_to_valid(doc: &SamlResponse, expected: Option<&str>) -> bool {
+    let Some(expected) = expected else {
         return true;
     };
     match doc.in_response_to.as_deref() {
@@ -1782,36 +1848,21 @@ fn in_response_to_valid(doc: &SamlResponse, assertion: &Assertion, expected: Opt
             log_error(
                 "Response Validation Error: InResponseTo attribute was expected but not present in received response",
             );
-            return false;
+            false
         }
         Some("") => {
             log_error(
                 "Response Validation Error: InResponseTo attribute was expected but it is empty in received response",
             );
-            return false;
+            false
         }
         Some(v) if v != expected => {
             log_error(
                 "Response Validation Error: received InResponseTo attribute does not match the expected request ID",
             );
-            return false;
-        }
-        Some(_) => {}
-    }
-    match assertion.confirmation_in_response_to.as_deref() {
-        Some("") => {
-            log_error(
-                "Response Validation Error: SubjectConfirmationData InResponseTo attribute was expected but it is empty in received response",
-            );
             false
         }
-        Some(v) if v != expected => {
-            log_error(
-                "Response Validation Error: received SubjectConfirmationData InResponseTo attribute does not match the expected request ID",
-            );
-            false
-        }
-        _ => true,
+        Some(_) => true,
     }
 }
 
@@ -1989,9 +2040,66 @@ mod tests {
         assert_eq!(instant_millis("yesterday"), None);
     }
 
+    /// The cases of Keycloak 26.8.4's `SubjectConfirmationDataValidatorTest`.
+    #[test]
+    fn subject_confirmation_data_is_judged_by_its_window_recipient_and_request() {
+        const NOW: i64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+        let valid = |c: &Confirmation, expected: Option<&str>, endpoint: &str, skew: i64| {
+            let assertion = Assertion {
+                confirmations: vec![c.clone()],
+                ..Assertion::default()
+            };
+            subject_confirmed(&assertion, expected, endpoint, NOW, skew)
+        };
+        let window = |from: Option<&str>, until: Option<&str>| Confirmation {
+            not_before: from.map(str::to_owned),
+            not_on_or_after: until.map(str::to_owned),
+            ..Confirmation::default()
+        };
+        let (before, after) = (Some("2025-12-31T23:59:59Z"), Some("2026-01-01T00:00:01Z"));
+        assert!(valid(&window(None, None), None, "", 0));
+        assert!(valid(&window(after, None), None, "", 2000));
+        assert!(!valid(&window(after, None), None, "", 0));
+        assert!(valid(&window(None, before), None, "", 2000));
+        assert!(!valid(&window(None, before), None, "", 0));
+        assert!(!valid(
+            &window(None, Some("2026-01-01T00:00:00Z")),
+            None,
+            "",
+            0
+        ));
+        assert!(valid(&window(before, after), None, "", 0));
+        assert!(!valid(&window(after, before), None, "", 0));
+        assert!(!valid(&window(after, before), None, "", 5000));
+        assert!(!valid(&window(None, Some("soon")), None, "", 0));
+
+        let answer = Confirmation {
+            in_response_to: Some("id-123".into()),
+            ..Confirmation::default()
+        };
+        assert!(valid(&answer, Some("id-123"), "", 0));
+        assert!(!valid(&answer, Some("id-567"), "", 0));
+        assert!(valid(&answer, None, "", 0));
+        assert!(valid(&window(None, after), Some("id-123"), "", 0));
+
+        let here = Confirmation {
+            recipient: Some("https://keycloak.org".into()),
+            ..Confirmation::default()
+        };
+        assert!(valid(&here, None, "https://keycloak.org", 0));
+        assert!(valid(&here, None, "https://keycloak.org:443", 0));
+        assert!(!valid(&here, None, "https://keycloak.com", 0));
+
+        // one valid confirmation is enough; none is not
+        let mut assertion = Assertion::default();
+        assert!(!subject_confirmed(&assertion, None, "", NOW, 0));
+        assertion.confirmations = vec![window(None, before), window(None, after)];
+        assert!(subject_confirmed(&assertion, None, "", NOW, 0));
+    }
+
     #[test]
     fn a_login_response_is_read() {
-        let xml = r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="r" InResponseTo="req" Destination="http://sp/acs"><saml:Issuer>idp</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion ID="a"><saml:Issuer>idp</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">u@x</saml:NameID><saml:SubjectConfirmation><saml:SubjectConfirmationData InResponseTo="req"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="2020-01-01T00:00:00Z"><saml:AudienceRestriction><saml:Audience>sp</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement SessionIndex="s1"/><saml:AttributeStatement><saml:Attribute Name="urn:oid:1.2.840.113549.1.9.1"><saml:AttributeValue>m@x</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion></samlp:Response>"#;
+        let xml = r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="r" InResponseTo="req" Destination="http://sp/acs"><saml:Issuer>idp</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion ID="a"><saml:Issuer>idp</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">u@x</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="req"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="2020-01-01T00:00:00Z"><saml:AudienceRestriction><saml:Audience>sp</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement SessionIndex="s1"/><saml:AttributeStatement><saml:Attribute Name="urn:oid:1.2.840.113549.1.9.1"><saml:AttributeValue>m@x</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion></samlp:Response>"#;
         let r = parse(xml).unwrap();
         assert!(r.is_login_response && !r.has_signature);
         assert_eq!(r.status_code.as_deref(), Some(STATUS_SUCCESS));
@@ -1999,15 +2107,19 @@ mod tests {
         assert_eq!(a.name_id.as_ref().unwrap().value, "u@x");
         assert_eq!(a.session_index.as_deref(), Some("s1"));
         assert_eq!(a.attributes[0].values, vec!["m@x".to_owned()]);
-        assert!(in_response_to_valid(&r, &a, Some("req")));
-        assert!(!in_response_to_valid(&r, &a, Some("other")));
+        assert!(in_response_to_valid(&r, Some("req")));
+        assert!(!in_response_to_valid(&r, Some("other")));
+        assert!(subject_confirmed(&a, Some("req"), "http://sp/acs", 0, 0));
+        assert!(!subject_confirmed(&a, Some("other"), "http://sp/acs", 0, 0));
         assert!(conditions_valid(
             a.conditions.as_ref(),
+            1_800_000_000_000,
             0,
             &["sp".to_owned()]
         ));
         assert!(!conditions_valid(
             a.conditions.as_ref(),
+            1_800_000_000_000,
             0,
             &["other".to_owned()]
         ));

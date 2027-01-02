@@ -549,6 +549,8 @@ async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     a_certificate_without_use_turns_validation_on(&mut server).await;
     a_request_is_signed_as_a_whole(&mut server).await;
     encrypted_assertions_are_refused_alike(&mut server).await;
+    subject_confirmations(&mut server).await;
+    resolved_artifacts(&mut server).await;
     server.finish().await;
 }
 
@@ -1034,5 +1036,218 @@ async fn encrypted_assertions_are_refused_alike(server: &mut Server) {
                 .failures
                 .push(format!("encrypted assertion, {what}: event {kind} {error}"));
         }
+    }
+}
+
+/// Keycloak 26.8.4: at least one bearer `SubjectConfirmation` whose data is valid now, for this endpoint and this
+/// request (`SubjectConfirmationDataValidator`).
+async fn subject_confirmations(server: &mut Server) {
+    let recipient = |r: String| ("Recipient", r);
+    let until = |s: i64| ("NotOnOrAfter", at(s));
+    let from = |s: i64| ("NotBefore", at(s));
+    let here = server.endpoint("open");
+    let other = || Confirmation {
+        method: "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches",
+        data: Some(vec![until(60)]),
+    };
+    for (what, provider, confirmations, valid) in [
+        (
+            "valid",
+            "open",
+            vec![Confirmation::bearer(&[until(60), recipient(here.clone())])],
+            true,
+        ),
+        ("no window", "open", vec![Confirmation::bearer(&[])], true),
+        (
+            "past",
+            "open",
+            vec![Confirmation::bearer(&[until(-10)])],
+            false,
+        ),
+        (
+            "past within the skew",
+            "skewed",
+            vec![Confirmation::bearer(&[until(-10)])],
+            true,
+        ),
+        (
+            "past the skew",
+            "skewed",
+            vec![Confirmation::bearer(&[until(-50)])],
+            false,
+        ),
+        (
+            "not yet",
+            "open",
+            vec![Confirmation::bearer(&[from(30), until(60)])],
+            false,
+        ),
+        (
+            "another recipient",
+            "open",
+            vec![Confirmation::bearer(&[
+                until(60),
+                recipient("http://other.example/acs".into()),
+            ])],
+            false,
+        ),
+        ("none", "open", vec![], false),
+        ("another method", "open", vec![other()], false),
+        (
+            "no data",
+            "open",
+            vec![Confirmation {
+                method: BEARER,
+                data: None,
+            }],
+            false,
+        ),
+        (
+            "the second is valid",
+            "open",
+            vec![
+                other(),
+                Confirmation::bearer(&[until(-10)]),
+                Confirmation::bearer(&[until(60)]),
+            ],
+            true,
+        ),
+    ] {
+        let mut assertion = Assertion::of(&unique("confirmed"));
+        assertion.confirmations = confirmations;
+        let answer = server.post(provider, vec![assertion.element()]).await;
+        server.expect(
+            &format!("subject confirmation: {what}"),
+            if valid {
+                answer.accepted()
+            } else {
+                answer.refused(INVALID_REQUESTER)
+            },
+            &answer,
+        );
+        if !valid {
+            server
+                .expect_event(
+                    what,
+                    "consumer",
+                    (
+                        "IDENTITY_PROVIDER_RESPONSE_ERROR",
+                        "invalid_saml_response",
+                        "",
+                    ),
+                )
+                .await;
+        }
+    }
+}
+
+impl Server {
+    /// A login the browser starts at the provider `artifact`: the identifier of the `AuthnRequest` it is sent with, and
+    /// the relay state and the cookie to come back with.
+    async fn started_login(&self) -> (String, String, String) {
+        let capture = |text: &str, pattern: &str| {
+            regex::Regex::new(pattern)
+                .unwrap()
+                .captures(text)
+                .unwrap_or_else(|| panic!("no {pattern} in {text}"))[1]
+                .to_owned()
+        };
+        let page = common::send(
+            self.port,
+            &json!({"method": "GET", "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s"}),
+        )
+        .await;
+        let cookie = capture(&page["headers"].to_string(), r#""(AUTH_SESSION_ID=[^;]+);"#);
+        let body = page["body"].as_str().unwrap();
+        let path = format!(
+            "/realms/consumer/broker/artifact/login?client_id=app&tab_id={}&client_data={}&session_code={}",
+            capture(body, "tab_id=([A-Za-z0-9_-]+)"),
+            capture(body, "client_data=([A-Za-z0-9_-]+)"),
+            capture(body, "session_code=([A-Za-z0-9_-]+)"),
+        );
+        let answer = self
+            .send(json!({"method": "GET", "path": path, "headers": {"Cookie": cookie}}))
+            .await;
+        let query = answer.location.split_once('?').expect("a query").1;
+        let message = capture(query, "SAMLRequest=([^&]+)")
+            .replace("%2B", "+")
+            .replace("%2F", "/")
+            .replace("%3D", "=");
+        let mut request = String::new();
+        std::io::Read::read_to_string(
+            &mut flate2::read::DeflateDecoder::new(
+                &base64::engine::general_purpose::STANDARD
+                    .decode(message)
+                    .unwrap()[..],
+            ),
+            &mut request,
+        )
+        .unwrap();
+        (
+            capture(&request, r#" ID="([^"]+)""#),
+            capture(query, "RelayState=([^&]+)"),
+            cookie,
+        )
+    }
+}
+
+/// Keycloak 26.8.4: the response of an artifact is held to the request and to its subject confirmation as one the browser
+/// carries is, and only an `ArtifactResponse` that is signed itself stands in for the signature of its assertion.
+async fn resolved_artifacts(server: &mut Server) {
+    let here = format!(
+        "http://localhost:{}/realms/consumer/broker/artifact/endpoint",
+        server.port
+    );
+    for (what, answered, confirmation, whole, refusal) in [
+        ("valid", true, 60, true, None),
+        ("for no request", false, 60, true, Some(INVALID_REQUESTER)),
+        ("past", true, -10, true, Some(INVALID_REQUESTER)),
+        (
+            "with a later signed assertion",
+            true,
+            60,
+            false,
+            Some(INVALID_SIGNATURE),
+        ),
+    ] {
+        let (request, relay_state, cookie) = server.started_login().await;
+        let mut assertion = Assertion::of(&unique("artifact"));
+        assertion.confirmations = vec![Confirmation::bearer(&[
+            ("NotOnOrAfter", at(confirmation)),
+            ("InResponseTo", request.clone()),
+            ("Recipient", here.clone()),
+        ])];
+        let mut content = vec![assertion.element()];
+        if !whole {
+            content.push(signed(Assertion::of("signed-user").element()));
+        }
+        let mut inner = response(&here, content);
+        if answered {
+            inner = inner.attr("InResponseTo", request);
+        }
+        let mut outer = response(&here, vec![inner]);
+        outer.name = "ArtifactResponse";
+        outer.attrs.retain(|a| a.name != "Destination");
+        if whole {
+            outer = signed(outer);
+        }
+        *server.resolved.lock().unwrap() = format!(
+            r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>{}</soap:Body></soap:Envelope>"#,
+            xml::to_string(&outer)
+        );
+        let path = format!(
+            "/realms/consumer/broker/artifact/endpoint?SAMLart=AAQAAFNTU1NTU1NTU1NTU1NTU1NTU1NTSEhISEhISEhISEhISEhISEhISEg%3D&RelayState={relay_state}"
+        );
+        let answer = server
+            .send(json!({"method": "GET", "path": path, "headers": {"Cookie": cookie}}))
+            .await;
+        server.expect(
+            &format!("a resolved response: {what}"),
+            match refusal {
+                None => answer.accepted(),
+                Some(message) => answer.refused(message),
+            },
+            &answer,
+        );
     }
 }
