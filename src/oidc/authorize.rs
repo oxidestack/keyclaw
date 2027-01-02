@@ -1193,9 +1193,16 @@ pub(super) fn auth_response(
     };
     Ok(Some(match mode {
         ResponseMode::FormPost | ResponseMode::FormPostJwt => {
-            form_post_page(realm, redirect_uri, params, headers)
+            // The form's action, without the answer's parameters either.
+            let action = browser::redirect_with(redirect_uri, false, &[]);
+            form_post_page(realm, &action, params, headers)
         }
         ResponseMode::Fragment | ResponseMode::FragmentJwt => {
+            // `encodedFragment`: the JWT takes the place of the redirect URI's own fragment.
+            let redirect_uri = match redirect_uri.split_once('#') {
+                Some((rest, _)) if jwt_mode => rest,
+                _ => redirect_uri,
+            };
             let location = browser::redirect_with(redirect_uri, true, params);
             headers.redirect(realm, &absolute_location(request, &location), request)
         }
