@@ -10,6 +10,8 @@
 //!   `ResourcePermission` (`DefaultPolicyEvaluator`, see [`Evaluator::evaluate_generic`]).
 //! - `authz.PolicyEvaluationCompositeRoleTest::setup`: realm `test` gets client `myclient` with a role, its resource
 //!   server, a role policy, a scope permission over `myresource`/`myscope`, a composite realm role and user `user`.
+//! - `authz.UserManagedPermissionServiceRunOnServerHelpers`' two lambdas over `resource-server-test`'s policies: what
+//!   the deletion of a resource and of its owner leaves behind.
 //!
 //! The test's identity is an anonymous `Identity` (no id, no attributes), its context `DefaultEvaluationContext`'s
 //! base attributes (the run-on-server request's address, the realm's name) with the test's overrides.
@@ -38,6 +40,8 @@ use super::junit4;
 
 const POLICY_EVALUATION_TEST: &str = "org.keycloak.testsuite.authz.PolicyEvaluationTest";
 const COMPOSITE_ROLE_TEST: &str = "org.keycloak.testsuite.authz.PolicyEvaluationCompositeRoleTest";
+const UMA_HELPERS: &str =
+    "org.keycloak.testsuite.authz.UserManagedPermissionServiceRunOnServerHelpers";
 
 /// `PolicyEvaluationTest`'s realm and resource server client.
 const AUTHZ_TEST: &str = "authz-test";
@@ -61,6 +65,8 @@ enum Lambda {
     ReadOnlyInstances,
     CachedDecisionsWithNegativePolicies,
     CompositeRoleSetup,
+    UmaResourceDeleted,
+    UmaOwnerDeleted,
 }
 
 fn recognise(capturing: &str, method: &str, args: &[JValue]) -> Option<Lambda> {
@@ -83,6 +89,13 @@ fn recognise(capturing: &str, method: &str, args: &[JValue]) -> Option<Lambda> {
             Lambda::CachedDecisionsWithNegativePolicies
         }
         (COMPOSITE_ROLE_TEST, "setup") => Lambda::CompositeRoleSetup,
+        // `session -> { … }` returned by a static method: the names `javap` shows in the 26.5.3 old-suite build.
+        (UMA_HELPERS, "lambda$testRemovePoliciesOnResourceDelete$f7432996$1") => {
+            Lambda::UmaResourceDeleted
+        }
+        (UMA_HELPERS, "lambda$testRemovePolicyWhenOwnerDeleted$f7432996$1") => {
+            Lambda::UmaOwnerDeleted
+        }
         _ => return None,
     })
 }
@@ -379,6 +392,61 @@ fn authz_test_server() -> Result<String, Stop> {
     Ok(client)
 }
 
+/// The resource server's policy ids, those of `owner` or of type `uma` when asked.
+fn policy_ids(st: &Staging, rs: &str, kind: Option<&str>, owner: Option<&str>) -> Vec<String> {
+    st.rows("resource_server_policy")
+        .into_iter()
+        .filter(|p| {
+            p.s("resource_server_id") == rs
+                && kind.is_none_or(|k| p.s("type") == k)
+                && owner.is_none_or(|o| p.s("owner") == o)
+        })
+        .map(|p| p.s("id").to_owned())
+        .collect()
+}
+
+/// `testRemovePoliciesOnResourceDelete`: marta's one `uma` policy is over `Resource A`; deleting the resource leaves
+/// her none.
+async fn uma_resource_deleted() -> Result<(), Stop> {
+    let rs = authz_test_server()?;
+    let realm = deref(crate::realm::realm(AUTHZ_TEST))?;
+    let marta = deref(crate::users::by_username(&realm.id, "marta").await?)?
+        .id
+        .clone();
+    let mut tx = Tx::open(AUTHZ_TEST, &[&rs]).await?;
+    let policies = policy_ids(&tx.st, &rs, Some("uma"), Some(&marta));
+    junit4::assert_equals(1, policies.len() as i64)?;
+    let resource = deref(
+        tx.st
+            .rows("resource_policy")
+            .into_iter()
+            .find(|l| l.s("policy_id") == policies[0])
+            .map(|l| l.s("resource_id").to_owned()),
+    )?;
+    let name = tx
+        .st
+        .find("resource_server_resource", &[("id", &resource)])
+        .map(|r| r.s("name").to_owned());
+    let name = deref(name)?;
+    if name != "Resource A" {
+        return Err(Stop::Thrown(Thrown::Assertion(format!(
+            "expected:<Resource A> but was:<{name}>"
+        ))));
+    }
+    model::delete_resource(&mut tx.st, &rs, &resource, true);
+    junit4::assert_true(policy_ids(&tx.st, &rs, None, Some(&marta)).is_empty())?;
+    tx.commit().await
+}
+
+/// `testRemovePolicyWhenOwnerDeleted`: with marta deleted, no policy is left at all.
+async fn uma_owner_deleted() -> Result<(), Stop> {
+    let rs = authz_test_server()?;
+    let tx = Tx::open(AUTHZ_TEST, &[&rs]).await?;
+    junit4::assert_true(policy_ids(&tx.st, &rs, Some("uma"), None).is_empty())?;
+    junit4::assert_true(policy_ids(&tx.st, &rs, None, None).is_empty())?;
+    Ok(())
+}
+
 /// `storeFactory.getPolicyStore().create(resourceServer, policyRepresentation)` of a `JSPolicyRepresentation` of a
 /// deployed script: committed, then evaluated alone.
 async fn script_effect(
@@ -403,6 +471,12 @@ async fn script_effect(
 async fn body(lambda: Lambda) -> Result<(), Stop> {
     if lambda == Lambda::CompositeRoleSetup {
         return composite_role_setup().await;
+    }
+    if lambda == Lambda::UmaResourceDeleted {
+        return uma_resource_deleted().await;
+    }
+    if lambda == Lambda::UmaOwnerDeleted {
+        return uma_owner_deleted().await;
     }
     let rs = authz_test_server()?;
     let rs = rs.as_str();
@@ -654,7 +728,9 @@ async fn body(lambda: Lambda) -> Result<(), Stop> {
                 .map_err(Stop::Server)?;
             junit4::assert_equals(0, granted as i64)?;
         }
-        Lambda::CompositeRoleSetup => unreachable!("handled above"),
+        Lambda::CompositeRoleSetup | Lambda::UmaResourceDeleted | Lambda::UmaOwnerDeleted => {
+            unreachable!("handled above")
+        }
     }
     Ok(())
 }
