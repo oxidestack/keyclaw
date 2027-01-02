@@ -195,7 +195,12 @@ async fn ciba_requests_name_a_user_who_may_log_in() {
     let a = Answers::of("ciba_locked_user").await;
     a.ok("before");
     assert_eq!(a.ok("lock")["disabled"], true);
-    for label in ["locked-request", "disabled-request", "unknown-request"] {
+    for label in [
+        "locked-request",
+        "disabled-request",
+        "disabled-provider-request",
+        "unknown-request",
+    ] {
         a.refused(label, 400, "invalid_request", "invalid_user");
     }
     a.nothing_sent("locked-channel");
@@ -214,11 +219,31 @@ async fn ciba_grant_refuses_a_locked_user() {
     assert_eq!(a.subject("unlocked-tokens"), USER);
 }
 
+/// Each grant reads whether the user is enabled when the tokens are asked for, after the approval.
+#[tokio::test(flavor = "multi_thread")]
+async fn grants_refuse_a_user_disabled_after_the_approval() {
+    for (scenario, kind) in [
+        ("ciba_locked_user", "AUTHREQID_TO_TOKEN_ERROR"),
+        ("device_locked_user", "OAUTH2_DEVICE_CODE_TO_TOKEN_ERROR"),
+    ] {
+        let a = Answers::of(scenario).await;
+        assert_eq!(a.status("disable"), 204, "{scenario}");
+        a.refused("disabled-tokens", 400, "invalid_grant", "User disabled");
+        let errors = a.errors("disabled-events", kind);
+        assert_eq!(errors[0][2], "user_disabled", "{scenario}: {errors:?}");
+        if scenario == "ciba_locked_user" {
+            // The request outlives the refusal.
+            assert_eq!(a.status("enable"), 204);
+            assert_eq!(a.subject("enabled-tokens"), USER);
+        }
+    }
+}
+
 /// Keycloak 26.7.5: the device grant gives a locked user no tokens, and the device code is used up.
 #[tokio::test(flavor = "multi_thread")]
 async fn device_grant_refuses_a_locked_user() {
     let a = Answers::of("device_locked_user").await;
-    for label in ["approved-a", "approved-b", "approved-c"] {
+    for label in ["approved-a", "approved-b", "approved-c", "approved-d"] {
         assert_eq!(a.status(label), 302, "{}", a.0[label]);
     }
     assert_eq!(a.subject("before"), USER);
