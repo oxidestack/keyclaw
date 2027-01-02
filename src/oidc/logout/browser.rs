@@ -247,13 +247,23 @@ async fn logout(
         }
     }
     if let Some(c) = client {
+        event.client(Some(&c.client_id));
+        // Keycloak 26.8.4's check, before the client is the context's.
+        if !c.enabled {
+            event.event("LOGOUT").error("client_disabled");
+            return Ok(Some(
+                crate::stack::debug_boxed(|| {
+                    error_page(request, realm, cookies, None, "clientDisabledMessage", &[])
+                })
+                .await,
+            ));
+        }
         // `session.getContext().setClient(client)` (`LogoutEndpoint.java:215`).
         crate::logging::mdc_request_put("clientId", Some(&c.client_id));
         crate::tracing_provider::trace_attribute(
             crate::tracing_provider::attributes::CLIENT_ID,
             &c.client_id,
         );
-        event.client(Some(&c.client_id));
     }
 
     let validated_redirect = match asked.post_logout_redirect_uri {
