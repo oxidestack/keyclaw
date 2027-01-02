@@ -29,6 +29,9 @@ const ID_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:id_token";
 /// `Constants.TOKEN_EXCHANGE_SUBJECT_CLIENT`: the client session note, followed by the subject token's client id, that
 /// revoking that client's tokens looks for.
 pub const SUBJECT_CLIENT_NOTE: &str = "token_exchange_subject_client";
+/// `OIDCConfigAttributes.STANDARD_TOKEN_EXCHANGE_ALLOW_EXPIRATION_AFTER_SUBJECT`.
+const ALLOW_EXPIRATION_AFTER_SUBJECT: &str =
+    "standard.token.exchange.allowTokenExpirationAfterSubjectTokenExpiration";
 /// `TokenExchangeGrantTypeFactory.getShortcut`.
 const SHORTCUT: &str = "te";
 
@@ -413,7 +416,7 @@ impl<'a> Issue<'a, '_> {
         } else {
             "nt"
         };
-        let exp = password::access_expiration(
+        let mut exp = password::access_expiration(
             realm,
             client,
             now_ms,
@@ -422,6 +425,15 @@ impl<'a> Issue<'a, '_> {
             offline || offline_requested,
             stored.remember_me,
         );
+        // `capExpirationBySubjectToken` (Keycloak 27.0): the access token, and the ID token with it, expire no later
+        // than the subject token unless the client allows it. A refresh token keeps its own lifetime.
+        if !client
+            .attribute(ALLOW_EXPIRATION_AFTER_SUBJECT)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            && let Some(subject_exp) = claims["exp"].as_i64().filter(|e| *e > 0)
+        {
+            exp = exp.min(subject_exp);
+        }
         let mtls_x5t = if crate::oidc::mtls::bound_client(client) {
             crate::oidc::mtls::thumbprint()
         } else {
