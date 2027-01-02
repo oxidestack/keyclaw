@@ -545,6 +545,7 @@ fn endpoint_path(provider: &str) -> String {
 async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     let mut server = Server::start().await;
     redirect_parameters(&mut server).await;
+    the_processed_assertion_is_the_signed_one(&mut server).await;
     server.finish().await;
 }
 
@@ -642,4 +643,131 @@ async fn redirect_parameters(server: &mut Server) {
             )
             .await;
     }
+}
+
+/// Keycloak 26.8.4: the assertion that is read is the response's first one, and it is that one whose signature counts
+/// (`AssertionUtil.getAssertionElement`, `isMessageFullySigned`).
+async fn the_processed_assertion_is_the_signed_one(server: &mut Server) {
+    let plain = || Assertion::of("plain-user").element();
+    let good = || signed(Assertion::of("signed-user").element());
+    let answer = server.post("checked", vec![good()]).await;
+    server.expect("a signed assertion", answer.accepted(), &answer);
+    let whole = |server: &Server, content| {
+        xml::to_string(&signed(response(&server.endpoint("checked"), content)))
+    };
+    let document = whole(server, vec![plain()]);
+    let answer = server.post_document("checked", &document).await;
+    server.expect("a signed response", answer.accepted(), &answer);
+
+    let extensions = |content: El| el("samlp", "Extensions").child(content);
+    for (what, content) in [
+        ("unsigned", vec![plain()]),
+        ("unsigned, then signed", vec![plain(), good()]),
+        ("signed, then unsigned", vec![good(), plain()]),
+        (
+            "signed in the extensions",
+            vec![extensions(good()), plain()],
+        ),
+        (
+            "unsigned in the extensions",
+            vec![extensions(plain()), good()],
+        ),
+    ] {
+        let answer = server.post("checked", content).await;
+        server.expect(
+            &format!("assertions: {what}"),
+            answer.refused(INVALID_SIGNATURE),
+            &answer,
+        );
+    }
+    // The first assertion encrypted and without a signature, beside a signed one.
+    let encrypted = server.encrypted(&xml::to_string(&plain())).await;
+    let document = xml::to_string(&response(&server.endpoint("checked"), vec![good()])).replacen(
+        "<saml:Assertion",
+        &format!("{encrypted}<saml:Assertion"),
+        1,
+    );
+    let answer = server.post_document("checked", &document).await;
+    server.expect(
+        "an encrypted unsigned assertion, then a signed one",
+        answer.status == 400,
+        &answer,
+    );
+    // The same identifier twice.
+    let mut twin = Assertion::of("plain-user");
+    twin.id = "A-twin".into();
+    let mut original = Assertion::of("signed-user");
+    original.id = "A-twin".into();
+    let answer = server
+        .post("checked", vec![twin.element(), signed(original.element())])
+        .await;
+    server.expect(
+        "two assertions of one ID",
+        answer.refused(INVALID_SIGNATURE),
+        &answer,
+    );
+    // `wantAssertionsSigned`: a signed response does not stand in for the assertion's own signature.
+    let document = xml::to_string(&signed(response(
+        &server.endpoint("asserted"),
+        vec![extensions(good()), plain()],
+    )));
+    let answer = server.post_document("asserted", &document).await;
+    server.expect(
+        "an assertion's own signature is wanted",
+        answer.refused(INVALID_SIGNATURE),
+        &answer,
+    );
+}
+
+impl Server {
+    /// The consumer realm's RSA-OAEP key.
+    async fn encryption_key(&self) -> rsa::PublicKey {
+        let answer = self.admin("GET", "/admin/realms/consumer/keys", None).await;
+        let keys: Value = serde_json::from_str(&answer.body).expect("the realm's keys");
+        let key = keys["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["algorithm"] == "RSA-OAEP" && k["status"] == "ACTIVE")
+            .and_then(|k| k["publicKey"].as_str())
+            .expect("an encryption key");
+        rsa::PublicKey::from_public_key_der(
+            &base64::engine::general_purpose::STANDARD
+                .decode(key)
+                .unwrap(),
+        )
+        .expect("an RSA key")
+    }
+
+    async fn encrypted(&self, plain: &str) -> String {
+        encrypt(&self.encryption_key().await, plain, "Assertion", |c| c)
+    }
+}
+
+/// `plain` as an `EncryptedAssertion` or `EncryptedID` (aes256-cbc, rsa-oaep-mgf1p); `change` is applied to the
+/// ciphertext.
+fn encrypt(
+    key: &rsa::PublicKey,
+    plain: &str,
+    what: &str,
+    change: impl Fn(Vec<u8>) -> Vec<u8>,
+) -> String {
+    use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+    let (content_key, iv) = ([7u8; 32], [9u8; 16]);
+    let sealed = cbc::Encryptor::<aes::Aes256>::new_from_slices(&content_key, &iv)
+        .unwrap()
+        .encrypt_padded_vec_mut::<Pkcs7>(plain.as_bytes());
+    let sealed = change([&iv[..], &sealed].concat());
+    let wrapped = key
+        .encrypt(
+            &mut rand_0_10::rngs::SysRng,
+            rsa::Oaep::<sha1_0_11::Sha1, sha1_0_11::Sha1>::new_with_mgf_hash(),
+            &content_key,
+        )
+        .unwrap();
+    format!(
+        r#"<saml:Encrypted{what} xmlns:saml="{ASSERTION_NS}"><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"/><xenc:CipherData><xenc:CipherValue>{}</xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue>{}</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></saml:Encrypted{what}>"#,
+        b64(&wrapped),
+        b64(&sealed)
+    )
 }

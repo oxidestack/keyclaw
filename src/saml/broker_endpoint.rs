@@ -10,10 +10,9 @@
 //!
 //! Signatures are verified with `getIDPKeyLocator`'s keys ([`idp_locator`]): the redirect binding's
 //! `SigAlg`/`Signature` over the query, the POST document's `ds:Signature`s ([`super::signature::verify_document`]) and
-//! the assertion's ([`super::signature::assertion_signature_valid`]).
-//!
-//! Not ported (an exception, the `unknown_error` page): `SAMLRequest`s at the
-//! endpoint (IdP-initiated `LogoutRequest`s), the artifact binding (`SAMLart`), IdP-initiated logins at `endpoint/clients/{client_id}`, identity provider mappers.
+//! the assertion's ([`super::signature::assertion_signature_valid`]). As in Keycloak 26.8.4, the assertion that is read is
+//! the response's first one, its own signature is the one that counts, and a signed message stands in for it only where
+//! the message itself is signed.
 
 use std::io::Read;
 
@@ -21,6 +20,7 @@ use roxmltree::{Document, Node};
 use serde_json::{Value, json};
 
 use super::Params;
+use super::signature::Covers;
 use super::xml::{ASSERTION_NS, DSIG_NS, PROTOCOL_NS};
 use crate::http1::{Request, Response};
 use crate::oidc::broker::{self as idb, SamlSession};
@@ -124,6 +124,8 @@ pub struct Conditions {
 /// What `SAMLEndpoint` reads of an `AssertionType`.
 #[derive(Clone, Debug, Default)]
 pub struct Assertion {
+    /// Where the element stands in [`SamlResponse::xml`]: what its signature is looked up by.
+    pub at: std::ops::Range<usize>,
     pub id: Option<String>,
     pub issuer: Option<String>,
     pub name_id: Option<NameId>,
@@ -134,9 +136,6 @@ pub struct Assertion {
     pub authn_statement: bool,
     pub session_index: Option<String>,
     pub attributes: Vec<Attribute>,
-    /// `AssertionUtil.isSignedElement`: a `ds:Signature` of the document signs it
-    /// ([`super::signature::assertion_signed`]).
-    pub signed: bool,
     /// The subject holds an `EncryptedID` (`AssertionUtil.isIdEncrypted`).
     pub encrypted_id: bool,
 }
@@ -371,9 +370,6 @@ pub fn parse(text: &str) -> Option<SamlResponse> {
             _ => {}
         }
     }
-    if let Some(assertion) = out.assertion.as_mut() {
-        assertion.signed = super::signature::assertion_signed(text);
-    }
     out.xml = text.to_owned();
     Some(out)
 }
@@ -424,6 +420,7 @@ fn assertion(n: Node) -> Assertion {
         })
         .collect();
     Assertion {
+        at: n.range(),
         id: attr(n, "ID"),
         issuer: child(n, ASSERTION_NS, "Issuer").map(node_text),
         has_subject: subject.is_some(),
@@ -433,7 +430,6 @@ fn assertion(n: Node) -> Assertion {
         authn_statement: authn.is_some(),
         session_index: authn.and_then(|a| attr(a, "SessionIndex")),
         attributes,
-        signed: false,
         encrypted_id: subject
             .and_then(|s| child(s, ASSERTION_NS, "EncryptedID"))
             .is_some(),
@@ -572,15 +568,16 @@ struct Binding<'a> {
     request: &'a Request,
     /// The message came out of an `ArtifactResponse` (`ArtifactBinding`), whose signatures were checked with it.
     artifact: bool,
-    /// `ArtifactBinding.unencryptedSignaturesVerified`: the `ArtifactResponse`'s signatures were verified.
-    verified: bool,
+    /// `ArtifactBinding.unencryptedSignaturesVerified`: the `ArtifactResponse`'s signatures were verified, and what
+    /// they cover.
+    verified: Option<Covers>,
 }
 
 impl Binding<'_> {
     /// `containsUnencryptedSignature`: a `ds:Signature` in the POST document; `SigAlg` and `Signature` in the
     /// redirect query.
     fn contains_unencrypted_signature(&self, doc: &SamlResponse) -> bool {
-        if self.verified {
+        if self.verified.is_some() {
             return true;
         }
         if self.post {
@@ -591,32 +588,29 @@ impl Binding<'_> {
         }
     }
 
-    /// `verifySignature(SAML_RESPONSE_KEY, holder)`: `Ok(false)` for a `VerificationException`, `Err` for the
-    /// `RuntimeException` of a key locator that cannot be built or (POST binding) a key load that failed.
-    fn verify_signature(&self, doc: &SamlResponse, idp: &IdentityProvider) -> Result<bool, String> {
-        self.verify_signature_detail(doc, idp).map(|e| e.is_none())
-    }
-
-    /// [`Self::verify_signature`] with the `VerificationException`'s message in place of `false`.
-    fn verify_signature_detail(
+    /// `verifySignature(SAML_RESPONSE_KEY, holder)`: what the verified signatures cover (`isMessageFullySigned` is
+    /// [`Covers::Message`]; a response left to the signature of its assertion is [`Covers::Assertions`]), `Ok(Err)` for a
+    /// `VerificationException`, `Err` for the `RuntimeException` of a key locator that cannot be built or (POST
+    /// binding) a key load that failed.
+    fn verify_signature(
         &self,
         doc: &SamlResponse,
         idp: &IdentityProvider,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Result<Covers, String>, String> {
         if self.artifact {
             // `ArtifactBinding.verifySignature`: the second pass keeps what the first one verified.
-            return Ok(None);
+            return Ok(Ok(self.verified.unwrap_or(Covers::Assertions)));
         }
         if self.post {
             // `PostBinding.verifySignature`: an unsigned login response with assertions is checked on its assertion.
             if !doc.has_signature && doc.is_login_response && doc.assertion_count > 0 {
-                return Ok(None);
+                return Ok(Ok(Covers::Assertions));
             }
             // `SamlProtocolUtils.verifyDocumentSignature(document, getIDPKeyLocator())`.
             let locator = idp_locator(self.realm_id, idp)?;
             match super::signature::verify_document(&doc.xml, &locator) {
-                Ok(()) => Ok(None),
-                Err(super::signature::Failure::Invalid(message)) => Ok(Some(message)),
+                Ok(covers) => Ok(Ok(covers)),
+                Err(super::signature::Failure::Invalid(message)) => Ok(Err(message)),
                 Err(super::signature::Failure::Load(cause)) => {
                     Err(format!("java.lang.RuntimeException: {cause}"))
                 }
@@ -635,8 +629,8 @@ impl Binding<'_> {
                 },
                 &locator,
             )
-            .err()
-            .map(|failure| match failure {
+            .map(|()| Covers::Message)
+            .map_err(|failure| match failure {
                 super::signature::Failure::Invalid(message)
                 | super::signature::Failure::Load(message) => message,
             }))
@@ -838,7 +832,7 @@ async fn execute(
                 Err(answer) => return Ok(answer),
             }
         }
-        None => (params, post, false, false),
+        None => (params, post, false, None),
     };
     let saml_response = params.first("SAMLResponse");
     let saml_response = saml_response.unwrap_or_default();
@@ -880,12 +874,13 @@ async fn execute(
         ev.error("invalid_saml_response");
         return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
     }
-    let invalid = if idp_config_true(idp, "validateSignature") {
-        binding.verify_signature_detail(&doc, idp)?
+    // Without `validateSignature` nothing asks what is signed.
+    let covered = if idp_config_true(idp, "validateSignature") {
+        binding.verify_signature(&doc, idp)?
     } else {
-        None
+        Ok(Covers::Assertions)
     };
-    if let Some(message) = invalid {
+    if let Err(message) = &covered {
         // `logger.error("validation failed", e)`: the record's first line carries the exception.
         log_error(&format!(
             "validation failed: org.keycloak.common.VerificationException: {message}"
@@ -919,6 +914,7 @@ async fn execute(
             ev,
             event,
             artifact,
+            covered == Ok(Covers::Message),
         )
     })
     .await
@@ -934,7 +930,7 @@ async fn handle_saml_art(
     params: &Params,
     art: &str,
     ev: &mut EventBuilder,
-) -> Result<Result<(String, bool), Response>, String> {
+) -> Result<Result<(String, Option<Covers>), Response>, String> {
     let refuse = |ev: &mut EventBuilder, reason: &str, error: &str, message: &str| {
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         if !reason.is_empty() {
@@ -984,7 +980,7 @@ async fn handle_saml_art(
     };
     // `verifySignature` of the `ArtifactResponse`: an unsigned one whose response has assertions is checked on them.
     let embedded_doc = parse(&embedded);
-    let mut verified = false;
+    let mut verified = None;
     if idp_config_true(idp, "validateSignature") {
         let assertions = embedded_doc.as_ref().is_some_and(|d| d.assertion_count > 0);
         if parsed.has_signature || !assertions {
@@ -994,11 +990,11 @@ async fn handle_saml_art(
                 params,
                 request,
                 artifact: false,
-                verified: false,
+                verified: None,
             };
             let mut signed = parsed;
             signed.is_login_response = false;
-            if !binding.verify_signature(&signed, idp)? {
+            let Ok(covers) = binding.verify_signature(&signed, idp)? else {
                 log_error("artifact binding failed: the ArtifactResponse signature is invalid");
                 return Ok(refuse(
                     ev,
@@ -1006,8 +1002,8 @@ async fn handle_saml_art(
                     "invalid_signature",
                     "identityProviderInvalidSignatureMessage",
                 ));
-            }
-            verified = true;
+            };
+            verified = Some(covers);
         }
     }
     Ok(Ok((crate::crypto::b64(embedded.as_bytes()), verified)))
@@ -1085,7 +1081,7 @@ async fn handle_saml_request(
         let locator = idp_locator(&realm.id, idp)?;
         let valid = if post {
             match super::signature::verify_document(&xml, &locator) {
-                Ok(()) => true,
+                Ok(_) => true,
                 Err(super::signature::Failure::Invalid(_)) => false,
                 Err(super::signature::Failure::Load(cause)) => {
                     return Err(format!("java.lang.RuntimeException: {cause}"));
@@ -1311,6 +1307,7 @@ async fn login_response(
     ev: &mut EventBuilder,
     event: &mut EventBuilder,
     artifact: bool,
+    message_signed: bool,
 ) -> Result<Response, String> {
     // The cookies of an IdP-initiated login's new root session, for the answer.
     let mut cookies = crate::oidc::cookies::Cookies::new(request, realm);
@@ -1463,12 +1460,18 @@ async fn login_response(
         return Ok(crate::stack::debug_boxed(|| tab_error("invalidRequesterMessage")).await);
     }
     let validate = idp_config_true(idp, "validateSignature");
-    let required_missing = idp_config_true(idp, "wantAssertionsSigned") && !assertion.signed;
-    let not_valid = assertion.signed
+    let wanted = idp_config_true(idp, "wantAssertionsSigned");
+    let signed =
+        (validate || wanted) && super::signature::assertion_signed(&doc.xml, &assertion.at);
+    let required_missing = wanted && !signed;
+    let not_valid = signed
         && validate
-        && !super::signature::assertion_signature_valid(&doc.xml, &idp_locator(&realm.id, idp)?);
-    let none_when_required =
-        !assertion.signed && validate && !binding.contains_unencrypted_signature(doc);
+        && !super::signature::assertion_signature_valid(
+            &doc.xml,
+            &assertion.at,
+            &idp_locator(&realm.id, idp)?,
+        );
+    let none_when_required = !signed && validate && !message_signed;
     if required_missing || not_valid || none_when_required {
         log_error("validation failed");
         ev.event("IDENTITY_PROVIDER_RESPONSE");
@@ -1480,11 +1483,8 @@ async fn login_response(
     }
     let id_decrypted;
     let (doc, assertion) = if assertion.encrypted_id {
-        match decrypt_id(realm, idp, doc) {
-            Ok(mut d) => {
-                if let Some(a) = d.assertion.as_mut() {
-                    a.signed = assertion.signed;
-                }
+        match decrypt_id(realm, idp, doc, &assertion) {
+            Ok(d) => {
                 id_decrypted = d;
                 let a = id_decrypted.assertion.clone().unwrap_or_default();
                 (&id_decrypted, a)
@@ -1775,9 +1775,8 @@ fn expected_principal_type(idp: &IdentityProvider) -> String {
     }
 }
 
-/// An `ERROR` record of `SAMLEndpoint`'s logger.
-/// `SAMLEndpoint`'s decryption of the response's first `EncryptedAssertion`: the document with the assertion in its
-/// place.
+/// `SAMLEndpoint`'s decryption of the response's first assertion, an `EncryptedAssertion`: the document with the
+/// assertion in its place, which is the one that is read from it.
 fn decrypt_assertion(
     realm: &Realm,
     idp: &IdentityProvider,
@@ -1796,23 +1795,30 @@ fn decrypt_assertion(
         })
         .ok_or_else(|| Failure::Processing("No encrypted assertion found.".into()))?;
     let plain = decrypt(realm, idp.config("encryptionAlgorithm"), enc)?;
-    let xml = replace(&doc.xml, enc.range(), &plain);
+    let xml = replace(&doc.xml, enc.range(), &plain, "Assertion")?;
     parse(&xml).ok_or_else(|| Failure::Processing("SAML Parsing has failed".into()))
 }
 
-/// `AssertionUtil.decryptId`: the document with the subject's `EncryptedID` replaced by the `NameID` it held.
+/// `AssertionUtil.decryptId`: the document with the `EncryptedID` of the subject of `assertion` replaced by the `NameID`
+/// it held.
 fn decrypt_id(
     realm: &Realm,
     idp: &IdentityProvider,
     doc: &SamlResponse,
+    assertion: &Assertion,
 ) -> Result<SamlResponse, super::decrypt::Failure> {
-    use super::decrypt::{Failure, decrypt, find, replace};
+    use super::decrypt::{Failure, decrypt, replace};
     let parsed =
         roxmltree::Document::parse(&doc.xml).map_err(|e| Failure::Processing(e.to_string()))?;
-    let enc = find(parsed.root_element(), "EncryptedID")
+    let enc = parsed
+        .root_element()
+        .children()
+        .find(|n| n.is_element() && n.range() == assertion.at)
+        .and_then(|a| child(a, ASSERTION_NS, "Subject"))
+        .and_then(|s| child(s, ASSERTION_NS, "EncryptedID"))
         .ok_or_else(|| Failure::Processing("No EncryptedID found.".into()))?;
     let plain = decrypt(realm, idp.config("encryptionAlgorithm"), enc)?;
-    let xml = replace(&doc.xml, enc.range(), &plain);
+    let xml = replace(&doc.xml, enc.range(), &plain, "NameID")?;
     parse(&xml).ok_or_else(|| Failure::Processing("SAML Parsing has failed".into()))
 }
 
@@ -1834,6 +1840,7 @@ fn log_warn(message: &str) {
     });
 }
 
+/// An `ERROR` record of `SAMLEndpoint`'s logger.
 fn log_error(message: &str) {
     crate::logging::log(&crate::logging::Record {
         level: crate::logging::Level::Error,

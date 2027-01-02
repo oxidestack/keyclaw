@@ -21,12 +21,15 @@
 //! Canonicalization is bergshamra-c14n over the `uppsala` DOM. Not ported: XPath and XSLT transforms, references
 //! outside the document, a `KeyValue` that is not an RSA, DSA or EC key.
 
+use std::ops::Range;
+
 use bergshamra_c14n::C14nMode;
 use bergshamra_xml::NodeSet;
 use bergshamra_xml::uppsala::{self, Document, NodeId, NodeKind};
 
 use super::metadata_keys::{self, Use};
 use super::url_decode;
+use super::xml::ASSERTION_NS;
 use crate::realm::model::Client;
 
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
@@ -662,8 +665,17 @@ pub fn verify_redirect<'q>(
     invalid()
 }
 
+/// What the valid signatures of a document cover ([`verify_document`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Covers {
+    /// The whole message: its document element is signed (`AssertionUtil.isSignedElement(documentElement)`).
+    Message,
+    /// Each of its assertions, and nothing else of the message.
+    Assertions,
+}
+
 /// `verifyDocumentSignature(session, client, document)` of the POST binding's decoded document.
-pub fn verify_document(xml: &str, locator: &Locator) -> Result<(), Failure> {
+pub fn verify_document(xml: &str, locator: &Locator) -> Result<Covers, Failure> {
     let doc = uppsala::parse(xml).map_err(|e| e.to_string())?;
     let signatures = elements(&doc, DSIG_NS, "Signature");
     if signatures.is_empty() {
@@ -681,48 +693,51 @@ pub fn verify_document(xml: &str, locator: &Locator) -> Result<(), Failure> {
     }
     let root = doc.document_element().ok_or("no document element")?;
     if signed.contains(&root) {
-        return Ok(());
+        return Ok(Covers::Message);
     }
-    let assertions = elements(&doc, super::xml::ASSERTION_NS, "Assertion");
+    let assertions = elements(&doc, ASSERTION_NS, "Assertion");
     if !assertions.is_empty() && assertions.iter().all(|a| signed.contains(a)) {
-        return Ok(());
+        return Ok(Covers::Assertions);
     }
     Err("Invalid signature on document".into())
 }
 
-/// The document's assertion element (`DocumentUtil.getElement` of `Assertion`: the first element of that local name,
-/// any namespace) and the signature that signs it ([`signature_of`]).
-fn assertion_and_signature(doc: &Document) -> Option<NodeId> {
-    let assertion = doc.descendants(doc.root()).into_iter().find(|&id| {
-        doc.element(id)
-            .is_some_and(|e| e.name.local_name == "Assertion")
-    })?;
-    signature_of(doc, assertion)
+/// The assertion the caller read from the same text, named by the bytes it takes there: the element whose signature is
+/// checked is the element that is used.
+fn assertion_at(doc: &Document, at: &Range<usize>) -> Option<NodeId> {
+    elements(doc, ASSERTION_NS, "Assertion")
+        .into_iter()
+        .find(|&a| doc.node_range(a).as_ref() == Some(at))
 }
 
-/// `AssertionUtil.isSignedElement` of the document's assertion element.
-pub fn assertion_signed(xml: &str) -> bool {
-    uppsala::parse(xml)
-        .ok()
-        .is_some_and(|doc| assertion_and_signature(&doc).is_some())
+/// `AssertionUtil.isSignedElement` of the assertion at `at` in `xml`.
+pub fn assertion_signed(xml: &str, at: &Range<usize>) -> bool {
+    uppsala::parse(xml).ok().is_some_and(|doc| {
+        assertion_at(&doc, at).is_some_and(|assertion| signature_of(&doc, assertion).is_some())
+    })
 }
 
-/// `AssertionUtil.isSignatureValid(assertionElement, locator)`: the signature that signs the assertion validates with
-/// the locator's keys (`validateSingleNode`); every exception, a failed key load's too, is `false`.
-pub fn assertion_signature_valid(xml: &str, locator: &Locator) -> bool {
+/// `AssertionUtil.isSignatureValid(assertionElement, locator)` of the assertion at `at` in `xml`: the signature that
+/// signs it validates with the locator's keys (`validateSingleNode`); every exception, a failed key load's too, is
+/// `false`.
+pub fn assertion_signature_valid(xml: &str, at: &Range<usize>, locator: &Locator) -> bool {
     let Ok(doc) = uppsala::parse(xml) else {
         return false;
     };
-    let Some(signature) = assertion_and_signature(&doc) else {
+    let Some(assertion) = assertion_at(&doc, at) else {
         return false;
     };
-    validate_single(&doc, signature, locator, &mut Vec::new()).is_ok()
+    let Some(signature) = signature_of(&doc, assertion) else {
+        return false;
+    };
+    let mut signed = Vec::new();
+    validate_single(&doc, signature, locator, &mut signed).is_ok() && signed.contains(&assertion)
 }
 
 /// `XMLSignatureUtil.getSignature(element)`: the first `ds:Signature` of the document whose `Reference` (`#ID`) names
 /// `element`.
 fn signature_of(doc: &Document, element: NodeId) -> Option<NodeId> {
-    let id = doc.get_attribute(element, "ID")?;
+    let id = id_of(doc, element)?;
     elements(doc, DSIG_NS, "Signature")
         .into_iter()
         .find(|&signature| {
@@ -736,6 +751,15 @@ fn signature_of(doc: &Document, element: NodeId) -> Option<NodeId> {
                 })
             })
         })
+}
+
+/// The `ID` attribute of a SAML element, which has no namespace (`getAttributeNode("ID")`).
+fn id_of<'a>(doc: &'a Document, node: NodeId) -> Option<&'a str> {
+    doc.element(node)?
+        .attributes
+        .iter()
+        .find(|a| a.name.prefix.is_none() && a.name.local_name == "ID")
+        .map(|a| a.value.as_ref())
 }
 
 fn is(doc: &Document, id: NodeId, ns: &str, name: &str) -> bool {
@@ -995,7 +1019,7 @@ fn validate_reference(
         let matches: Vec<NodeId> = doc
             .descendants(doc.root())
             .into_iter()
-            .filter(|&n| doc.element(n).is_some() && doc.get_attribute(n, "ID") == Some(id))
+            .filter(|&n| id_of(doc, n) == Some(id))
             .collect();
         match matches.as_slice() {
             [one] => *one,
@@ -1058,6 +1082,7 @@ fn validate_reference(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::saml::xml;
 
     fn certificate_of(base64: &str) -> Certificate {
         Certificate::from_base64(base64).expect("a certificate")
@@ -1124,16 +1149,122 @@ mod tests {
     #[test]
     fn an_assertion_is_signed_by_a_signature_that_names_it() {
         let xml = r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="r"><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="a"/></samlp:Response>"#;
-        assert!(!assertion_signed(xml));
+        let signed = |xml: &str| {
+            let doc = roxmltree::Document::parse(xml).unwrap();
+            let assertion = doc.root_element().first_element_child().unwrap().range();
+            assertion_signed(xml, &assertion)
+        };
+        assert!(!signed(xml));
         // a signature in the assertion that names another element does not sign it
         let other = xml.replace(
             "ID=\"a\"/>",
             "ID=\"a\"><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo><ds:Reference URI=\"#r\"/></ds:SignedInfo></ds:Signature></saml:Assertion>",
         );
-        assert!(!assertion_signed(&other));
+        assert!(!signed(&other));
         let own = other.replace("URI=\"#r\"", "URI=\"#a\"");
-        assert!(assertion_signed(&own));
-        assert!(!assertion_signature_valid(&own, &Locator::Keys(Vec::new())));
+        assert!(signed(&own));
+        let at = own.find("<saml:Assertion").unwrap()..own.find("</samlp:Response>").unwrap();
+        assert!(assertion_signed(&own, &at));
+        assert!(!assertion_signature_valid(
+            &own,
+            &at,
+            &Locator::Keys(Vec::new())
+        ));
+        // a range that is not the assertion's names no assertion
+        assert!(!assertion_signed(&own, &(at.start..at.end - 1)));
+    }
+
+    /// An assertion of `id` with its enveloped signature, as an identity provider signs it.
+    fn signed_assertion(private: &rsa::PrivateKey, id: &str) -> String {
+        xml::to_string(&signed_element(
+            private,
+            xml::el("saml", "Assertion")
+                .declare("saml", ASSERTION_NS)
+                .attr("ID", id),
+        ))
+    }
+
+    fn signed_element(private: &rsa::PrivateKey, mut e: xml::El) -> xml::El {
+        let hash = |data: &[u8]| digest(Hash::Sha256, data);
+        let sign = |data: &[u8]| Some(rsa_sha256(private, data));
+        let signer = xml::Signer {
+            method: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+            digest_method: "http://www.w3.org/2001/04/xmlenc#sha256",
+            digest: &hash,
+            sign: &sign,
+            key_name: Some("k".into()),
+            certificate: Vec::new(),
+        };
+        e.children.insert(0, xml::el("saml", "Issuer").text("idp"));
+        xml::sign(&mut e, &signer).unwrap();
+        // the empty certificate is no key information
+        let info = e.children[1].children.last_mut().unwrap();
+        info.children.truncate(1);
+        e
+    }
+
+    fn message(name: &str, content: &str) -> String {
+        format!(
+            r#"<samlp:{name} xmlns:samlp="{}" ID="m">{content}</samlp:{name}>"#,
+            xml::PROTOCOL_NS
+        )
+    }
+
+    /// Each assertion is judged by the signature that names it, wherever another signed one stands.
+    #[test]
+    fn the_signature_that_counts_is_the_read_assertions_own() {
+        let (private, locator) = rsa_key();
+        let good = signed_assertion(&private, "good");
+        let plain = format!(r#"<saml:Assertion xmlns:saml="{ASSERTION_NS}" ID="plain"/>"#);
+        let extensions = format!("<samlp:Extensions>{good}</samlp:Extensions>");
+        for (content, valid) in [
+            (good.clone(), true),
+            (format!("{good}{plain}"), true),
+            (format!("{plain}{good}"), false),
+            (format!("{extensions}{plain}"), false),
+            (format!("{}{good}", good.replacen("good", "goo", 1)), false),
+            // the identifier of a signed assertion on a second element
+            (format!("{}{good}", plain.replace("plain", "good")), false),
+            (good.replace(">idp<", ">other<"), false),
+        ] {
+            let text = message("Response", &content);
+            let doc = roxmltree::Document::parse(&text).unwrap();
+            let first = doc
+                .root_element()
+                .children()
+                .find(|c| c.tag_name().name() == "Assertion")
+                .unwrap();
+            assert_eq!(
+                assertion_signature_valid(&text, &first.range(), &locator),
+                valid,
+                "{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_document_tells_what_its_signatures_cover() {
+        let (private, locator) = rsa_key();
+        let good = signed_assertion(&private, "good");
+        let covers = |text: &str| verify_document(text, &locator).ok();
+        assert_eq!(
+            covers(&message("Response", &good)),
+            Some(Covers::Assertions)
+        );
+        let plain = format!(r#"<saml:Assertion xmlns:saml="{ASSERTION_NS}" ID="plain"/>"#);
+        assert_eq!(
+            covers(&message("Response", &format!("{good}{plain}"))),
+            None
+        );
+        let whole = xml::to_string(&signed_element(
+            &private,
+            xml::el("samlp", "Response")
+                .declare("samlp", xml::PROTOCOL_NS)
+                .declare("saml", ASSERTION_NS)
+                .attr("ID", "m"),
+        ));
+        assert_eq!(covers(&whole), Some(Covers::Message));
+        assert_eq!(covers(&whole.replace(">idp<", ">other<")), None);
     }
 
     #[test]
