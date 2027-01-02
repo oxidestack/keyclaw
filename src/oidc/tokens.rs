@@ -1066,6 +1066,24 @@ impl MapperFailure {
     }
 }
 
+/// `ServicesLogger.multipleValuesForMapper`, the values as Java prints the list.
+#[cold]
+fn multiple_values(mapper: &ProtocolMapper, items: &[Option<String>]) {
+    let values: Vec<&str> = items
+        .iter()
+        .map(|v| v.as_deref().unwrap_or("null"))
+        .collect();
+    crate::logging::request_record(
+        crate::logging::Level::Warn,
+        "org.keycloak.services",
+        &format!(
+            "KC-SERVICES0046: Multiple values found '[{}]' for protocol mapper '{}' but expected just single value",
+            values.join(", "),
+            mapper.name
+        ),
+    );
+}
+
 /// `OIDCAttributeMapperHelper.mapAttributeValue` + `convertToType`; `Ok(None)` when no claim results.
 fn map_attribute_value(mapper: &ProtocolMapper, raw: Raw) -> Result<Option<JValue>, MapperFailure> {
     let value = match raw {
@@ -1082,6 +1100,9 @@ fn map_attribute_value(mapper: &ProtocolMapper, raw: Raw) -> Result<Option<JValu
                     );
                 }
                 return Ok(Some(JValue::List(out)));
+            }
+            if items.len() > 1 {
+                multiple_values(mapper, &items);
             }
             items.into_iter().next().flatten()
         }
