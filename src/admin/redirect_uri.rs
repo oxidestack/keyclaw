@@ -88,12 +88,12 @@ fn wildcards_allowed(uri: &JavaUri) -> bool {
     uri.user_info.is_none() && !uri.path.as_deref().is_some_and(unsafe_path)
 }
 
-/// `UNSAFE_PATH_PATTERN.matcher(rawPath).find()`:
-/// `(/|%2[fF]|%5[cC]|\\)(%2[eE]|\.){2}(/|%2[fF]|%5[cC]|\\)|(/|%2[fF]|%5[cC]|\\)(%2[eE]|\.){2}$`.
+/// `UNSAFE_PATH_PATTERN.matcher(rawPath).find()` of Keycloak 26.8.4: two dots, plain or escaped once or twice, after a
+/// separator and before another one, a path parameter (`;`), an escaped control character or the end.
 fn unsafe_path(path: &str) -> bool {
     static PATTERN: std::sync::LazyLock<fancy_regex::Regex> = std::sync::LazyLock::new(|| {
         fancy_regex::Regex::new(
-            r"(/|%2[fF]|%5[cC]|\\)(%2[eE]|\.){2}(/|%2[fF]|%5[cC]|\\)|(/|%2[fF]|%5[cC]|\\)(%2[eE]|\.){2}$",
+            r"(/|%2[fF]|%5[cC]|\\)(%2[eE]|%252[eE]|\.){2}(/|%2[fF]|%5[cC]|\\|;|%3[bB]|%09|%0[aAdD]|%00|$)",
         )
         .unwrap()
     });
@@ -270,6 +270,61 @@ mod tests {
             Some("http://a/b?q")
         );
         assert_eq!(check(None, "not a uri", &["*"]), None);
+    }
+
+    /// `RedirectUtilsTest.testEncodedRedirectUri` of Keycloak 26.8.4.
+    #[test]
+    fn a_wildcard_takes_no_path_with_a_parent_segment() {
+        let valid = [
+            "https://keycloak.org/test/*",
+            "https://keycloak.org/exact/%5C%2F/..",
+        ];
+        for uri in [
+            "https://keycloak.org/test/index.html",
+            "https://keycloak.org/test?encodeTest=a%3Cb",
+            "https://keycloak.org/test?encodeTest=a%3Cb#encode2=a%3Cb",
+            "https://keycloak.org/test/#encode2=a%3Cb",
+            "https://keycloak.org/test/.../",
+            "https://keycloak.org/test/%2E../",
+            "https://keycloak.org/test/some%2Fthing/",
+            "https://keycloak.org/test/./",
+            "https://keycloak.org/test/%25252E%25252E/",
+            "https://keycloak.org/test/file%3Bname/",
+            "https://keycloak.org/exact/%5C%2F/..",
+        ] {
+            assert_eq!(check(None, uri, &valid).as_deref(), Some(uri), "{uri}");
+        }
+        for uri in [
+            "https://keycloak.org/test/../",
+            "https://keycloak.org/test/..;/",
+            "https://keycloak.org/test\\..\\",
+            "https://keycloak.org/test\\..;param=value\\",
+            "https://keycloak.org/test/%2E%2E/",
+            "https://keycloak.org/test/%2e%2e/",
+            "https://keycloak.org/test/%2e%2e;param=value",
+            "https://keycloak.org/test/%2E./",
+            "https://keycloak.org/test/%2E.",
+            "https://keycloak.org/test%2f%2E%2e%2F",
+            "https://keycloak.org/test%5C%2E.%5c",
+            "https://keycloak.org/test%5C..",
+            "https://keycloak.org/test%5C..;/",
+            "https://keycloak.org/test/%2F%2E%2E%2Fdocumentation",
+            "https://keycloak.org/test/..%3B/",
+            "https://keycloak.org/test/..%3b/",
+            "https://keycloak.org/test/..%09/",
+            "https://keycloak.org/test/..%0A/",
+            "https://keycloak.org/test/..%0D/",
+            "https://keycloak.org/test/..%00/",
+            "https://keycloak.org/test/..%3Bsomething/",
+            "https://keycloak.org/test/%252E%252E/",
+            "https://keycloak.org/test/%252E%252E/#encodeTest=a%3Cb",
+            "https://keycloak%2Eorg/test/",
+            "https://keycloak.org%2Ftest%2F%40sample.com",
+            "https://keycloak.org/test%2Fanother/../any/path/",
+            "https://keycloak.org/test%2Fanother/%2E%2E/any/path/",
+        ] {
+            assert_eq!(check(None, uri, &valid), None, "{uri}");
+        }
     }
 
     #[test]
