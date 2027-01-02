@@ -201,3 +201,15 @@ async fn ciba_requests_name_a_user_who_may_log_in() {
     a.nothing_sent("locked-channel");
     a.ok("unlocked-request");
 }
+
+/// Keycloak 26.7.5: the CIBA grant gives a locked user no tokens.
+#[tokio::test(flavor = "multi_thread")]
+async fn ciba_grant_refuses_a_locked_user() {
+    let a = Answers::of("ciba_locked_user").await;
+    assert_eq!(a.ok("lock")["disabled"], true);
+    a.refused("locked-tokens", 400, "invalid_grant", "User disabled");
+    let errors = a.errors("events", "AUTHREQID_TO_TOKEN_ERROR");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0][2], "user_temporarily_disabled", "{errors:?}");
+    assert_eq!(a.subject("unlocked-tokens"), USER);
+}

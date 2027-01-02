@@ -377,8 +377,14 @@ pub async fn grant<'a>(
         }
         Err(message) => return server_error(&message),
     };
-    if !user.enabled {
-        event.error("user_disabled");
+    let refusal = match super::verify::user_access(realm, &user).await {
+        Ok(UserAccess::Allowed) => None,
+        Ok(UserAccess::Disabled) => Some("user_disabled"),
+        Ok(UserAccess::LockedOut(error)) => Some(error),
+        Err(message) => return server_error(&message),
+    };
+    if let Some(error) = refusal {
+        event.error(error);
         return Answer::error(400, "invalid_grant", "User disabled", cors);
     }
     if !user.required_actions.is_empty() {
