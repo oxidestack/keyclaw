@@ -243,7 +243,7 @@ async fn action_without_user(
     let (field, message) =
         match crate::stack::debug_boxed(|| existing::validate(run, &posted)).await? {
             Ok(user) => {
-                run.state.user_id = Some(user.id);
+                super::select_user(run, user.id)?;
                 mark_completed(run.state, &e.id);
                 return Ok(None);
             }

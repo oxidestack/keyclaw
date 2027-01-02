@@ -6,10 +6,11 @@
 mod common;
 mod login_flow_support;
 
-use login_flow_support::{Browser, Page, Server, realm, user};
+use login_flow_support::{Browser, Page, Server, flow, realm, user};
 use serde_json::{Value, json};
 
 const EMAIL_SENT: &str = "You should receive an email shortly with further instructions.";
+const INVALID_USER: &str = "Invalid username or password.";
 
 fn smtp(sink: &common::smtp::Sink) -> Value {
     json!({"host": "127.0.0.1", "port": sink.port.to_string(), "from": "auth@example.org"})
@@ -82,4 +83,430 @@ async fn the_reset_email_is_awaited_after_the_selection_screen() {
     let answer = browser.follow(answer).await;
     assert_ne!(answer.id(), "login-login-update-password", "{answer:#?}");
     assert_eq!(server.user("login", "alice").await["emailVerified"], false);
+}
+
+/// A passkey of `name` without a usable key: what the flow needs to offer the passkey form.
+fn with_passkey(name: &str) -> Value {
+    let mut user = user(name);
+    user["credentials"].as_array_mut().unwrap().push(json!({
+        "type": "webauthn-passwordless",
+        "userLabel": "Key",
+        "secretData": "{}",
+        "credentialData": json!({
+            "aaguid": "00000000-0000-0000-0000-000000000000",
+            "credentialId": "AQIDBAUGBwgJCgsMDQ4PEA==",
+            "counter": 0,
+            "credentialPublicKey": "AQID",
+            "attestationStatementFormat": "none",
+            "transports": ["internal"],
+        })
+        .to_string(),
+    }));
+    user
+}
+
+/// `AuthenticationSessionUserTest`: a username posted to a later
+/// step of the flow does not change who the finished password step was for.
+#[tokio::test]
+async fn a_finished_password_step_stays_with_its_user() {
+    let server = Server::start("password-step").await;
+    server
+        .create_realm(&realm(
+            "login",
+            json!([with_passkey("alice"), user("bruno")]),
+            json!({
+                "browserFlow": "fixed",
+                "authenticationFlows": [
+                    flow("fixed", true, &[("ALTERNATIVE", "auth-cookie"), ("ALTERNATIVE", "flow:fixed forms")]),
+                    flow("fixed forms", false, &[
+                        ("REQUIRED", "auth-username-password-form"),
+                        ("CONDITIONAL", "flow:fixed passkey"),
+                    ]),
+                    flow("fixed passkey", false, &[
+                        ("REQUIRED", "conditional-user-configured"),
+                        ("REQUIRED", "webauthn-authenticator-passwordless"),
+                    ]),
+                ],
+            }),
+        ))
+        .await;
+    let mut browser = Browser::new(&server);
+    let login = browser.login("login", "").await;
+    let passkey = browser
+        .submit(
+            &login,
+            &[("username", "alice"), ("password", "alice-password")],
+        )
+        .await;
+    passkey.is(200, "login-webauthn-authenticate");
+    let refused = browser.submit(&passkey, &[("username", "bruno")]).await;
+    assert!(refused.location.is_none(), "{refused:#?}");
+    // The form is alice's still.
+    let again = browser.open(&path(&passkey, "login", "authenticate")).await;
+    again.is(200, "login-webauthn-authenticate").says("alice");
+
+    // "Restart login" is how another user starts over.
+    let restarted = browser.open(&path(&passkey, "login", "restart")).await;
+    restarted.is(200, "login-login");
+    let wrong = browser
+        .submit(
+            &restarted,
+            &[("username", "bruno"), ("password", "alice-password")],
+        )
+        .await;
+    wrong.is(200, "login-login").says(INVALID_USER);
+    let done = browser
+        .submit(
+            &wrong,
+            &[("username", "bruno"), ("password", "bruno-password")],
+        )
+        .await;
+    assert_eq!(browser.username("login", &done).await, "bruno");
+}
+
+/// The user chosen for a password reset is not the browser flow's: the flow starts over without a user
+/// (`UsernamePasswordForm.authenticate`, `RESET_CREDENTIAL_USER_CHOSEN`).
+#[tokio::test]
+async fn a_user_chosen_for_a_reset_is_not_the_logins() {
+    let server = Server::start("reset-then-login").await;
+    let sink = common::smtp::Sink::start().await;
+    server
+        .create_realm(&realm(
+            "login",
+            json!([user("alice"), user("bruno")]),
+            json!({"resetPasswordAllowed": true, "smtpServer": smtp(&sink)}),
+        ))
+        .await;
+    let mut browser = Browser::new(&server);
+    let login = browser.login("login", "").await;
+    let reset = browser.open(&login.link("reset-credentials")).await;
+    let sent = browser.submit(&reset, &[("username", "alice")]).await;
+    sent.is(200, "login-login").says(EMAIL_SENT);
+    let back = browser.open(&path(&login, "login", "authenticate")).await;
+    back.is(200, "login-login").says("name=\"username\"");
+    let done = browser
+        .submit(
+            &back,
+            &[("username", "bruno"), ("password", "bruno-password")],
+        )
+        .await;
+    assert_eq!(browser.username("login", &done).await, "bruno");
+}
+
+/// The realm `provider` is the identity provider `kc` of the realm `consumer`; `consumer` holds alice and bruno, and the
+/// provider only alice.
+async fn broker(server: &Server, linked: bool, more: Value, provider: Value) {
+    let mut alice = user("alice");
+    alice["id"] = json!("11111111-1111-4111-8111-111111111111");
+    let mut upstream = realm("provider", json!([alice]), json!({}));
+    upstream["clients"] =
+        json!([{"clientId": "brokerapp", "secret": "secret", "redirectUris": ["*"]}]);
+    server.create_realm(&upstream).await;
+    let mut alice = user("alice");
+    if linked {
+        alice["federatedIdentities"] = json!([{
+            "identityProvider": "kc",
+            "userId": "11111111-1111-4111-8111-111111111111",
+            "userName": "alice",
+        }]);
+    }
+    let mut idp = json!({
+        "alias": "kc",
+        "providerId": "keycloak-oidc",
+        "enabled": true,
+        "config": {
+            "clientId": "brokerapp",
+            "clientSecret": "secret",
+            "clientAuthMethod": "client_secret_post",
+            "authorizationUrl": format!("{}/realms/provider/protocol/openid-connect/auth", server.url()),
+            "tokenUrl": format!("{}/realms/provider/protocol/openid-connect/token", server.url()),
+            "validateSignature": "false",
+            "syncMode": "IMPORT",
+        },
+    });
+    for (key, value) in provider.as_object().unwrap() {
+        idp[key] = value.clone();
+    }
+    let mut disabled = user("carla");
+    disabled["enabled"] = json!(false);
+    let mut more = more;
+    more["identityProviders"] = json!([idp]);
+    server
+        .create_realm(&realm(
+            "consumer",
+            json!([alice, user("bruno"), disabled]),
+            more,
+        ))
+        .await;
+}
+
+/// Logs alice in at the identity provider and follows the way back to the consumer realm.
+async fn through_the_provider(browser: &mut Browser<'_>) -> Page {
+    let login = browser.login("consumer", "&kc_idp_hint=kc").await;
+    login.is(200, "login-login");
+    browser
+        .submit(
+            &login,
+            &[("username", "alice"), ("password", "alice-password")],
+        )
+        .await
+}
+
+/// `HttpBasicAuthenticator` in a post broker login flow: the header has to be of the user the provider named.
+#[tokio::test]
+async fn a_basic_header_is_the_brokered_users() {
+    let server = Server::start("post-broker-basic").await;
+    broker(
+        &server,
+        true,
+        json!({
+            "authenticationFlows": [flow("after", true, &[("REQUIRED", "http-basic-authenticator")])],
+        }),
+        json!({"postBrokerLoginFlowAlias": "after"}),
+    )
+    .await;
+    let mut browser = Browser::new(&server);
+    browser.basic = Some(("bruno", "bruno-password"));
+    let refused = through_the_provider(&mut browser).await;
+    refused.is(400, "login-error").says(INVALID_USER);
+    assert!(server.events("consumer", "LOGIN").await.is_empty());
+
+    let mut browser = Browser::new(&server);
+    browser.basic = Some(("alice", "alice-password"));
+    let done = through_the_provider(&mut browser).await;
+    browser.basic = None;
+    assert_eq!(browser.username("consumer", &done).await, "alice");
+}
+
+/// A browser flow that asks for the username first, then for the password.
+fn names_first() -> Value {
+    json!([
+        flow(
+            "names",
+            true,
+            &[
+                ("ALTERNATIVE", "identity-provider-redirector"),
+                ("ALTERNATIVE", "flow:names forms"),
+            ]
+        ),
+        flow(
+            "names forms",
+            false,
+            &[
+                ("REQUIRED", "auth-username-form"),
+                ("REQUIRED", "auth-password-form"),
+            ]
+        ),
+    ])
+}
+
+/// `AuthenticationSessionUtils.validateUserChange`: an identity provider's login in a tab whose flow selected a user has
+/// to be that user's.
+#[tokio::test]
+async fn a_provider_does_not_change_the_selected_user() {
+    let server = Server::start("provider-user").await;
+    broker(
+        &server,
+        true,
+        json!({"browserFlow": "names", "authenticationFlows": names_first()}),
+        json!({}),
+    )
+    .await;
+    for name in ["bruno", "alice"] {
+        let mut browser = Browser::new(&server);
+        let names = browser.login("consumer", "").await;
+        names.is(200, "login-login-username");
+        browser
+            .submit(&names, &[("username", name)])
+            .await
+            .is(200, "login-login-password");
+        let code = browser_code(&mut browser, &names).await;
+        let to_provider = path(&names, "consumer", "authenticate")
+            .replace("login-actions/authenticate", "broker/kc/login");
+        let login = browser
+            .open(&format!("{to_provider}&session_code={code}"))
+            .await;
+        login.is(200, "login-login");
+        let answer = browser
+            .submit(
+                &login,
+                &[("username", "alice"), ("password", "alice-password")],
+            )
+            .await;
+        if name == "alice" {
+            assert_eq!(browser.username("consumer", &answer).await, "alice");
+        } else {
+            answer.is(502, "login-error");
+            assert!(server.events("consumer", "LOGIN").await.is_empty());
+        }
+    }
+}
+
+/// The session code of the tab's current form.
+async fn browser_code(browser: &mut Browser<'_>, page: &Page) -> String {
+    browser
+        .open(&path(page, "consumer", "authenticate"))
+        .await
+        .parameter("session_code")
+}
+
+/// `LoginActionsServiceChecks.checkIsUserValid`: a link is opened for its own user; in a tab where another one is
+/// logging in it is refused, and that login goes on.
+#[tokio::test]
+async fn a_link_does_not_change_the_selected_user() {
+    let server = Server::start("link-user").await;
+    let sink = common::smtp::Sink::start().await;
+    server
+        .create_realm(&realm(
+            "login",
+            json!([user("alice"), user("bruno")]),
+            json!({
+                "resetPasswordAllowed": true,
+                "smtpServer": smtp(&sink),
+                "browserFlow": "names",
+                "authenticationFlows": names_first(),
+            }),
+        ))
+        .await;
+    let mut browser = Browser::new(&server);
+    let names = browser.login("login", "").await;
+    let reset = browser
+        .open(&path(&names, "login", "reset-credentials"))
+        .await;
+    browser.submit(&reset, &[("username", "alice")]).await;
+    let mail = common::capture::mail_text(&sink.take(1).await).to_string();
+    let link = &mail[mail
+        .find("/realms/login/login-actions/action-token")
+        .unwrap()..];
+    let link = link[..link.find(['\\', '"', ' ', '<']).unwrap()].replace("&amp;", "&");
+
+    let names = browser.open(&path(&names, "login", "authenticate")).await;
+    names.is(200, "login-login-username");
+    let password = browser.submit(&names, &[("username", "bruno")]).await;
+    password.is(200, "login-login-password");
+    let answer = browser.open(&link).await;
+    assert_eq!(answer.status, 500, "{answer:#?}");
+    let done = browser
+        .submit(&password, &[("password", "bruno-password")])
+        .await;
+    assert_eq!(browser.username("login", &done).await, "bruno");
+}
+
+/// The `kc` links of a consumer user.
+async fn links(server: &Server, name: &str) -> usize {
+    let id = server.user("consumer", name).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let links = server
+        .get(&format!("/consumer/users/{id}/federated-identity"))
+        .await;
+    links.as_array().unwrap().len()
+}
+
+/// A server whose first broker login asks for the account's password right after the confirmation, and the page that
+/// asks for it (`KcOidcBrokerTest.startAccountLinking`).
+async fn linking<'a>(server: &'a Server, sink: &common::smtp::Sink) -> (Browser<'a>, Page) {
+    broker(
+        server,
+        false,
+        json!({
+            "resetPasswordAllowed": true,
+            "smtpServer": smtp(sink),
+            "firstBrokerLoginFlow": "linking",
+            "authenticationFlows": [
+                flow("linking", true, &[
+                    ("ALTERNATIVE", "idp-create-user-if-unique"),
+                    ("ALTERNATIVE", "flow:linking existing"),
+                ]),
+                flow("linking existing", false, &[
+                    ("REQUIRED", "idp-confirm-link"),
+                    ("REQUIRED", "idp-username-password-form"),
+                ]),
+            ],
+        }),
+        json!({}),
+    )
+    .await;
+    let mut browser = Browser::new(server);
+    let confirm = through_the_provider(&mut browser).await;
+    confirm.is(200, "login-login-idp-link-confirm");
+    let login = browser
+        .submit(&confirm, &[("submitAction", "linkAccount")])
+        .await;
+    login.is(200, "login-login").says("value=\"alice\"");
+    (browser, login)
+}
+
+/// `KcOidcBrokerTest.testLinkAccountByPasswordCanChooseSuggestedOrDifferentUser`.
+#[tokio::test]
+async fn an_account_is_linked_to_whoever_gives_their_password() {
+    for (name, reset) in [
+        ("alice", false),
+        ("bruno", false),
+        ("alice", true),
+        ("bruno", true),
+    ] {
+        let server = Server::start(&format!("linking-{name}-{reset}")).await;
+        let sink = common::smtp::Sink::start().await;
+        let (mut browser, mut login) = linking(&server, &sink).await;
+        if reset {
+            let linking = path(&login, "consumer", "first-broker-login");
+            let page = browser.open(&login.link("reset-credentials")).await;
+            page.is(200, "login-login-reset-password");
+            let sent = browser.submit(&page, &[("username", "alice")]).await;
+            sent.is(200, "login-login").says(EMAIL_SENT);
+            assert_eq!(mails(&sink, 1).await, 1);
+            let confirm = browser.open(&linking).await;
+            confirm.is(200, "login-login-idp-link-confirm");
+            login = browser
+                .submit(&confirm, &[("submitAction", "linkAccount")])
+                .await;
+            login.is(200, "login-login").says("value=\"alice\"");
+        }
+        let wrong = browser
+            .submit(&login, &[("username", "alice"), ("password", "wrong")])
+            .await;
+        wrong.is(200, "login-login").says(INVALID_USER);
+        assert_eq!(
+            (links(&server, "alice").await, links(&server, "bruno").await),
+            (0, 0)
+        );
+        let done = browser
+            .submit(
+                &wrong,
+                &[
+                    ("username", name),
+                    ("password", &format!("{name}-password")),
+                ],
+            )
+            .await;
+        assert_eq!(browser.username("consumer", &done).await, name);
+        let expected = (usize::from(name == "alice"), usize::from(name == "bruno"));
+        assert_eq!(
+            (links(&server, "alice").await, links(&server, "bruno").await),
+            expected
+        );
+    }
+}
+
+/// `KcOidcBrokerTest.testInvalidPasswordResetUsernameDoesNotSendEmailToSelectedBrokerUser`.
+#[tokio::test]
+async fn a_reset_for_nobody_sends_nothing_to_the_selected_user() {
+    for name in ["nobody", "carla"] {
+        let server = Server::start(&format!("reset-{name}")).await;
+        let sink = common::smtp::Sink::start().await;
+        let (mut browser, login) = linking(&server, &sink).await;
+        let reset = browser.open(&login.link("reset-credentials")).await;
+        reset.is(200, "login-login-reset-password");
+        let sent = browser.submit(&reset, &[("username", name)]).await;
+        sent.is(200, "login-login")
+            .says(EMAIL_SENT)
+            .says("name=\"username\"");
+        assert_eq!(mails(&sink, 0).await, 0);
+        assert_eq!(
+            (links(&server, "alice").await, links(&server, "bruno").await),
+            (0, 0)
+        );
+    }
 }

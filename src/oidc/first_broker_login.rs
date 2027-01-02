@@ -466,6 +466,29 @@ impl FlowError {
     }
 }
 
+/// `AuthenticationProcessor.setAuthenticatedUser`: the flow's user from here on; another than the one it selected
+/// already is `USER_CONFLICT`.
+pub(super) fn select_user(run: &mut Run<'_>, id: String) -> Result<(), String> {
+    if run.state.has_other_user(&id) {
+        return Err(flow_exception(FlowError::UserConflict, ""));
+    }
+    run.state.user_id = Some(id);
+    Ok(())
+}
+
+/// `AuthenticationProcessor.resetFlow` of a broker's flow: no user, statuses, required actions or auth notes but the
+/// brokered identity, the organization and the flow path; the flow starts over.
+pub(super) fn reset_state(state: &mut TabState) {
+    let kept = [
+        super::broker::BROKERED_CONTEXT_NOTE,
+        super::organization::ORGANIZATION_ATTRIBUTE,
+        super::login_actions::session_checks::CURRENT_FLOW_PATH,
+    ];
+    state.user_id = None;
+    state.required_actions.clear();
+    state.notes.retain(|(k, _)| kept.contains(&k.as_str()));
+}
+
 /// What a flow exception's text ends with when a typed username's `ldap` import was refused for its email, the cause
 /// [`answer_exception`] reads.
 const LDAP_EMAIL_REFUSED: &str = ": a user was not imported from LDAP because email is in use";
@@ -817,6 +840,15 @@ async fn process_flow(
         *history = History::At(current.clone());
     }
     let mut state = required_actions::state(&root.id, &tab.tab_id);
+    if !action_request
+        && state.note(super::login_actions::reset_credentials::USER_CHOSEN) == Some("true")
+    {
+        // `IdpUsernamePasswordForm.resetFlow`: the user chosen for a password reset is not this flow's, which starts
+        // over without one (Keycloak 26.8.4).
+        reset_state(&mut state);
+        tab.execution = None;
+        tab.attempted_username = None;
+    }
     let Some(mut context) = read_context(&state) else {
         let message = "Not found serialized context in authenticationSession.";
         event.error(message);
@@ -1059,7 +1091,13 @@ async fn drive(
                     }
                 }
                 Some("reset-credentials-choose-user") => {
-                    if let Some(page) = boxed(|| identity_first::choose_action(run, e)).await? {
+                    let chosen = boxed(|| identity_first::choose_action(run, e)).await;
+                    if matches!(&chosen, Err(e) if *e == flow_exception(FlowError::UnknownUser, ""))
+                    {
+                        // The action succeeded, so the flow's own URL is the page's.
+                        *history = History::Flow;
+                    }
+                    if let Some(page) = chosen? {
                         let page = finish_challenge(run, page);
                         save_tab(root, run.tab.clone());
                         return Ok(page);
@@ -1630,15 +1668,7 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
         return Ok(Walked::NotSuccessful);
     };
     // `setUser` before `requireReauthentication`: a conflict throws first.
-    if run
-        .state
-        .user_id
-        .as_ref()
-        .is_some_and(|id| *id != sso.user.id)
-    {
-        return Err(flow_exception(FlowError::UserConflict, ""));
-    }
-    run.state.user_id = Some(sso.user.id.clone());
+    select_user(run, sso.user.id.clone())?;
     let auth_time = sso
         .session
         .notes
@@ -1729,10 +1759,7 @@ async fn pass_through(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String
     let Some(user) = named else {
         return Err(flow_exception(FlowError::UnknownUser, ""));
     };
-    if run.state.user_id.as_ref().is_some_and(|id| *id != user.id) {
-        return Err(flow_exception(FlowError::UserConflict, ""));
-    }
-    run.state.user_id = Some(user.id);
+    select_user(run, user.id)?;
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }
@@ -2400,7 +2427,7 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
             crate::providers::custom_storage::dummy_put(&name, &realm.id, &id);
         }
     }
-    run.state.user_id = Some(id);
+    select_user(run, id)?;
     run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
@@ -2449,7 +2476,7 @@ fn create_transient_user(
             .required_actions
             .push("UPDATE_PASSWORD".to_owned());
     }
-    run.state.user_id = Some(light.user.id.clone());
+    select_user(run, light.user.id.clone())?;
     crate::lightweight::put_pending(&light);
     run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
     mark_completed(run.state, &e.id);

@@ -465,6 +465,10 @@ async fn process(
     }
     // `checkIsUserValid`'s user setter: `authSession.setAuthenticatedUser(user)`.
     let mut state = required_actions::state(&ctx.root.id, &ctx.tab.tab_id);
+    if state.has_other_user(&user.id) {
+        // The token's user does not replace the one the tab's flow selected (Keycloak 26.8.4).
+        return Err(super::broker::CHANGED_USER.into());
+    }
     state.user_id = Some(user.id.clone());
     // `handler.getVerifiers`.
     if let Some((error, message)) = handler.verify(request, realm, &parsed, &ctx, &user) {

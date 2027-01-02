@@ -31,6 +31,8 @@ enum Rejected {
     /// `failureChallenge`'s `logFailure` looked the attempted username up again and its `ModelDuplicateException`
     /// escaped: `handleBrowserException`'s 400 page.
     Thrown(String),
+    /// The form names another user than the flow's (`USER_CONFLICT`): `handleBrowserException`'s generic answer.
+    Conflict,
 }
 
 impl From<Failure> for Rejected {
@@ -76,6 +78,17 @@ pub(super) async fn username_form(
             let (form, field, message) = match rejected {
                 Rejected::Form((field, message)) => (Form::Username, field, message),
                 Rejected::Duplicate(message) => (Form::UsernamePassword, None, message),
+                Rejected::Conflict => {
+                    headers.cookies(cookies);
+                    let response = crate::stack::debug_boxed(|| {
+                        browser::unknown_user_page(
+                            request, realm, client, &root.id, &tab, headers, true, event,
+                        )
+                    })
+                    .await;
+                    save(&mut root, tab);
+                    return Ok(response);
+                }
                 Rejected::Thrown(exception) => {
                     headers.cookies(cookies);
                     let response = crate::stack::debug_boxed(|| {
@@ -264,6 +277,9 @@ async fn validate_user(
             ));
         }
     };
+    if required_actions::state(root_id, &tab.tab_id).has_other_user(&user.id) {
+        return Ok(Err(Rejected::Conflict));
+    }
     if crate::stack::debug_boxed(|| crate::admin::users::read_only(realm, &user)).await? {
         user.enabled = false;
     }

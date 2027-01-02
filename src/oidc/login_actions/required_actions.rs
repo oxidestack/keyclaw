@@ -157,6 +157,12 @@ impl TabState {
         self.notes.retain(|(k, _)| k != name);
     }
 
+    /// Whether the flow selected another user than `id`: the selected user stays until the flow is reset
+    /// (`AuthenticationSessionModel.setAuthenticatedUser` of Keycloak 26.8.4).
+    pub fn has_other_user(&self, id: &str) -> bool {
+        self.user_id.as_deref().is_some_and(|u| u != id)
+    }
+
     /// `addRequiredAction`: a set.
     pub fn add_required_action(&mut self, action: &str) {
         if !self.required_actions.iter().any(|a| a == action) {

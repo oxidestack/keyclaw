@@ -173,8 +173,7 @@ async fn http_basic(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> 
         run.event.error("user_disabled");
         return Ok(basic_failure(run, e));
     }
-    // `setAuthenticatedUser`: no `USER_CONFLICT`.
-    run.state.user_id = Some(user.id);
+    super::select_user(run, user.id)?;
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }
@@ -408,10 +407,7 @@ async fn direct_grant_username(run: &mut Run<'_>, e: &Execution) -> Result<Walke
         let response = answer(run, 400, "invalid_grant", "Account disabled");
         return challenge(run, response);
     }
-    if run.state.user_id.as_ref().is_some_and(|id| *id != user.id) {
-        return Err(super::flow_exception(super::FlowError::UserConflict, ""));
-    }
-    run.state.user_id = Some(user.id);
+    super::select_user(run, user.id)?;
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }

@@ -245,6 +245,8 @@ enum Outcome {
     },
     /// An exception (its `Throwable.toString`) no catch handles: `handleBrowserException`'s 400 page.
     Thrown(String),
+    /// The form names another user than the flow's (`USER_CONFLICT`): `handleBrowserException`'s generic answer.
+    Conflict,
 }
 
 /// Every await below goes through [`boxed`]: inline, a debug build kept a slot for each callee's future in this poll
@@ -278,6 +280,14 @@ async fn process(
             // A move from another flow (the registration form's "back to login"): the browser flow from its start.
             let path = session_checks::flow_path(&state, &tab);
             if execution.is_none()
+                && tab.action == "AUTHENTICATE"
+                && state.note(reset_credentials::USER_CHOSEN) == Some("true")
+            {
+                // `UsernamePasswordForm.authenticate`: the user chosen for a password reset is not this flow's, which
+                // starts over without one (Keycloak 26.8.4).
+                session_checks::reset_flow(&root, &mut tab, session_checks::AUTHENTICATE_PATH);
+                state = required_actions::state(&root.id, &tab.tab_id);
+            } else if execution.is_none()
                 && path != session_checks::AUTHENTICATE_PATH
                 && tab.action == "AUTHENTICATE"
             {
@@ -614,6 +624,20 @@ async fn process(
                 Some((user, step_up, store)) => (Some(user), step_up, store),
                 None => (None, false, browser::acr_store(&root.id, &tab)),
             };
+            if let Some(user) = &cookie_user
+                && state.has_other_user(&user.id)
+            {
+                // `Result.setUser`: another user already set is `USER_CONFLICT`.
+                headers.cookies(cookies);
+                let response = boxed(|| {
+                    browser::unknown_user_page(
+                        request, realm, client, &root.id, &tab, headers, false, event,
+                    )
+                })
+                .await;
+                save(&mut root, tab);
+                return Ok(response);
+            }
             let org_step = boxed(|| {
                 super::organization::step(
                     realm,
@@ -942,7 +966,14 @@ async fn process(
     {
         // `UsernamePasswordForm.action`: a passkey form submission goes to the webauthn authenticator.
         let tab_state = required_actions::state(&root.id, &tab.tab_id);
-        let failed = boxed(|| passkeys::action(request, realm, &tab_state, &posted, event)).await?;
+        let selected = match tab_state.user_id.as_deref() {
+            Some(id) => boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
+            None => None,
+        };
+        let had_user = selected.is_some();
+        let failed =
+            boxed(|| passkeys::action(request, realm, &tab_state, &posted, event, selected))
+                .await?;
         match failed {
             passkeys::Action::Success(user) => {
                 credential = passkeys::PASSWORDLESS;
@@ -987,10 +1018,11 @@ async fn process(
                     state.user_id = Some(user.id.clone());
                     required_actions::put_state(&root.id, &tab.tab_id, state);
                     typed_user = true;
-                    if let Some(name) = posted
-                        .first("username")
-                        .map(str::trim)
-                        .filter(|u| !u.is_empty())
+                    if !had_user
+                        && let Some(name) = posted
+                            .first("username")
+                            .map(str::trim)
+                            .filter(|u| !u.is_empty())
                     {
                         tab.attempted_username = Some(name.to_owned());
                     }
@@ -1037,6 +1069,17 @@ async fn process(
             let response = boxed(|| {
                 browser::thrown_page(
                     request, realm, client, &root.id, &tab, headers, true, event, &exception,
+                )
+            })
+            .await;
+            save(&mut root, tab);
+            Ok(response)
+        }
+        Outcome::Conflict => {
+            headers.cookies(cookies);
+            let response = boxed(|| {
+                browser::unknown_user_page(
+                    request, realm, client, &root.id, &tab, headers, true, event,
                 )
             })
             .await;
@@ -2099,10 +2142,11 @@ async fn webauthn(
                 let mut state = required_actions::state(&root.id, &tab.tab_id);
                 state.user_id = Some(user.id.clone());
                 required_actions::put_state(&root.id, &tab.tab_id, state);
-                if let Some(typed) = posted
-                    .first("username")
-                    .map(str::trim)
-                    .filter(|u| !u.is_empty())
+                if tab_user.is_none()
+                    && let Some(typed) = posted
+                        .first("username")
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
                 {
                     tab.attempted_username = Some(typed.to_owned());
                 }
@@ -2698,9 +2742,10 @@ pub(super) async fn x509_success(
     .await
 }
 
-/// `X509ClientCertificateAuthenticator.action`: `cancel` clears the user and attempts the execution, so the flow goes
-/// on to its next form (the login form); anything else succeeds with the confirmed user (`CLIENT_CERT`), as a
-/// click-through's answer does.
+/// `X509ClientCertificateAuthenticator.action`: `cancel` resets the flow, which starts over without the certificate
+/// (`SKIP_X509` of Keycloak 26.8.4: its execution is attempted) and shows its next form (the login form), and so does a
+/// user who may not log in any more; anything else succeeds with the confirmed user (`CLIENT_CERT`), as a click-through's
+/// answer does.
 #[allow(clippy::too_many_arguments)]
 async fn x509_confirmation(
     request: &Request,
@@ -2715,17 +2760,23 @@ async fn x509_confirmation(
     event: &mut EventBuilder,
     ending: Ending,
 ) -> Result<Response, String> {
-    let mut state = required_actions::state(&root.id, &tab.tab_id);
-    if posted.first("cancel").is_some() || state.user_id.is_none() {
-        // `context.clearUser(); context.attempted()`.
-        state.user_id = None;
-        required_actions::put_state(&root.id, &tab.tab_id, state);
+    let state = required_actions::state(&root.id, &tab.tab_id);
+    let user = match state.user_id.as_deref() {
+        Some(id) => boxed(|| crate::users::by_id_in(&realm.id, id)).await?,
+        None => None,
+    };
+    let may_log_in = user
+        .as_ref()
+        .is_some_and(|u| super::broker::user_disabled_error(realm, u).is_none());
+    if posted.first("cancel").is_some() || !may_log_in {
+        // `context.resetFlow(..)`; the scripts that ran before the form stand for no user.
         let mut done = script_authenticator::scripts_done(&root.id, &tab.tab_id);
         done.extend(
             tab.execution
                 .iter()
                 .map(|id| format!("{}{id}", browser::ATTEMPTED)),
         );
+        session_checks::reset_flow(&root, &mut tab, session_checks::AUTHENTICATE_PATH);
         script_authenticator::save_scripts_done(&root.id, &tab.tab_id, &done);
         let completed: Vec<&str> = done.iter().map(String::as_str).collect();
         headers.cookies(cookies);
@@ -3375,6 +3426,9 @@ async fn validate(
             });
         }
     };
+    if required_actions::state(root_id, &tab.tab_id).has_other_user(&user.id) {
+        return Ok(Outcome::Conflict);
+    }
     crate::stack::debug_boxed(|| {
         validate_user_password(
             request,
