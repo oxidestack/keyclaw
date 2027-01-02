@@ -551,6 +551,7 @@ async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     encrypted_assertions_are_refused_alike(&mut server).await;
     subject_confirmations(&mut server).await;
     resolved_artifacts(&mut server).await;
+    proxy_restrictions(&mut server).await;
     server.finish().await;
 }
 
@@ -1249,5 +1250,42 @@ async fn resolved_artifacts(server: &mut Server) {
             },
             &answer,
         );
+    }
+}
+
+/// Keycloak 26.8.4: a `ProxyRestriction` is refused unless the provider's `proxyRestrictionValidation` is `false`, and
+/// more than one always (`ConditionsValidator.validateProxyRestriction`).
+async fn proxy_restrictions(server: &mut Server) {
+    let restriction = || el("saml", "ProxyRestriction").attr("Count", "1");
+    for (what, provider, count, valid) in [
+        ("by default", "open", 1, false),
+        ("switched off", "proxied", 1, true),
+        ("two, switched off", "proxied", 2, false),
+    ] {
+        let mut assertion = Assertion::of(&unique("proxied"));
+        assertion.conditions = (0..count).map(|_| restriction()).collect();
+        let answer = server.post(provider, vec![assertion.element()]).await;
+        server.expect(
+            &format!("proxy restriction, {what}"),
+            if valid {
+                answer.accepted()
+            } else {
+                answer.refused(EXPIRED)
+            },
+            &answer,
+        );
+        if !valid {
+            server
+                .expect_event(
+                    what,
+                    "consumer",
+                    (
+                        "IDENTITY_PROVIDER_RESPONSE_ERROR",
+                        "invalid_saml_response",
+                        "Assertion conditions are not valid",
+                    ),
+                )
+                .await;
+        }
     }
 }
