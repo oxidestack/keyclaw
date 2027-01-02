@@ -546,6 +546,7 @@ async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     let mut server = Server::start().await;
     redirect_parameters(&mut server).await;
     the_processed_assertion_is_the_signed_one(&mut server).await;
+    a_certificate_without_use_turns_validation_on(&mut server).await;
     server.finish().await;
 }
 
@@ -715,6 +716,34 @@ async fn the_processed_assertion_is_the_signed_one(server: &mut Server) {
     server.expect(
         "an assertion's own signature is wanted",
         answer.refused(INVALID_SIGNATURE),
+        &answer,
+    );
+}
+
+/// Keycloak 26.8.0: the certificate of a `KeyDescriptor` without `use` that becomes the signing certificate turns the
+/// signature validation on (`SAMLIdentityProviderFactory.parseConfig`).
+async fn a_certificate_without_use_turns_validation_on(server: &mut Server) {
+    let descriptor = format!(
+        r#"<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="idp"><md:IDPSSODescriptor WantAuthnRequestsSigned="false" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:KeyDescriptor><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>{}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://idp.example/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>"#,
+        certificate()
+    );
+    let body = format!(
+        "--b\r\nContent-Disposition: form-data; name=\"providerId\"\r\n\r\nsaml\r\n--b\r\nContent-Disposition: \
+         form-data; name=\"file\"; filename=\"d.xml\"\r\nContent-Type: text/xml\r\n\r\n{descriptor}\r\n--b--\r\n"
+    );
+    let answer = server
+        .send(json!({
+            "method": "POST", "path": "/admin/realms/consumer/identity-provider/import-config", "body": body,
+            "headers": {"Authorization": format!("Bearer {}", server.token),
+                        "Content-Type": "multipart/form-data; boundary=b"},
+        }))
+        .await;
+    let config: Value = serde_json::from_str(&answer.body).unwrap_or_default();
+    server.expect(
+        "the imported configuration",
+        config["validateSignature"] == "true"
+            && config["wantAuthnRequestsSigned"] == "false"
+            && config["signingCertificate"] == json!(certificate()),
         &answer,
     );
 }
