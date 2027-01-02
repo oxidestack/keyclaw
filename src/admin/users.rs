@@ -290,7 +290,10 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let not_allowed = || error(Some(target), 405, METHOD_NOT_ALLOWED);
     match (segs.as_slice(), method) {
-        ([], "GET") => crate::stack::debug_boxed(|| list(request, auth, target)).await,
+        ([], "GET") => {
+            crate::ldap::session::leave_mappings_unread();
+            crate::stack::debug_boxed(|| list(request, auth, target)).await
+        }
         ([], "POST") => crate::stack::debug_boxed(|| create(request, auth, target)).await,
         ([], _) => not_allowed(),
         (["count"], "GET") => crate::stack::debug_boxed(|| count(request, auth, target)).await,
@@ -323,6 +326,8 @@ async fn user_resource(
             // `getUserById(realm, id)` validates the realm's user only (`users::by_id_in`, `validateUser`).
             // The representation reads the attributes, which a cached user loads on first use.
             let found = if tail.is_empty() && method == "GET" {
+                // Neither does it read the user's role or group mappings.
+                crate::ldap::session::leave_mappings_unread();
                 crate::stack::debug_boxed(|| validated_by_id(&target.id, id, false)).await
             } else {
                 crate::stack::debug_boxed(|| users::by_id_in(&target.id, id)).await

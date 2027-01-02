@@ -1907,12 +1907,12 @@ fn container_role_ids(p: &Provider<'_>, container: &Container) -> HashSet<String
         .collect()
 }
 
-/// The id of the container's role `name`, created when the container has none (`getLDAPRoleMappingsConverted`).
-async fn role_id_or_create(
+/// The id of the container's role `name`, if it has one.
+async fn role_id(
     p: &Provider<'_>,
     container: &Container,
     name: &str,
-) -> Result<String, SyncError> {
+) -> Result<Option<String>, SyncError> {
     let constraint = match container {
         Container::Realm => p.realm.id.clone(),
         Container::Client(id) => id.clone(),
@@ -1927,8 +1927,17 @@ async fn role_id_or_create(
         )
         .await
         .map_err(SyncError::store)?;
-    if let Some(r) = rows.first() {
-        return Ok(r.str("id").to_owned());
+    Ok(rows.first().map(|r| r.str("id").to_owned()))
+}
+
+/// [`role_id`], the role created when the container has none (`getLDAPRoleMappingsConverted`).
+async fn role_id_or_create(
+    p: &Provider<'_>,
+    container: &Container,
+    name: &str,
+) -> Result<String, SyncError> {
+    if let Some(id) = role_id(p, container, name).await? {
+        return Ok(id);
     }
     let id = crate::crypto::uuid_v4();
     commit(p, vec![role_insert_as(p, container, name, &id)]).await?;
@@ -1971,7 +1980,15 @@ async fn proxy_roles(
     let mut ids = Vec::new();
     for ldap_role in config.mappings_of(p, entry, &[]).await? {
         if let Some(name) = ldap_role.first(&config.name_attribute) {
-            let id = role_id_or_create(p, &container, name).await?;
+            let id = if super::session::mappings_unread() {
+                let Some(id) = role_id(p, &container, name).await? else {
+                    user.mappings_unread = true;
+                    continue;
+                };
+                id
+            } else {
+                role_id_or_create(p, &container, name).await?
+            };
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -1980,6 +1997,10 @@ async fn proxy_roles(
     if mode_of(mapper)? == Mode::LdapOnly {
         let own = container_role_ids(p, &container);
         user.role_ids.retain(|id| !own.contains(id));
+    }
+    if let Some(realm) = crate::realm::realm_by_id(&p.realm.id) {
+        let roles = ids.iter().filter_map(|id| realm.roles.get(id).cloned());
+        user.directory_roles.extend(roles);
     }
     for id in ids {
         if !user.role_ids.contains(&id) {
@@ -2008,6 +2029,12 @@ async fn proxy_groups(
             continue;
         };
         let name = name.to_owned();
+        if super::session::mappings_unread()
+            && find_kc_group(&Tree::load(p, &config).await?, &config, &name).is_none()
+        {
+            user.mappings_unread = true;
+            continue;
+        }
         if let Some(group) = find_or_sync(
             p,
             mapper,

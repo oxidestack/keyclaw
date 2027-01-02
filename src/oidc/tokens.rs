@@ -669,7 +669,12 @@ impl<'a> Context<'a> {
     ) -> Context<'a> {
         let direct: Vec<&Role> = user_role_ids
             .iter()
-            .filter_map(|id| realm.roles.get(id))
+            .filter_map(|id| {
+                realm
+                    .roles
+                    .get(id)
+                    .or_else(|| user.directory_roles.iter().find(|r| r.id == *id))
+            })
             .collect();
         let mappings = role_set(direct);
         let user_roles = role_set(expand(realm, mappings));

@@ -1,0 +1,129 @@
+{
+  "note": "directory roles the role mapper creates on the first read of a user's mappings: the token of a login after a user search and of a login with none, and the realm role mappings after a search.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/mapper-sync.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":[0-9]+",
+    "\"time\":[0-9]+",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"[0-9]+\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\" ?: ?\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\"",
+    "\"refresh_token\":\"[^\"]*\"",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(jti|sid)\":\"[^\"]*\""
+  ],
+  "decode_jwt": true,
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-fffffffffff1\", \"realm\": \"sf\", \"enabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"sf-ldap\", \"name\": \"ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"sf-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sf-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sf-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sf-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sf-group\", \"name\": \"group\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"memberof.ldap.attribute\": [\"memberOf\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"preserve.group.inheritance\": [\"false\"]}}, {\"id\": \"sf-role\", \"name\": \"role\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"memberof.ldap.attribute\": [\"memberOf\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"use.realm.roles.mapping\": [\"true\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sf/users?username=jbrown&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "sf": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sf/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=jbrown&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-fffffffffff2\", \"realm\": \"sg\", \"enabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"sg-ldap\", \"name\": \"ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"sg-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sg-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sg-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sg-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sg-group\", \"name\": \"group\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"memberof.ldap.attribute\": [\"memberOf\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"preserve.group.inheritance\": [\"false\"]}}, {\"id\": \"sg-role\", \"name\": \"role\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"memberof.ldap.attribute\": [\"memberOf\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"use.realm.roles.mapping\": [\"true\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=jbrown&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-fffffffffff3\", \"realm\": \"sh\", \"enabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"sh-ldap\", \"name\": \"ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"sh-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sh-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sh-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sh-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"sh-group\", \"name\": \"group\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"memberof.ldap.attribute\": [\"memberOf\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"preserve.group.inheritance\": [\"false\"]}}, {\"id\": \"sh-role\", \"name\": \"role\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"membership.user.ldap.attribute\": [\"uid\"], \"mode\": [\"READ_ONLY\"], \"memberof.ldap.attribute\": [\"memberOf\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"use.realm.roles.mapping\": [\"true\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sh/users?username=jbrown&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "sh": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sh/users/{{sh}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sh/users/{{sh}}/role-mappings/realm/composite",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

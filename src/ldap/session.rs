@@ -32,6 +32,8 @@ struct Session {
     /// `UserCacheSession.invalidations`: users this request evicted, which it neither answers from nor puts in the
     /// cache.
     invalidated: HashSet<String>,
+    /// This request reads no user's role or group mappings ([`leave_mappings_unread`]).
+    mappings_unread: bool,
 }
 
 tokio::task_local! {
@@ -77,6 +79,18 @@ pub(super) fn forget(user: &str) {
 /// back (`LDAPIdentityStore.update` of an `LDAPObject` they loaded).
 pub(crate) fn clear_managed() {
     let _ = SESSION.try_with(|s| s.borrow_mut().managed.clear());
+}
+
+/// For the rest of this request, a user's role and group mappings are not read (the admin user search and the user
+/// representation): the mappers' lazy `proxy` then creates none of the directory's roles and groups in the database.
+pub(crate) fn leave_mappings_unread() {
+    let _ = SESSION.try_with(|s| s.borrow_mut().mappings_unread = true);
+}
+
+pub(super) fn mappings_unread() -> bool {
+    SESSION
+        .try_with(|s| s.borrow().mappings_unread)
+        .unwrap_or(false)
 }
 
 fn invalidated_here(user: &str) -> bool {
@@ -215,7 +229,8 @@ pub(crate) fn uncached(p: &Provider<'_>, id: &str) -> bool {
 /// `UserCacheSession.cacheUser`: `validated` (what validation left of the user stored as `stored`) is cached, unless
 /// the component does not cache or this request evicted the user.
 pub(crate) fn put(p: &Provider<'_>, stored: &User, validated: &User) {
-    if uncached(p, &stored.id) {
+    // A user whose mappings were left unread lacks what they would create: the next read loads it again.
+    if validated.mappings_unread || uncached(p, &stored.id) {
         return;
     }
     cache().insert(
@@ -233,7 +248,7 @@ pub(crate) fn put(p: &Provider<'_>, stored: &User, validated: &User) {
 /// `UserCacheSession.cacheUser` of a federated user `user` of `p` (no rows): cached unless the
 /// component does not cache (`getLifespan` 0) or this request evicted the user.
 pub(crate) fn put_federated(p: &Provider<'_>, user: &User) {
-    if uncached(p, &user.id) {
+    if user.mappings_unread || uncached(p, &user.id) {
         return;
     }
     cache().insert(
