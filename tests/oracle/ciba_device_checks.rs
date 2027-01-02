@@ -213,3 +213,36 @@ async fn ciba_grant_refuses_a_locked_user() {
     assert_eq!(errors[0][2], "user_temporarily_disabled", "{errors:?}");
     assert_eq!(a.subject("unlocked-tokens"), USER);
 }
+
+/// Keycloak 26.7.5: the device grant gives a locked user no tokens, and the device code is used up.
+#[tokio::test(flavor = "multi_thread")]
+async fn device_grant_refuses_a_locked_user() {
+    let a = Answers::of("device_locked_user").await;
+    for label in ["approved-a", "approved-b", "approved-c"] {
+        assert_eq!(a.status(label), 302, "{}", a.0[label]);
+    }
+    assert_eq!(a.subject("before"), USER);
+    assert_eq!(a.ok("lock")["disabled"], true);
+    a.refused(
+        "locked-tokens",
+        400,
+        "invalid_grant",
+        "Invalid user credentials",
+    );
+    assert_eq!(
+        a.errors("events", "OAUTH2_DEVICE_CODE_TO_TOKEN_ERROR"),
+        [[
+            json!("tv"),
+            json!(USER),
+            json!("user_temporarily_disabled"),
+            Value::Null
+        ]]
+    );
+    a.refused(
+        "locked-code-again",
+        400,
+        "invalid_grant",
+        "Device code not valid",
+    );
+    assert_eq!(a.subject("unlocked-tokens"), USER);
+}

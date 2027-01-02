@@ -18,6 +18,7 @@ use super::auth_session::{self, AuthSession, RootSession};
 use super::browser::{self, Headers, NO_BACK_BUTTON};
 use super::cookies::Cookies;
 use super::event::{EventBuilder, details};
+use super::verify::UserAccess;
 use super::{Answer, CorsMode, Params, client_auth, reply};
 use crate::crypto;
 use crate::http1::{Request, Response};
@@ -961,9 +962,14 @@ async fn process<'a>(
         return Ok(Answer::error(400, "invalid_grant", "User not found", cors));
     };
     event.user(Some(&user.id));
-    if !super::verify::user_enabled(realm, &user).await? {
-        event.error("user_disabled");
-        return Ok(Answer::error(400, "invalid_grant", "User disabled", cors));
+    let refusal = match super::verify::user_access(realm, &user).await? {
+        UserAccess::Allowed => None,
+        UserAccess::Disabled => Some(("user_disabled", "User disabled")),
+        UserAccess::LockedOut(error) => Some((error, "Invalid user credentials")),
+    };
+    if let Some((error, message)) = refusal {
+        event.error(error);
+        return Ok(Answer::error(400, "invalid_grant", message, cors));
     }
     if stored.client.is_none() {
         return Err("the device code's user session has no client session for the client".into());
