@@ -117,8 +117,8 @@ async fn process<'a>(
     let Some(data) = take(code_id).filter(|d| {
         d.expiration >= now && d.user_session_id == *sid && d.client_uuid == *client_uuid
     }) else {
-        // An illegal code detaches the client session it names.
-        if stored.as_ref().is_some_and(|s| s.client.is_some()) {
+        // An illegal code detaches the client session it names, when that is the calling client's (Keycloak 26.8.3).
+        if *client_uuid == client.id && stored.as_ref().is_some_and(|s| s.client.is_some()) {
             store::backend()
                 .execute(&session::detach_client_session_writes(
                     sid,
