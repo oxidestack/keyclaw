@@ -24,6 +24,8 @@ const INVALID_REQUEST: &str = "Invalid Request";
 const INVALID_REQUESTER: &str = "Invalid requester";
 const INVALID_SIGNATURE: &str = "Invalid signature in response from identity provider.";
 const INVALID_RESPONSE: &str = "Invalid response from identity provider.";
+/// A date whose zone is no zone, with a character of two bytes in it.
+const UNREADABLE_INSTANT: &str = "2126-01-01T00:00:00+a\u{e9}bc";
 const EXPIRED: &str = "Login timeout. Please sign in again.";
 
 fn b64(bytes: &[u8]) -> String {
@@ -801,7 +803,7 @@ async fn a_request_is_signed_as_a_whole(server: &mut Server) {
         answer.refused(INVALID_REQUESTER),
         &answer,
     );
-    let mut reply = logout(here, "http://idp.example", true);
+    let mut reply = logout(here.clone(), "http://idp.example", true);
     reply.name = "LogoutResponse";
     let answer = server.form(broker, &form("SAMLResponse", &reply)).await;
     server.expect(
@@ -809,6 +811,40 @@ async fn a_request_is_signed_as_a_whole(server: &mut Server) {
         answer.refused(INVALID_SIGNATURE),
         &answer,
     );
+    let plain = || response(&here, vec![]);
+    let asserted = || {
+        let assertion = signed(Assertion::of("signed-user").element());
+        response(&here, vec![assertion])
+    };
+    let mut answered = logout(here.clone(), "http://idp.example", false);
+    answered.name = "LogoutResponse";
+    for (what, content, whole) in [
+        ("a signed assertion", asserted(), false),
+        ("a signed response", signed(asserted()), false),
+        ("a signed logout response", signed(answered), false),
+        ("a response, itself signed", plain(), true),
+    ] {
+        let mut outer = response(&here, vec![content]);
+        outer.name = "ArtifactResponse";
+        if whole {
+            outer = signed(outer);
+        }
+        let answer = server.form(broker, &form("SAMLResponse", &outer)).await;
+        server.expect(
+            &format!("a posted artifact response around {what}"),
+            answer.refused(INVALID_SIGNATURE) != whole,
+            &answer,
+        );
+        if !whole {
+            server
+                .expect_event(
+                    what,
+                    "consumer",
+                    ("IDENTITY_PROVIDER_RESPONSE_ERROR", "invalid_signature", ""),
+                )
+                .await;
+        }
+    }
 
     let path = "/realms/provider/protocol/saml";
     let here = format!("http://localhost:{}{path}", server.port);
@@ -875,9 +911,18 @@ impl Server {
 fn encrypt(
     key: &rsa::PublicKey,
     plain: &str,
-    what: &str,
+    what: &'static str,
     change: impl Fn(Vec<u8>) -> Vec<u8>,
 ) -> String {
+    xml::to_string(&encrypted_element(key, plain, what, change))
+}
+
+fn encrypted_element(
+    key: &rsa::PublicKey,
+    plain: &str,
+    what: &'static str,
+    change: impl Fn(Vec<u8>) -> Vec<u8>,
+) -> El {
     use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
     let (content_key, iv) = ([7u8; 32], [9u8; 16]);
     let sealed = cbc::Encryptor::<aes::Aes256>::new_from_slices(&content_key, &iv)
@@ -891,10 +936,27 @@ fn encrypt(
             &content_key,
         )
         .unwrap();
-    format!(
-        r#"<saml:Encrypted{what} xmlns:saml="{ASSERTION_NS}"><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"/><xenc:CipherData><xenc:CipherValue>{}</xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue>{}</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></saml:Encrypted{what}>"#,
-        b64(&wrapped),
-        b64(&sealed)
+    let method = |algorithm: &str| el("xenc", "EncryptionMethod").attr("Algorithm", algorithm);
+    let cipher =
+        |value: &[u8]| el("xenc", "CipherData").child(el("xenc", "CipherValue").text(b64(value)));
+    let name = match what {
+        "Assertion" => "EncryptedAssertion",
+        _ => "EncryptedID",
+    };
+    el("saml", name).declare("saml", ASSERTION_NS).child(
+        el("xenc", "EncryptedData")
+            .declare("xenc", "http://www.w3.org/2001/04/xmlenc#")
+            .child(method("http://www.w3.org/2001/04/xmlenc#aes256-cbc"))
+            .child(
+                el("ds", "KeyInfo")
+                    .declare("ds", "http://www.w3.org/2000/09/xmldsig#")
+                    .child(
+                        el("xenc", "EncryptedKey")
+                            .child(method("http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"))
+                            .child(cipher(&wrapped)),
+                    ),
+            )
+            .child(cipher(&sealed)),
     )
 }
 
@@ -922,6 +984,11 @@ async fn encrypted_assertions_are_refused_alike(server: &mut Server) {
     let same = |c: Vec<u8>| c;
     let mut expired = Assertion::of("encrypted-user");
     expired.confirmations = vec![Confirmation::bearer(&[("NotOnOrAfter", at(-60))])];
+    let mut unreadable = Assertion::of("encrypted-user");
+    unreadable.confirmations = vec![Confirmation::bearer(&[(
+        "NotOnOrAfter",
+        UNREADABLE_INSTANT.to_owned(),
+    )])];
     let mut proxied = Assertion::of("encrypted-user");
     proxied.conditions = vec![el("saml", "ProxyRestriction")];
     // An `EncryptedID` in the subject that no key of the realm opens.
@@ -1013,6 +1080,19 @@ async fn encrypted_assertions_are_refused_alike(server: &mut Server) {
             encrypt(&key, &hidden, "Assertion", same),
         ),
         (
+            "a key transport that is not supported",
+            encrypt(&key, &good, "Assertion", same).replace("#rsa-oaep-mgf1p", "#kw-aes128"),
+        ),
+        (
+            "an unreadable instant",
+            encrypt(
+                &key,
+                &xml::to_string(&signed(unreadable.element())),
+                "Assertion",
+                same,
+            ),
+        ),
+        (
             "no encrypted data",
             format!(r#"<saml:EncryptedAssertion xmlns:saml="{ASSERTION_NS}"/>"#),
         ),
@@ -1060,6 +1140,24 @@ async fn subject_confirmations(server: &mut Server) {
             true,
         ),
         ("no window", "open", vec![Confirmation::bearer(&[])], true),
+        (
+            "an unreadable end",
+            "open",
+            vec![Confirmation::bearer(&[(
+                "NotOnOrAfter",
+                UNREADABLE_INSTANT.to_owned(),
+            )])],
+            false,
+        ),
+        (
+            "an unreadable start",
+            "checked",
+            vec![Confirmation::bearer(&[
+                ("NotBefore", UNREADABLE_INSTANT.to_owned()),
+                until(60),
+            ])],
+            false,
+        ),
         (
             "past",
             "open",
@@ -1141,9 +1239,50 @@ async fn subject_confirmations(server: &mut Server) {
                 .await;
         }
     }
+
+    // A response that names no `Destination`: the recipient is still this endpoint.
+    for (what, recipient, valid) in [
+        ("this endpoint", here, true),
+        (
+            "another endpoint",
+            "http://other.example/acs".to_owned(),
+            false,
+        ),
+    ] {
+        let mut assertion = Assertion::of(&unique("confirmed"));
+        assertion.confirmations =
+            vec![Confirmation::bearer(&[until(60), ("Recipient", recipient)])];
+        let mut document = response("", vec![assertion.element()]);
+        document.attrs.retain(|a| a.name != "Destination");
+        let answer = server
+            .post_document("open", &xml::to_string(&document))
+            .await;
+        server.expect(
+            &format!("no destination, the recipient is {what}"),
+            if valid {
+                answer.accepted()
+            } else {
+                answer.refused(INVALID_REQUESTER)
+            },
+            &answer,
+        );
+    }
 }
 
 impl Server {
+    /// The browser comes back with an artifact that the provider's service resolves to `message`.
+    async fn artifact(&self, message: &El, relay_state: &str, cookie: &str) -> Answer {
+        *self.resolved.lock().unwrap() = format!(
+            r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>{}</soap:Body></soap:Envelope>"#,
+            xml::to_string(message)
+        );
+        let path = format!(
+            "/realms/consumer/broker/artifact/endpoint?SAMLart=AAQAAFNTU1NTU1NTU1NTU1NTU1NTU1NTSEhISEhISEhISEhISEhISEhISEg%3D&RelayState={relay_state}"
+        );
+        self.send(json!({"method": "GET", "path": path, "headers": {"Cookie": cookie}}))
+            .await
+    }
+
     /// A login the browser starts at the provider `artifact`: the identifier of the `AuthnRequest` it is sent with, and
     /// the relay state and the cookie to come back with.
     async fn started_login(&self) -> (String, String, String) {
@@ -1233,16 +1372,7 @@ async fn resolved_artifacts(server: &mut Server) {
         if whole {
             outer = signed(outer);
         }
-        *server.resolved.lock().unwrap() = format!(
-            r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>{}</soap:Body></soap:Envelope>"#,
-            xml::to_string(&outer)
-        );
-        let path = format!(
-            "/realms/consumer/broker/artifact/endpoint?SAMLart=AAQAAFNTU1NTU1NTU1NTU1NTU1NTU1NTSEhISEhISEhISEhISEhISEhISEg%3D&RelayState={relay_state}"
-        );
-        let answer = server
-            .send(json!({"method": "GET", "path": path, "headers": {"Cookie": cookie}}))
-            .await;
+        let answer = server.artifact(&outer, &relay_state, &cookie).await;
         server.expect(
             &format!("a resolved response: {what}"),
             match refusal {
@@ -1251,6 +1381,78 @@ async fn resolved_artifacts(server: &mut Server) {
             },
             &answer,
         );
+    }
+
+    // What is signed when the `ArtifactResponse` is not: its one response, its assertion, both or nothing. The
+    // assertion is accepted by its own signature, in every case.
+    let key = server.encryption_key().await;
+    for (what, response_signed, assertion_signed, encrypted, refusal) in [
+        ("a signed response", true, true, false, None),
+        ("a signed response, encrypted", true, true, true, None),
+        ("a signed assertion", false, true, false, None),
+        (
+            "a signed response with an unsigned assertion",
+            true,
+            false,
+            false,
+            Some(INVALID_SIGNATURE),
+        ),
+        (
+            "a signed response with an unsigned assertion, encrypted",
+            true,
+            false,
+            true,
+            Some(INVALID_RESPONSE),
+        ),
+        ("a signed assertion, encrypted", false, true, true, None),
+        ("nothing", false, false, false, Some(INVALID_SIGNATURE)),
+        (
+            "nothing, encrypted",
+            false,
+            false,
+            true,
+            Some(INVALID_RESPONSE),
+        ),
+    ] {
+        let (request, relay_state, cookie) = server.started_login().await;
+        let mut assertion = Assertion::of(&unique("artifact"));
+        assertion.confirmations = vec![Confirmation::bearer(&[
+            ("NotOnOrAfter", at(60)),
+            ("InResponseTo", request.clone()),
+            ("Recipient", here.clone()),
+        ])];
+        let mut content = assertion.element();
+        if assertion_signed {
+            content = signed(content);
+        }
+        if encrypted {
+            content = encrypted_element(&key, &xml::to_string(&content), "Assertion", |c| c);
+        }
+        let mut inner = response(&here, vec![content]).attr("InResponseTo", request);
+        if response_signed {
+            inner = signed(inner);
+        }
+        let mut outer = response(&here, vec![inner]);
+        outer.name = "ArtifactResponse";
+        outer.attrs.retain(|a| a.name != "Destination");
+        let answer = server.artifact(&outer, &relay_state, &cookie).await;
+        server.expect(
+            &format!("an unsigned artifact response, signed is {what}"),
+            match refusal {
+                None => answer.accepted(),
+                Some(message) => answer.refused(message),
+            },
+            &answer,
+        );
+        if refusal.is_some() {
+            server
+                .expect_event(
+                    what,
+                    "consumer",
+                    ("IDENTITY_PROVIDER_RESPONSE_ERROR", "invalid_signature", ""),
+                )
+                .await;
+        }
     }
 }
 
