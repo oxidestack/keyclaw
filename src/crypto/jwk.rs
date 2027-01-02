@@ -299,6 +299,12 @@ mod tests {
         assert_eq!(base64url_decode("_-8"), Some(vec![0xff, 0xef]));
         assert_eq!(base64url_decode("/+8="), Some(vec![0xff, 0xef]));
         assert_eq!(base64url_decode("A"), None);
+        for text in crate::crypto::damaged::variants("eyJhbGciOiJSUzI1NiJ9_-8=") {
+            base64url_decode(&text);
+            base64url_strict(&text);
+            crate::crypto::b64_decode(&text);
+            crate::crypto::b64url_decode(&text);
+        }
     }
 
     #[test]

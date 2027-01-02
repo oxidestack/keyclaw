@@ -400,6 +400,12 @@ mod tests {
                 .unwrap_err()
                 .starts_with("Illegal base64 character 20")
         );
+        for text in crate::crypto::damaged::variants("AAQAAFNTU1NTU1NTU1NTU1M=") {
+            let _ = decode(&text);
+        }
+        for text in crate::crypto::damaged::variants("http://u@localhost:8080/ars?q=1#f") {
+            own_service(&text);
+        }
     }
 
     /// `localhost` names `::1` and `127.0.0.1`; a service bound to the IPv4 one is reached whichever the resolver

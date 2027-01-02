@@ -1536,6 +1536,30 @@ fn instant(millis: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::Request;
+    use crate::crypto::damaged;
+
+    #[test]
+    fn every_text_is_a_query_an_address_or_neither() {
+        for text in damaged::variants("SAMLResponse=%2BaB%C3%A9&RelayState=r;SigAlg=s") {
+            super::url_decode(&text);
+            let request = Request {
+                method: "GET".into(),
+                target: format!("/p?{text}"),
+                headers: Vec::new(),
+                body: Vec::new(),
+                peer: None,
+                forwarded_for: None,
+            };
+            super::query(&request);
+        }
+        let here = "https://sso.example:443/realms/r?q=1#f";
+        for text in damaged::variants(here) {
+            super::destination_matches(&text, here);
+            super::destination_matches(here, &text);
+        }
+    }
+
     #[test]
     fn instants_format_like_the_issue_instant() {
         assert_eq!(

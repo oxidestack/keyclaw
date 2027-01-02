@@ -567,6 +567,54 @@ pub fn argon2_verify(password: &str, hash: &[u8], salt: &[u8]) -> bool {
         && out == hash
 }
 
+/// Texts for the readers of what a message carries: each must be read or refused, whatever it holds.
+#[cfg(test)]
+pub(crate) mod damaged {
+    /// `valid` cut at either end, and with each character replaced, doubled or followed by others: of several bytes, of
+    /// another kind, and a number of any length.
+    pub(crate) fn variants(valid: &str) -> Vec<String> {
+        const PARTS: [&str; 16] = [
+            "",
+            "\u{e9}",
+            "\u{20ac}",
+            "\u{1f511}",
+            "\u{660}",
+            "\u{a0}",
+            "a\u{e9}b",
+            "+",
+            "-",
+            ":",
+            ".",
+            "=",
+            "%",
+            "%\u{e9}",
+            "/",
+            "99999999999999999999",
+        ];
+        let ends: Vec<usize> = valid
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain([valid.len()])
+            .collect();
+        let mut out = vec![valid.to_owned()];
+        for (n, &at) in ends.iter().enumerate() {
+            let (before, after) = (&valid[..at], &valid[at..]);
+            out.extend([before.to_owned(), after.to_owned()]);
+            for part in PARTS {
+                out.push(format!("{before}{part}{after}"));
+                out.push(format!("{before}{part}"));
+                // in the place of one character, and of as many bytes as it has
+                for width in [1, part.len()] {
+                    if let Some(&end) = ends.get(n + width) {
+                        out.push(format!("{before}{part}{}", &valid[end..]));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
