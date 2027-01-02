@@ -301,6 +301,95 @@
   {
    "port": "http",
    "method": "POST",
+   "path": "/realms/device/protocol/openid-connect/auth/device",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic dHY6c2VjcmV0"
+   },
+   "body": "scope=openid",
+   "capture": {
+    "dcd": "\"device_code\":\"([^\"]+)\"",
+    "ucd": "\"user_code\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/device/device?user_code={{ucd}}",
+   "capture": {
+    "vd": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/device/login-actions/authenticate\\?.*)$"
+    },
+    "sd": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hd": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "rd": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{vd}}",
+   "capture": {
+    "cd": "session_code=([A-Za-z0-9_-]+)",
+    "ed": "execution=([0-9a-f-]+)",
+    "td": "tab_id=([A-Za-z0-9_-]+)",
+    "dd": "client_data=([A-Za-z0-9_-]+)"
+   },
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sd}}; KC_AUTH_SESSION_HASH={{hd}}; KC_RESTART={{rd}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/device/login-actions/authenticate?session_code={{cd}}&execution={{ed}}&client_id=tv&tab_id={{td}}&client_data={{dd}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sd}}; KC_AUTH_SESSION_HASH={{hd}}; KC_RESTART={{rd}}"
+   },
+   "body": "username=first&password=password&credentialId=",
+   "capture": {
+    "gd": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/device/login-actions/required-action\\?.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{gd}}",
+   "capture": {
+    "coded": "name=\"code\" value=\"([^\"]+)\""
+   },
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sd}}; KC_AUTH_SESSION_HASH={{hd}}; KC_RESTART={{rd}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/device/login-actions/consent?client_id=tv&tab_id={{td}}&client_data={{dd}}",
+   "label": "approved-d",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sd}}; KC_AUTH_SESSION_HASH={{hd}}; KC_RESTART={{rd}}"
+   },
+   "body": "code={{coded}}&accept="
+  },
+  {
+   "port": "http",
+   "method": "POST",
    "path": "/realms/device/protocol/openid-connect/token",
    "label": "before",
    "headers": {
@@ -387,6 +476,37 @@
     "Authorization": "Basic dHY6c2VjcmV0"
    },
    "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code={{dcc}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/device/users/11111111-1111-4111-8111-111111111111",
+   "label": "disable",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{admin}}"
+   },
+   "body": "{\"enabled\":false}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/device/protocol/openid-connect/token",
+   "label": "disabled-tokens",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic dHY6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code={{dcd}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/device/events?max=20",
+   "label": "disabled-events",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   }
   }
  ]
 }
