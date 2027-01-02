@@ -59,6 +59,7 @@ pub fn substitute(step: &Value, vars: &Vars) -> Value {
         "webauthn",
         "put_file",
         "files_requests",
+        "smtp_script",
     ] {
         if let Some(v) = step.get_mut(field) {
             super::walk_strings(v, &fill);

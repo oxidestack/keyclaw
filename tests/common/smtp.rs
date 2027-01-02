@@ -427,8 +427,7 @@ fn tls_acceptor(script: &Script) -> Option<tokio_rustls::TlsAcceptor> {
     .with_safe_default_protocol_versions()
     .unwrap()
     .with_no_client_auth()
-    .with_single_cert(certificates, key)
-    .expect("tls_cert key pair");
+    .with_cert_resolver(super::fixture_identity(certificates, key, name));
     Some(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
 }
 

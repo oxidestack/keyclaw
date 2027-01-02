@@ -1,0 +1,209 @@
+{
+ "note": "SMTP over TLS to servers whose certificates are, or are signed by, X.509 version 1 certificates, as the oracle's testSMTPConnection answers with the default host name check; the trust store is x509-v1/trust.pem in conf/truststores. A version 1 certificate has one name, its common name, and the two targets reach the sink under different names, so each has its own set of certificates (x509-v1/<name>/). In order: pinned, pinned_expired, by_v3ca, by_v1root, v3_by_v1root, by_stranger, expired_by_v3ca, future_by_v3ca, by_pinned, by_constrained (tests/fixtures/x509-v1/README.md says what each is).",
+ "files": {
+  "conf/truststores/trust.pem": {
+   "fixture": "x509-v1/trust.pem"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\"",
+  "\"(refresh_)?expires_in\":[0-9]+",
+  "\"scope\":\"[^\"]*\"",
+  "\"createdTimestamp\":[0-9]+",
+  "\"userProfileMetadata\":.*,\"enabled\"",
+  "No subject alternative (DNS name|names) matching (host\\.docker\\.internal|IP address 127\\.0\\.0\\.1) found\\."
+ ],
+ "invocations": [
+  {
+   "args": [
+    "start-dev",
+    "--db=dev-mem"
+   ],
+   "env": {
+    "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+    "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+   },
+   "server": true,
+   "smtp": true,
+   "steps": [
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/realms/master/protocol/openid-connect/token",
+     "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+     },
+     "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+     "capture": {
+      "token": "\"access_token\":\"([^\"]+)\""
+     },
+     "compare_body": false
+    },
+    {
+     "port": "http",
+     "method": "GET",
+     "path": "/admin/realms/master/users?username=admin&exact=true",
+     "headers": {
+      "Authorization": "Bearer {{token}}"
+     },
+     "capture": {
+      "admin": "\"id\":\"([^\"]+)\""
+     },
+     "compare_body": false
+    },
+    {
+     "port": "http",
+     "method": "PUT",
+     "path": "/admin/realms/master/users/{{admin}}",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/pinned.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/pinned_expired.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/by_v3ca.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/by_v1root.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/v3_by_v1root.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/by_stranger.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/expired_by_v3ca.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/future_by_v3ca.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/by_pinned.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    },
+    {
+     "smtp_script": {
+      "tls": "implicit",
+      "tls_cert": "../x509-v1/{{smtp-host}}/by_constrained.pem"
+     },
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms/master/testSMTPConnection",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"ssl\": \"true\"}"
+    }
+   ]
+  }
+ ]
+}

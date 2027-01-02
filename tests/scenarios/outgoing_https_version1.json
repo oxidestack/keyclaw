@@ -1,0 +1,52 @@
+{
+ "note": "Outgoing HTTPS to a server whose certificate is X.509 version 1, signed by a trusted CA (identity-provider import-config from its discovery URL), recorded from the oracle. The certificate has no subject alternative name and one common name, so the host name check is off (tls-hostname-verifier=ANY): the two targets reach the server under different names.",
+ "files": {
+  "conf/trust.pem": {
+   "fixture": "x509-v1/trust.pem"
+  }
+ },
+ "http_files": {
+  "/.well-known/openid-configuration": {
+   "content_type": "application/json",
+   "body": "{\"issuer\":\"{{files-url}}\",\"authorization_endpoint\":\"{{files-url}}/auth\",\"token_endpoint\":\"{{files-url}}/token\",\"jwks_uri\":\"{{files-url}}/jwks\"}"
+  }
+ },
+ "http_files_tls": "x509-v1/127.0.0.1/by_v3ca.pem",
+ "options": {
+  "args": [
+   "start-dev",
+   "--truststore-paths=/opt/keycloak/conf/trust.pem",
+   "--tls-hostname-verifier=ANY"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/master/identity-provider/import-config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"providerId\":\"oidc\",\"fromUrl\":\"{{files-url}}/.well-known/openid-configuration\"}"
+  }
+ ]
+}

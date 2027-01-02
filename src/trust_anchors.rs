@@ -10,11 +10,12 @@ use std::sync::{Arc, OnceLock};
 
 use rustls::crypto::WebPkiSupportedAlgorithms;
 use rustls::pki_types::{CertificateDer, UnixTime};
-use rustls::{Error, RootCertStore};
+use rustls::{CertificateError, Error, RootCertStore};
 use x509_cert::der::Decode;
 use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};
 
 use crate::crypto::der::Reader;
+use crate::x509_v1::Version1;
 
 /// 2.5.29.15
 const KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x0f];
@@ -155,6 +156,20 @@ impl TrustAnchors {
     /// Whether `peer` is itself one of the trusted certificates.
     pub(crate) fn contains(&self, peer: &CertificateDer<'_>) -> bool {
         self.trusted.iter().any(|t| t.as_ref() == peer.as_ref())
+    }
+
+    /// The check of a version 1 end entity, which webpki does not read: it is trusted itself, or a trusted certificate
+    /// that may issue signed it and `now` is within its validity. A path through an intermediate is not built. The
+    /// signer is found before the validity is looked at, as the JDK builds the path first.
+    pub(crate) fn check_version_1(&self, cert: &Version1<'_>, now: UnixTime) -> Result<(), Error> {
+        if self.contains(&CertificateDer::from(cert.der())) {
+            return Ok(());
+        }
+        let mut anchors = self.issuing.roots.iter();
+        if !anchors.any(|anchor| cert.signed_by(anchor, &self.algorithms)) {
+            return Err(Error::InvalidCertificate(CertificateError::UnknownIssuer));
+        }
+        cert.validity(now)
     }
 
     /// The check of a server's certificate but for its name: it is trusted itself, or a path through `intermediates`

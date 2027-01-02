@@ -125,6 +125,21 @@ fn tls_failure(fault: &smtp::TlsFault, host: &str, port: u16, implicit: bool) ->
             }
             chain
         }
+        smtp::TlsFault::Certificate(early @ (C::NotValidYet | C::NotValidYetContext { .. })) => {
+            const VALIDATION: &str = "PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed";
+            let mut chain = vec![
+                format!("{SSL}: (bad_certificate) {VALIDATION}"),
+                format!("sun.security.validator.ValidatorException: {VALIDATION}"),
+                "java.security.cert.CertPathValidatorException: validity check failed".to_owned(),
+            ];
+            if let C::NotValidYetContext { not_before, .. } = early {
+                chain.push(format!(
+                    "java.security.cert.CertificateNotYetValidException: NotBefore: {}",
+                    java_date(not_before.as_secs() as i64)
+                ));
+            }
+            chain
+        }
         smtp::TlsFault::Certificate(C::NotValidForName | C::NotValidForNameContext { .. }) => {
             // `HostnameChecker`: an IP address is matched against IP subject alternative names.
             let text = if host.parse::<std::net::IpAddr>().is_ok() {

@@ -482,6 +482,18 @@ pub async fn send_tls(port: u16, step: &Value) -> Value {
     }
 }
 
+/// A fixture's chain and key as one identity. Unlike rustls's `with_single_cert` and `with_client_auth_cert`, it does
+/// not parse the certificate, so an X.509 version 1 fixture can be presented.
+pub fn fixture_identity(
+    chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+    fixture: &str,
+) -> std::sync::Arc<rustls::sign::SingleCertAndKey> {
+    let key = rustls::crypto::ring::sign::any_supported_type(&key)
+        .unwrap_or_else(|e| panic!("{fixture}: {e}"));
+    std::sync::Arc::new(rustls::sign::CertifiedKey::new(chain, key).into())
+}
+
 /// The TLS client side of an HTTPS step: any server certificate accepted, and the step's `client_certificate` presented
 /// when the server asks for one.
 #[allow(dead_code)]
@@ -512,9 +524,7 @@ pub fn tls_client_config(step: &Value) -> rustls::ClientConfig {
                 .unwrap_or_else(|e| panic!("client_certificate {fixture}: {e}"));
             let key = rustls::pki_types::PrivateKeyDer::from_pem_slice(&pem)
                 .unwrap_or_else(|e| panic!("client_certificate {fixture}: {e}"));
-            builder
-                .with_client_auth_cert(chain, key)
-                .unwrap_or_else(|e| panic!("client_certificate {fixture}: {e}"))
+            builder.with_client_cert_resolver(fixture_identity(chain, key, fixture))
         }
     }
 }

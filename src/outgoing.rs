@@ -57,6 +57,7 @@ use tokio::net::TcpStream;
 
 use crate::config::Config;
 use crate::trust_anchors::TrustAnchors;
+use crate::x509_v1::Version1;
 
 /// `RequestUserAgent` of the oracle's Apache client: `VersionInfo` of httpclient 4.5.14 and the JRE's `java.version`.
 pub const USER_AGENT: &str = "Apache-HttpClient/4.5.14 (Java/21.0.10)";
@@ -3458,7 +3459,10 @@ impl ServerCertVerifier for Checked {
         _: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        self.anchors.check_server(end_entity, intermediates, now)?;
+        match Version1::parse(end_entity) {
+            Some(cert) => self.anchors.check_version_1(&cert, now)?,
+            None => self.anchors.check_server(end_entity, intermediates, now)?,
+        }
         match self.name {
             NameCheck::None => {}
             NameCheck::Apache(policy) => {
@@ -3487,7 +3491,7 @@ impl ServerCertVerifier for Checked {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
+        crate::x509_v1::verify_tls12_signature(
             message,
             cert,
             dss,
@@ -3501,7 +3505,7 @@ impl ServerCertVerifier for Checked {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
+        crate::x509_v1::verify_tls13_signature(
             message,
             cert,
             dss,
@@ -3737,7 +3741,7 @@ impl ServerCertVerifier for TrustAll {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
+        crate::x509_v1::verify_tls12_signature(
             message,
             cert,
             dss,
@@ -3751,7 +3755,7 @@ impl ServerCertVerifier for TrustAll {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
+        crate::x509_v1::verify_tls13_signature(
             message,
             cert,
             dss,
@@ -5205,6 +5209,33 @@ mod tests {
         let answer =
             blocking(|| fetch(trusting(false), &format!("https://localhost:{port}/"))).unwrap();
         assert_eq!(answer.body, b"{}");
+    }
+
+    /// `disable-trust-manager` takes any certificate, a version 1 one too, and still asks for the proof of its key.
+    #[test]
+    fn a_version_1_server_without_trust_manager_still_proves_its_key() {
+        use crate::x509_v1::tests::{handshake, identity};
+        let pinned = include_bytes!("../tests/fixtures/x509-v1/127.0.0.1/pinned.pem");
+        let other = include_bytes!("../tests/fixtures/x509-v1/127.0.0.1/by_v1root.pem");
+        let client = client_config_of(provider(), Arc::new(TrustAll(provider())), None).unwrap();
+        for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
+            let server = |key: &[u8]| {
+                Arc::new(
+                    rustls::ServerConfig::builder_with_provider(provider())
+                        .with_protocol_versions(&[version])
+                        .unwrap()
+                        .with_no_client_auth()
+                        .with_cert_resolver(identity(pinned, key)),
+                )
+            };
+            handshake(client.clone(), server(pinned), "127.0.0.1").unwrap();
+            assert_eq!(
+                handshake(client.clone(), server(other), "127.0.0.1"),
+                Err(rustls::Error::InvalidCertificate(
+                    CertificateError::BadSignature
+                ))
+            );
+        }
     }
 
     #[test]
