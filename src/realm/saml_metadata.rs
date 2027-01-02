@@ -684,7 +684,7 @@ fn parse_date_time(v: &str) -> Option<i64> {
         let (h, m) = z[1..].split_once(':')?;
         (
             c,
-            sign * (h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?),
+            sign * (i64::from(h.parse::<u32>().ok()?) * 60 + i64::from(m.parse::<u32>().ok()?)),
         )
     } else {
         (time, 0)
@@ -693,9 +693,18 @@ fn parse_date_time(v: &str) -> Option<i64> {
     let (h, m): (i64, i64) = (t.next()?.parse().ok()?, t.next()?.parse().ok()?);
     let s = t.next()?;
     let (sec, frac) = s.split_once('.').unwrap_or((s, ""));
+    if !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let sec: i64 = sec.parse().ok()?;
-    let millis: i64 = format!("{frac:0<3}")[..3].parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || h > 24 || m > 59 || sec > 60 {
+    let millis: i64 = format!("{frac:0<3}").get(..3)?.parse().ok()?;
+    if !(0..1_000_000).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=24).contains(&h)
+        || !(0..=59).contains(&m)
+        || !(0..=60).contains(&sec)
+    {
         return None;
     }
     // Days from the civil date (Howard Hinnant's algorithm).
@@ -1609,5 +1618,11 @@ mod tests {
             Some(1_575_953_335_500)
         );
         assert_eq!(parse_date_time("nope"), None);
+        for valid in ["2019-12-10T05:48:55.5+01:00", "2019-12-10T04:48:55Z"] {
+            for text in crate::crypto::damaged::variants(valid) {
+                let read = parse_date_time(&text);
+                assert!(text.is_ascii() || read.is_none(), "{text:?}");
+            }
+        }
     }
 }

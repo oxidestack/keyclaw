@@ -462,11 +462,13 @@ fn assertion(n: Node) -> Assertion {
     }
 }
 
-/// An `xs:dateTime` as milliseconds since the epoch (`XMLTimeUtil.parse`), `None` when it does not parse.
+/// An `xs:dateTime` as milliseconds since the epoch (`XMLTimeUtil.parse`), `None` when it does not parse. The text is the
+/// sender's and is read before any signature is checked; only ASCII text goes on to be cut by position.
 pub fn instant_millis(v: &str) -> Option<i64> {
     let v = v.trim();
     let b = v.as_bytes();
-    if b.len() < 19
+    if !v.is_ascii()
+        || b.len() < 19
         || b[4] != b'-'
         || b[7] != b'-'
         || b[10] != b'T'
@@ -2096,6 +2098,34 @@ mod tests {
             Some(1_767_225_600_000)
         );
         assert_eq!(instant_millis("yesterday"), None);
+    }
+
+    #[test]
+    fn every_text_is_an_instant_an_address_or_neither() {
+        use crate::crypto::damaged;
+        for valid in [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00.123+01:00",
+            "2026-01-01T00:00:00-01:00",
+        ] {
+            for text in damaged::variants(valid) {
+                let read = instant_millis(&text);
+                assert!(text.trim().is_ascii() || read.is_none(), "{text:?}");
+            }
+        }
+        let here = "https://sso.example:443/realms/r?q=1#f";
+        for text in damaged::variants(here) {
+            destination_valid(&text, Some(here));
+            destination_valid(here, Some(&text));
+        }
+        let id = NameId {
+            value: "ann;V".into(),
+            format: Some("f".into()),
+            ..NameId::default()
+        };
+        for text in damaged::variants(&id.serialize()) {
+            NameId::deserialize(&text);
+        }
     }
 
     /// The cases of Keycloak 26.8.4's `SubjectConfirmationDataValidatorTest`.

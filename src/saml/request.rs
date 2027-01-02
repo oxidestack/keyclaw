@@ -315,6 +315,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_text_is_an_instant_or_base64_or_neither() {
+        use crate::crypto::damaged;
+        for valid in ["2026-01-01T00:00:00.123+01:00", "2026-01-01T00:00:00Z"] {
+            for text in damaged::variants(valid) {
+                assert!(text.is_ascii() || !is_date_time(&text), "{text:?}");
+            }
+        }
+        for text in damaged::variants("PHNhbWxwOlJlc3BvbnNlLz4=") {
+            let _ = mime_base64(&text);
+            decode(Binding::Post, &text);
+            decode(Binding::Redirect, &text);
+        }
+    }
+
+    #[test]
     fn mime_decoder_skips_foreign_characters_and_allows_missing_padding() {
         assert_eq!(mime_base64("aGVs\nbG8").unwrap(), b"hello");
         assert_eq!(mime_base64("aGVsbG8=").unwrap(), b"hello");

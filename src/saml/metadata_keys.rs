@@ -312,7 +312,7 @@ fn expiration_of(n: &roxmltree::Node, now_millis: i64) -> Option<i64> {
     let mut exp = n
         .attribute("cacheDuration")
         .and_then(|d| duration_millis(d, now_millis))
-        .map(|d| now_millis + d);
+        .map(|d| now_millis.saturating_add(d));
     if let Some(until) = n.attribute("validUntil").and_then(date_time_millis) {
         exp = Some(exp.map_or(until, |e| e.min(until)));
     }
@@ -334,8 +334,8 @@ fn duration_millis(text: &str, now_millis: i64) -> Option<i64> {
     for c in date.chars() {
         match c {
             '0'..='9' => number.push(c),
-            'Y' => months += 12 * number.parse::<i64>().ok()?,
-            'M' => months += number.parse::<i64>().ok()?,
+            'Y' => months += 12 * i64::from(number.parse::<u32>().ok()?),
+            'M' => months += i64::from(number.parse::<u32>().ok()?),
             'D' => millis += number.parse::<f64>().ok()? * 86_400_000.0,
             _ => return None,
         }
@@ -362,9 +362,9 @@ fn duration_millis(text: &str, now_millis: i64) -> Option<i64> {
     let calendar = if months == 0 {
         0
     } else {
-        add_months(now_millis, sign * months) - now_millis
+        add_months(now_millis, sign * months).saturating_sub(now_millis)
     };
-    Some(calendar + sign * millis as i64)
+    Some(calendar.saturating_add(sign * millis as i64))
 }
 
 /// `now` plus `months` calendar months (UTC), the day clamped to the month's length.
@@ -390,7 +390,9 @@ fn add_months(now_millis: i64, months: i64) -> i64 {
         30,
         31,
     ][(nm - 1) as usize];
-    days_from_civil(ny, nm, d.min(len)) * day_millis + rest
+    days_from_civil(ny, nm, d.min(len))
+        .saturating_mul(day_millis)
+        .saturating_add(rest)
 }
 
 /// Days since the epoch of a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
@@ -434,7 +436,7 @@ fn date_time_millis(v: &str) -> Option<i64> {
         let (h, m) = z[1..].split_once(':')?;
         (
             c,
-            sign * (h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?),
+            sign * (i64::from(h.parse::<u32>().ok()?) * 60 + i64::from(m.parse::<u32>().ok()?)),
         )
     } else {
         (time, 0)
@@ -443,9 +445,18 @@ fn date_time_millis(v: &str) -> Option<i64> {
     let (h, m): (i64, i64) = (t.next()?.parse().ok()?, t.next()?.parse().ok()?);
     let s = t.next()?;
     let (sec, frac) = s.split_once('.').unwrap_or((s, ""));
+    if !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let sec: i64 = sec.parse().ok()?;
     let millis: i64 = format!("{frac:0<3}").get(..3)?.parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || h > 24 || m > 59 || sec > 60 {
+    if !(0..1_000_000).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=24).contains(&h)
+        || !(0..=59).contains(&m)
+        || !(0..=60).contains(&sec)
+    {
         return None;
     }
     let days = days_from_civil(year, month, day);
@@ -466,6 +477,23 @@ mod tests {
         assert_eq!(duration_millis("P1DT0.5S", 0), Some(86_400_500));
         assert_eq!(duration_millis("PT", 0), Some(0));
         assert_eq!(duration_millis("1H", 0), None);
+    }
+
+    #[test]
+    fn every_text_is_an_instant_a_duration_or_neither() {
+        use crate::crypto::damaged;
+        for valid in ["2026-01-31T00:00:00.123+01:00", "2026-01-31T00:00:00Z"] {
+            for text in damaged::variants(valid) {
+                let read = date_time_millis(&text);
+                assert!(text.trim().is_ascii() || read.is_none(), "{text:?}");
+            }
+        }
+        for valid in ["-P1Y2M3DT4H5M6.789S", "P1M", "PT1H"] {
+            for text in damaged::variants(valid) {
+                let read = duration_millis(&text, 1_767_225_600_000);
+                assert!(text.trim().is_ascii() || read.is_none(), "{text:?}");
+            }
+        }
     }
 
     #[test]
