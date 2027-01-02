@@ -422,6 +422,44 @@ fn the_certificate_request_names_the_trusted_subjects() {
     );
 }
 
+/// The listener's trust: every trusted certificate is named to the client, and one that may not issue vouches for
+/// itself only.
+#[test]
+fn clients_are_checked_against_the_certificates_that_may_issue() {
+    use crate::trust_anchors::tests::certificates;
+    let trusted = certificates("trust.pem");
+    let verifier = |trusted| {
+        JsseClientVerifier::new(
+            trusted,
+            true,
+            Arc::new(rustls::crypto::ring::default_provider()),
+        )
+    };
+    let all = verifier(trusted.clone());
+    assert_eq!(all.root_hint_subjects().len(), trusted.len());
+    // `notca` alone: nothing may issue.
+    let none = verifier(vec![trusted[5].clone()]);
+    for (name, taken) in [
+        ("by_ca", true),
+        ("by_int_sent", true),
+        ("by_int_nosign_sent", false),
+        ("pinned", true),
+        ("pinned_expired", true),
+        ("by_notca", false),
+        ("by_pinned", false),
+        ("by_stranger", false),
+    ] {
+        let chain = certificates(&format!("{name}.pem"));
+        let check = |verifier: &JsseClientVerifier| {
+            verifier
+                .verify_client_cert(&chain[0], &chain[1..], UnixTime::now())
+                .is_ok()
+        };
+        assert_eq!(check(&all), taken, "{name}");
+        assert!(!check(&none), "{name}, with nothing that may issue");
+    }
+}
+
 /// A bare handshake with a client limited to TLS 1.`version` and, when given, to the named suites: the negotiated
 /// suite's JSSE name, or `None` when the handshake fails.
 async fn handshake(acceptor: TlsAcceptor, version: u8, suites: Option<&[&str]>) -> Option<String> {
@@ -662,7 +700,7 @@ fn trust_stores_reload_after_the_period() {
     let after = names(&verifier);
     assert_ne!(after, before);
     assert_eq!(
-        verifier.verifier().trusted,
+        *verifier.verifier().anchors.trusted,
         trusted(&second),
         "the new certificates are trusted"
     );

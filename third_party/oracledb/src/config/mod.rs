@@ -35,6 +35,7 @@ pub(crate) mod defaults;
 mod pool_config;
 mod tnsnames_file_parser;
 
+pub use base::ChainCheck;
 pub use base::Config;
 pub(crate) use connect_options::Address;
 pub(crate) use connect_options::Description;

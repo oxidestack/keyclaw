@@ -212,13 +212,20 @@ impl ServerCertVerifier for DangerousVerifier {
                     "no certificate verifier".to_owned(),
                 ));
             };
-            match verifier.verify_server_cert(
-                end_entity,
-                intermediates,
-                server_name,
-                ocsp_response,
-                now,
-            ) {
+            // keyclaw: the caller's check of the chain comes first.
+            let checked = match self.cert_policy.as_ref().and_then(|p| p.chain.as_ref()) {
+                Some(check) => check(end_entity, intermediates, now),
+                None => Ok(()),
+            };
+            match checked.and_then(|()| {
+                verifier.verify_server_cert(
+                    end_entity,
+                    intermediates,
+                    server_name,
+                    ocsp_response,
+                    now,
+                )
+            }) {
                 Ok(assertion) => Ok(assertion),
                 // keyclaw: matched on the error, not its text (rustls 0.23 prints "certificate not valid for name"),
                 // so that skipping the host name check works.

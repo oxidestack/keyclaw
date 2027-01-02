@@ -64,7 +64,7 @@ impl Datasource {
         )
     }
 
-    fn parse(url: String, user: String, password: String) -> Result<Datasource, String> {
+    pub(crate) fn parse(url: String, user: String, password: String) -> Result<Datasource, String> {
         let rest = url
             .strip_prefix("jdbc:oracle:thin:@")
             .ok_or_else(|| url.clone())?;

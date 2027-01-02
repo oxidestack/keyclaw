@@ -70,6 +70,10 @@ impl<'a> Reader<'a> {
         Reader { rest: bytes }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.rest.is_empty()
+    }
+
     /// The next TLV: `(tag, whole encoding, content)`.
     pub fn read(&mut self) -> Option<(u8, &'a [u8], &'a [u8])> {
         let bytes = self.rest;

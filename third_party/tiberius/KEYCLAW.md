@@ -10,3 +10,6 @@ enabling the aws-lc default.
 - `src/client/tls_stream/rustls_tls_stream.rs`: the fallback provider (used only when the process has installed no default)
   and the two tests that build one are `rustls::crypto::ring` instead of `rustls::crypto::aws_lc_rs`, which is not
   compiled without the feature (the import no longer resolves). The import and three `default_provider` calls (the fallback and two tests); the comments and the name of one test still say aws-lc-rs.
+- `Config::verify_as_jdbc` / `ChainCheck` (`src/client/config.rs`, `JdbcNameVerifier` in `rustls_tls_stream.rs`): the name is
+  matched as mssql-jdbc matches it, and the caller's check of the chain is asked before webpki, which does not ask whether a
+  root certificate may issue (keyclaw: `src/trust_anchors.rs`).

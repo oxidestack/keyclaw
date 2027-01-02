@@ -1197,50 +1197,85 @@ fn bc_time(epoch: i64) -> String {
     }
 }
 
-/// `validateTrust` (`verifyCertificateTrust`): a path from the first certificate through the presented chain and the
-/// truststore's intermediates to one of its roots, each link's signature verified (revocation off). `Err` is the
-/// path builder's failure.
+/// `validateTrust` (`verifyCertificateTrust`): BouncyCastle's path builder, from the first certificate through the
+/// presented chain and the truststore's intermediates to one of its roots, each link's signature verified (revocation
+/// off). Unlike the JDK's trust manager it asks a root only for its name and its key; an intermediate must be a CA.
+/// `Err` is the path builder's failure.
 fn validate_trust(chain: &[Cert]) -> Result<(), Failure> {
     if crate::outgoing::truststore_disabled() {
         // `truststoreProvider == null`.
         return Err("Cannot validate client certificate trust: Truststore not available. Please make sure to correctly configure truststore provider in order to be able to revalidate certificate trust".into());
     }
     let store = truststore();
-    let now = crate::clock::current_time_millis() / 1000;
-    let valid = |c: &Cert| c.validity().is_some_and(|(nb, na)| nb <= now && now <= na);
-    let intermediates: Vec<&Cert> = store.intermediates.iter().chain(chain.iter()).collect();
-    fn reaches(
-        cert: &Cert,
-        roots: &[Cert],
-        intermediates: &[&Cert],
-        depth: usize,
-        valid: &dyn Fn(&Cert) -> bool,
-    ) -> bool {
-        if depth > 10 || !valid(cert) {
-            return false;
-        }
-        if roots.iter().any(|r| {
-            r.subject_canonical == cert.issuer_canonical && verify(&cert.der, &r.spki).is_ok()
-        }) {
-            return true;
-        }
-        intermediates.iter().any(|i| {
-            i.der != cert.der
-                && i.subject_canonical == cert.issuer_canonical
-                && verify(&cert.der, &i.spki).is_ok()
-                && reaches(i, roots, intermediates, depth + 1, valid)
-        })
-    }
-    if reaches(&chain[0], &store.roots, &intermediates, 0, &valid) {
+    let mut builder = PathBuilder {
+        roots: &store.roots,
+        intermediates: store.intermediates.iter().chain(chain.iter()).collect(),
+        now: crate::clock::current_time_millis() / 1000,
+        failure: "Unable to find certificate chain.",
+    };
+    if builder.reaches(&chain[0], &mut Vec::new()) {
         Ok(())
     } else {
-        Err(TRUST_FAILURE.into())
+        Err(builder.failure.into())
     }
 }
 
-/// The path builder's failure when no path reaches a trust anchor, as the oracle answers it (a lone leaf whose
-/// intermediate is in neither the chain nor the truststore, a chain to another root).
-const TRUST_FAILURE: &str = "No issuer certificate for certificate in certification path found.";
+/// `PKIXCertPathBuilderSpi`.
+struct PathBuilder<'a> {
+    roots: &'a [Cert],
+    intermediates: Vec<&'a Cert>,
+    /// Epoch seconds.
+    now: i64,
+    /// Why the last path that was tried failed.
+    failure: &'static str,
+}
+
+impl<'a> PathBuilder<'a> {
+    /// Whether a path from `cert` ends at a root; `below` is the path that leads to `cert`, the end entity first.
+    fn reaches(&mut self, cert: &'a Cert, below: &mut Vec<&'a Cert>) -> bool {
+        if below.len() > 10 || below.iter().any(|c| c.der == cert.der) {
+            return false;
+        }
+        let issued_by = |issuer: &Cert| {
+            issuer.subject_canonical == cert.issuer_canonical
+                && verify(&cert.der, &issuer.spki).is_ok()
+        };
+        if self.roots.iter().any(issued_by) {
+            let valid = |c: &Cert| {
+                c.validity()
+                    .is_some_and(|(from, to)| from <= self.now && self.now <= to)
+            };
+            let intermediates = below.iter().skip(1).copied().chain(
+                // `cert` is an intermediate itself unless it is the end entity.
+                (!below.is_empty()).then_some(cert),
+            );
+            if valid(cert)
+                && below.iter().all(|c| valid(c))
+                && intermediates
+                    .into_iter()
+                    .all(|c| crate::trust_anchors::is_ca(&c.der))
+            {
+                return true;
+            }
+            self.failure = "Certification path could not be validated.";
+            return false;
+        }
+        let issuers: Vec<&Cert> = self
+            .intermediates
+            .iter()
+            .copied()
+            .filter(|i| issued_by(i))
+            .collect();
+        if issuers.is_empty() {
+            self.failure = "No issuer certificate for certificate in certification path found.";
+            return false;
+        }
+        below.push(cert);
+        let found = issuers.into_iter().any(|i| self.reaches(i, below));
+        below.pop();
+        found
+    }
+}
 
 fn log(level: crate::logging::Level, category: &str, message: &str) {
     crate::logging::log(&crate::logging::Record {

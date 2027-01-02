@@ -54,6 +54,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::config::Address;
+use crate::config::ChainCheck;
 use crate::config::Config;
 use crate::constants;
 use crate::error::Error;
@@ -97,7 +98,8 @@ impl LowLevelTransport {
                 config.get_wallet_password_bytes(),
             )?;
         }
-        let tls_config = resolver.get_tls_config()?;
+        let tls_config =
+            resolver.get_tls_config(config.server_chain_check().cloned())?;
         let tls_server_name: rustls::pki_types::ServerName =
             server_name.to_string().try_into().unwrap();
         let conn = rustls::ClientConnection::new(
@@ -262,12 +264,15 @@ struct OjdbcServerVerifier {
     inner: Arc<rustls::client::WebPkiServerVerifier>,
     /// DER of the `subject` and `subjectPublicKeyInfo` of every trust anchor.
     anchors: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The caller's check of the chain, asked first.
+    chain: Option<ChainCheck>,
 }
 
 impl OjdbcServerVerifier {
     fn new(
         roots: Arc<rustls::RootCertStore>,
         provider: Arc<CryptoProvider>,
+        chain: Option<ChainCheck>,
     ) -> Result<Self, Error> {
         let anchors = roots
             .roots
@@ -288,7 +293,11 @@ impl OjdbcServerVerifier {
                 "cannot build the certificate verifier: {e}"
             )))
         })?;
-        Ok(Self { inner, anchors })
+        Ok(Self {
+            inner,
+            anchors,
+            chain,
+        })
     }
 
     /// For an end entity that is a trust anchor itself: checks its validity
@@ -348,6 +357,9 @@ impl rustls::client::danger::ServerCertVerifier for OjdbcServerVerifier {
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error>
     {
         use rustls::CertificateError as C;
+        if let Some(check) = &self.chain {
+            (check.0)(end_entity, intermediates, now)?;
+        }
         match self.inner.verify_server_cert(
             end_entity,
             intermediates,
@@ -754,11 +766,15 @@ impl CustomClientCertResolver {
     }
 
     /// Returns the TLS configuration to use when connecting to the database.
-    fn get_tls_config(mut self) -> Result<TlsClientConfig, Error> {
+    fn get_tls_config(
+        mut self,
+        chain: Option<ChainCheck>,
+    ) -> Result<TlsClientConfig, Error> {
         let root_store = Arc::new(self.root_store.take().unwrap());
         let verifier = OjdbcServerVerifier::new(
             root_store,
             self.provider.clone(),
+            chain,
         )?;
         Ok(TlsClientConfig::builder_with_provider(self.provider.clone())
             .with_safe_default_protocol_versions()?

@@ -18,12 +18,15 @@
 //! Not ported: a `host\instance` name is resolved through the SQL Server Browser (UDP 1434) by the driver; here the
 //! driver's refusal text is returned without asking, as the Browser is never reachable in the oracle's runs.
 
+use std::sync::Arc;
+
 use tiberius::{AuthMethod, Config, EncryptionLevel};
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
 use super::url::Datasource;
 use crate::storage::postgres::Failure;
+use crate::trust_anchors::TrustAnchors;
 
 pub(crate) type Client = tiberius::Client<Compat<TcpStream>>;
 
@@ -281,8 +284,17 @@ async fn open_with(ds: &Datasource, wait: Option<std::time::Duration>) -> Result
         }
         // The driver matches names against DNS alternative names and the CN only (an IP alternative name never
         // matches), and a named store replaces the system roots.
-        config.match_names_as_jdbc();
-        if let Some(roots) = trust_store(ds, level.word())? {
+        let store = trust_store(ds, level.word())?;
+        let anchors = match &store {
+            Some(roots) => Arc::new(TrustAnchors::new(
+                roots.iter().cloned().map(Into::into).collect(),
+            )),
+            None => TrustAnchors::system().clone(),
+        };
+        config.verify_as_jdbc(tiberius::ChainCheck(Arc::new(
+            move |server, intermediates, now| anchors.check_server(server, intermediates, now),
+        )));
+        if let Some(roots) = store {
             let mut roots = roots.into_iter();
             if let Some(first) = roots.next() {
                 config.trust_only_cert_ca_bundle(first);
@@ -389,5 +401,26 @@ mod tests {
             jdbc_error_message(18456),
             "HHH000247: ErrorCode: 18456, SQLState: S0001"
         );
+    }
+
+    /// Whether a strict session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
+    async fn takes(name: &str) -> bool {
+        use crate::trust_anchors::tests::{fixture, tls_server};
+        let (port, server) = tls_server(name, Vec::new(), 0);
+        let url = format!(
+            "jdbc:sqlserver://localhost:{port};encrypt=strict;trustStore={};trustStorePassword=password",
+            fixture("trust.p12").display()
+        );
+        let ds = Datasource::parse(url, Some("sa".into()), Some("x".into())).unwrap();
+        // The server closes after the handshake.
+        assert!(open(&ds).await.is_err());
+        server.join().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_server_is_checked_against_the_certificates_that_may_issue() {
+        assert!(takes("by_ca.pem").await);
+        assert!(!takes("by_notca.pem").await);
+        assert!(!takes("by_pinned.pem").await);
     }
 }

@@ -35,3 +35,6 @@ Wired in by `[patch.crates-io]` in the root `Cargo.toml`. Drop the patch when up
   data whole (`raw_plugin_data`). mysql_common's `AuthSwitchRequest::plugin_data` drops a trailing 0x00 (the
   terminator of mysql_native_password's scramble), but MariaDB's nonce for those plugins is 32 random bytes with no
   terminator: one login in 256 signed 31 bytes and the server answered `Access denied`.
+- `CertPolicy::with_chain_check` / `ChainCheck` (`src/opts/mod.rs`, `src/io/tls/rustls_io.rs`): the caller's check of the
+  server's chain, asked before webpki, which does not ask whether a root certificate may issue (keyclaw:
+  `src/trust_anchors.rs`).

@@ -489,6 +489,9 @@ pub use self::queryable::transaction::IsolationLevel;
 #[cfg(any(feature = "rustls", feature = "native-tls-tls"))]
 pub use self::opts::ClientIdentity;
 
+#[cfg(feature = "rustls-tls")]
+pub use self::opts::ChainCheck;
+
 #[doc(inline)]
 pub use self::opts::{
     ChangeUserOpts, Opts, OptsBuilder, PathOrBuf, PoolConstraints, PoolOpts, SslOpts, UntrustedLeaf, CertPolicy, Validity,

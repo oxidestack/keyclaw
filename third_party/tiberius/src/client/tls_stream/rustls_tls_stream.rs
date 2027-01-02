@@ -1,7 +1,7 @@
 use super::certs;
 use crate::{
     client::{
-        config::{ClientCertSource, ClientCertificate, Config, RootSource},
+        config::{ChainCheck, ClientCertSource, ClientCertificate, Config, RootSource},
         TrustConfig,
     },
     error::IoErrorKind,
@@ -99,6 +99,7 @@ impl ServerCertVerifier for NoCertVerifier {
 #[derive(Debug)]
 struct JdbcNameVerifier {
     inner: Arc<tokio_rustls::rustls::client::WebPkiServerVerifier>,
+    chain: ChainCheck,
 }
 
 impl ServerCertVerifier for JdbcNameVerifier {
@@ -111,6 +112,7 @@ impl ServerCertVerifier for JdbcNameVerifier {
         now: UnixTime,
     ) -> Result<ServerCertVerified, RustlsError> {
         use tokio_rustls::rustls::CertificateError as C;
+        (self.chain.0)(end_entity, intermediates, now)?;
         match self.inner.verify_server_cert(
             end_entity,
             intermediates,
@@ -309,7 +311,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> TlsStream<S> {
             // Build the root store from the configured base source plus any
             // accumulated extra CAs, then validate against it.
             let store = build_trust_store(&config.trust)?;
-            if config.jdbc_names {
+            if let Some(chain) = config.jdbc_chain.clone() {
                 let inner = tokio_rustls::rustls::client::WebPkiServerVerifier::builder_with_provider(
                     Arc::new(store),
                     provider.clone(),
@@ -318,7 +320,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> TlsStream<S> {
                 .map_err(|e| crate::Error::Tls(e.to_string()))?;
                 builder
                     .dangerous()
-                    .with_custom_certificate_verifier(Arc::new(JdbcNameVerifier { inner }))
+                    .with_custom_certificate_verifier(Arc::new(JdbcNameVerifier { inner, chain }))
             } else {
                 builder.with_root_certificates(store)
             }

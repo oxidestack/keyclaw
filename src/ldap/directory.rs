@@ -43,10 +43,19 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// `LDAPUtil.shouldUseTruststoreSpi`: the truststore SPI serves `ldaps` and StartTLS connections unless `never`.
-    fn uses_truststore_spi(&self) -> bool {
-        let tls = self.start_tls || self.urls.join(" ").to_lowercase().contains("ldaps://");
-        tls && self.use_truststore_spi.as_deref() != Some("never")
+    fn tls(&self) -> bool {
+        self.start_tls || self.urls.join(" ").to_lowercase().contains("ldaps://")
+    }
+
+    /// The TLS set-up of an `ldaps` or StartTLS connection (`LDAPUtil.shouldUseTruststoreSpi`): the truststore SPI's
+    /// unless `never`, which leaves the JVM's default trust, the system certificate store.
+    fn tls_config(&self) -> Result<std::sync::Arc<rustls::ClientConfig>, Failure> {
+        if self.use_truststore_spi.as_deref() == Some("never") {
+            crate::outgoing::system_client_config()
+        } else {
+            crate::outgoing::trust().directory_client_config()
+        }
+        .map_err(Failure::Naming)
     }
 }
 
@@ -368,12 +377,8 @@ async fn connect_as(
         if settings.start_tls {
             conn_settings = conn_settings.set_starttls(true);
         }
-        // Without the truststore SPI the JVM's default trust applies: ldap3's own (the system certificate store).
-        if settings.uses_truststore_spi() {
-            let config = crate::outgoing::trust()
-                .directory_client_config()
-                .map_err(Failure::Naming)?;
-            conn_settings = conn_settings.set_config(config);
+        if settings.tls() {
+            conn_settings = conn_settings.set_config(settings.tls_config()?);
         }
         match LdapConnAsync::with_settings(conn_settings, url).await {
             Ok((conn, ldap)) => {
@@ -930,5 +935,52 @@ mod tests {
             e.handshake_causes("127.0.0.1", false)[1],
             "java.security.cert.CertificateException: No subject alternative names matching IP address 127.0.0.1 found"
         );
+    }
+
+    /// Without the truststore SPI a directory is checked against the system's trust roots that may issue.
+    #[test]
+    fn never_checks_against_the_system_roots_that_may_issue() {
+        // The roots are read once per process, so the connections run in one of their own.
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "--ignored",
+                "ldap::directory::tests::never_child",
+            ])
+            .env(
+                "SSL_CERT_FILE",
+                crate::trust_anchors::tests::fixture("trust.pem"),
+            )
+            .env_remove("SSL_CERT_DIR")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && out.contains("1 passed"), "{out}");
+    }
+
+    #[tokio::test]
+    #[ignore = "run by never_checks_against_the_system_roots_that_may_issue"]
+    async fn never_child() {
+        for (name, taken) in [
+            ("by_ca.pem", true),
+            ("pinned.pem", true),
+            ("by_notca.pem", false),
+            ("by_pinned.pem", false),
+        ] {
+            let (port, server) = crate::trust_anchors::tests::tls_server(name, Vec::new(), 0);
+            let settings = Settings {
+                urls: vec![format!("ldaps://localhost:{port}")],
+                bind: None,
+                connect_timeout: Some(Duration::from_secs(10)),
+                read_timeout: None,
+                start_tls: false,
+                use_truststore_spi: Some("never".into()),
+                binary: Vec::new(),
+                manage_dsa_it: false,
+            };
+            // The server closes after the handshake.
+            let _ = connect(&settings).await;
+            assert_eq!(server.join().unwrap(), taken, "{name}");
+        }
     }
 }

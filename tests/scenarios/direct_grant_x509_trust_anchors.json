@@ -1,0 +1,338 @@
+{
+ "note": "Which certificates of the truststore (truststore-paths, trust-anchors/trust.pem) the trust revalidation of ValidateX509CertificateUsername lets issue a client certificate, recorded from the oracle. The listener's own trust store holds every certificate presented, so each handshake passes. No user has the name a certificate gives: a trusted certificate answers invalid_grant, any other the reason. In order: pinned, pinned_expired, pinned_client, pinned_server, pinned_by_stranger, pinned_renewed, pinned_name, pinned_key, by_ca, by_root_v1, by_ca_expired, by_ca_nousage, by_ca_nosign, by_notca, by_notca_sent, by_notca_by_ca, by_notca_by_ca_sent, by_pinned, by_pinned_by_stranger, by_stranger, by_int_sent, by_int_nosign_sent, by_int_v1_sent (tests/fixtures/trust-anchors/README.md says what each is).",
+ "options": {
+  "args": [
+   "start-dev",
+   "--https-key-store-file=/opt/keycloak/conf/server.jks",
+   "--https-client-auth=request",
+   "--https-trust-store-file=/opt/keycloak/conf/listener.pem",
+   "--https-trust-store-password=password",
+   "--truststore-paths=/opt/keycloak/conf/trust.pem"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "files": {
+  "conf/server.jks": {
+   "fixture": "https/server.jks"
+  },
+  "conf/listener.pem": {
+   "fixture": "trust-anchors/presented.pem"
+  },
+  "conf/trust.pem": {
+   "fixture": "trust-anchors/trust.pem"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+  "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+  "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+  "\"(time|createdTimestamp)\":(?<masked>-?[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+ ],
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"anchors\", \"enabled\": true, \"authenticationFlows\": [{\"alias\": \"f-trust\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-trust\"}]}], \"authenticatorConfig\": [{\"alias\": \"cfg-trust\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Match SubjectDN using regular expression\", \"x509-cert-auth.regular-expression\": \"CN=(.*?)(?:,|$)\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.revalidate-certificate-enabled\": \"true\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/anchors/authentication/flows",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "f_trust": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-trust\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/anchors/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"c-trust\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_trust}}\"}}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_expired.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_server.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_by_stranger.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_renewed.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_name.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/pinned_key.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_ca.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_root_v1.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_ca_expired.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_ca_nousage.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_ca_nosign.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_notca.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_notca_sent.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_notca_by_ca.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_notca_by_ca_sent.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_pinned.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_pinned_by_stranger.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_stranger.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_int_sent.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_int_nosign_sent.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/anchors/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=c-trust&client_secret=secret&grant_type=password&username=&password=",
+   "client_certificate": "trust-anchors/by_int_v1_sent.pem"
+  }
+ ]
+}

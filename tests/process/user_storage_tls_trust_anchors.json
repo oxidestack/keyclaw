@@ -1,0 +1,84 @@
+{
+ "note": "ldaps and StartTLS to a directory whose certificate is signed by a certificate of the truststore that is not a CA (by_notca, tests/fixtures/trust-anchors/README.md): both searches fail. Why the path is refused is masked.",
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\"",
+  "\"(refresh_)?expires_in\":[0-9]+",
+  "\"scope\":\"[^\"]*\"",
+  "org\\.keycloak\\.storage\\.ldap\\.idm\\.query\\.internal\\.LDAPQuery@[0-9a-f]+",
+  "No subject alternative (DNS name matching \\S+|names matching IP address \\S+) found\\.?",
+  "hostname of the server '[^']*'",
+  "PKIX path (building|validation) failed: .*|sun\\.security\\.(validator\\.ValidatorException: TrustAnchor|provider\\.certpath\\.SunCertPathBuilderException: unable) .*"
+ ],
+ "files": {
+  "conf/truststores/trust.pem": {
+   "fixture": "trust-anchors/trust.pem"
+  }
+ },
+ "invocations": [
+  {
+   "args": [
+    "start-dev",
+    "--db=dev-mem"
+   ],
+   "env": {
+    "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+    "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+   },
+   "server": true,
+   "ldap": "ldap/default-users.ldif",
+   "ldap_key_store": "trust-anchors/ldap_by_notca.p12",
+   "steps": [
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/realms/master/protocol/openid-connect/token",
+     "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+     },
+     "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+     "capture": {
+      "token": "\"access_token\":\"([^\"]+)\""
+     }
+    },
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"id\": \"tlsanchors\", \"realm\": \"tlsanchors\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"tlsanchors-ldap\", \"name\": \"tlsanchors-ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldaps://{{ldap-host}}:{{ldap-tls-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"false\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"tlsanchors-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsanchors-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsanchors-firstName\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsanchors-lastName\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}}"
+    },
+    {
+     "port": "http",
+     "method": "GET",
+     "path": "/admin/realms/tlsanchors/users?search=foo",
+     "headers": {
+      "Authorization": "Bearer {{token}}"
+     }
+    },
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"id\": \"tlsanchorsstart\", \"realm\": \"tlsanchorsstart\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"tlsanchorsstart-ldap\", \"name\": \"tlsanchorsstart-ldap\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"false\"], \"pagination\": [\"false\"], \"startTls\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"tlsanchors-username-start\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsanchors-email-start\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsanchors-firstName-start\", \"name\": \"firstName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"tlsanchors-lastName-start\", \"name\": \"lastName\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}}"
+    },
+    {
+     "port": "http",
+     "method": "GET",
+     "path": "/admin/realms/tlsanchorsstart/users?search=foo",
+     "headers": {
+      "Authorization": "Bearer {{token}}"
+     }
+    }
+   ]
+  }
+ ]
+}
