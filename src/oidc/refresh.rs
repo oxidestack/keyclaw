@@ -466,6 +466,16 @@ async fn process<'a>(
     // `createClientAccessToken` from the client session context of the old token's scope.
     ctx.user_session_notes = stored.note_strings();
     ctx.client_session_notes = client_session.note_strings();
+    // `req-aud` (Keycloak 26.8.0): the audience a token exchange asked for keeps restricting what is refreshed, without
+    // the clients that are gone or disabled by now. The client scopes stay as the consent check read them.
+    if let Some(requested) = &token.requested_audience {
+        let clients: Vec<&Client> = requested
+            .iter()
+            .filter_map(|id| realm.any_client_by_client_id(id))
+            .filter(|c| c.enabled)
+            .collect();
+        ctx.restrict_token_audience(&clients);
+    }
     crate::stack::debug_boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline_requested = ctx.offline_requested();
     let issuer = client_session.note("iss").unwrap_or_default().to_owned();
@@ -544,16 +554,10 @@ async fn process<'a>(
             ..Claims::default()
         };
         super::mtls::bind_refresh(&mut refresh, &access);
-        // `REQUESTED_AUDIENCE_CLIENTS` is set after `validateToken` built the access token, so a refresh does not
-        // restrict its audience; the claim is only carried on (scenario `token_exchange_standard`).
-        if let Some(audience) = &token.requested_audience {
-            let known: Vec<&String> = audience
-                .iter()
-                .filter(|id| realm.any_client_by_client_id(id).is_some())
-                .collect();
+        if let Some(audience) = &ctx.requested_audience {
             refresh
                 .other
-                .insert("req-aud".into(), JValue::Json(json!(known)));
+                .insert("req-aud".into(), JValue::Json(json!(audience)));
         }
         if offline_token {
             // `generateRefreshToken(oldRefreshToken, clientSession)` rebuilds the client session context from the old

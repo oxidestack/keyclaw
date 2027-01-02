@@ -885,6 +885,14 @@ impl<'a> Context<'a> {
         sorted
     }
 
+    /// `isDisabledClient` (Keycloak 26.8.0): such a client's roles stay out of the token. A name that is no client's
+    /// is not disabled.
+    fn is_disabled_client(&self, client_id: &str) -> bool {
+        self.realm
+            .any_client_by_client_id(client_id)
+            .is_some_and(|c| !c.enabled)
+    }
+
     /// `RoleResolveUtil`: realm role names and client role names per client id (`HashSet`s upstream).
     fn resolved_roles(&self) -> (BTreeSet<String>, BTreeMap<String, BTreeSet<String>>) {
         let mut realm_roles = BTreeSet::new();
@@ -895,7 +903,7 @@ impl<'a> Context<'a> {
                     realm_roles.insert(role.name.clone());
                 }
                 Some(cid) => {
-                    let Some(app) = self.realm.any_client_by_id(cid) else {
+                    let Some(app) = self.realm.any_client_by_id(cid).filter(|c| c.enabled) else {
                         continue;
                     };
                     clients
@@ -1553,10 +1561,16 @@ pub fn apply_mappers(
             }
             // `AudienceProtocolMapper.setClaim`: the included client, else the custom audience.
             "oidc-audience-mapper" => {
-                if let Some(aud) = mapper
-                    .config("included.client.audience")
-                    .or(mapper.config("included.custom.audience"))
-                {
+                // Keycloak 26.8.0: an included client that is gone or disabled adds nothing.
+                let audience = match mapper.config("included.client.audience") {
+                    Some(id) => ctx
+                        .realm
+                        .any_client_by_client_id(id)
+                        .is_some_and(|c| c.enabled)
+                        .then_some(id),
+                    None => mapper.config("included.custom.audience"),
+                };
+                if let Some(aud) = audience {
                     claims.add_audience(aud);
                 }
             }
@@ -1582,10 +1596,12 @@ pub fn apply_mappers(
                 };
                 match parse_role(role) {
                     (Some(app), name) => {
-                        client_roles
-                            .entry(app.to_owned())
-                            .or_default()
-                            .insert(name.to_owned());
+                        if !ctx.is_disabled_client(app) {
+                            client_roles
+                                .entry(app.to_owned())
+                                .or_default()
+                                .insert(name.to_owned());
+                        }
                     }
                     (None, _) => {
                         realm_roles.insert(role.to_owned());
@@ -1610,10 +1626,12 @@ pub fn apply_mappers(
                 }
                 match parse_role(new_name) {
                     (Some(app), name) => {
-                        client_roles
-                            .entry(app.to_owned())
-                            .or_default()
-                            .insert(name.to_owned());
+                        if !ctx.is_disabled_client(app) {
+                            client_roles
+                                .entry(app.to_owned())
+                                .or_default()
+                                .insert(name.to_owned());
+                        }
                     }
                     (None, name) => {
                         realm_roles.insert(name.to_owned());
