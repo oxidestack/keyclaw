@@ -81,6 +81,9 @@ pub struct User {
     pub proxy_roles_error: Option<String>,
     /// Likewise for the group mappers and the user's groups.
     pub proxy_groups_error: Option<String>,
+    /// The values `getAttributeStream` answers for a root attribute that an `always.read.value.from.ldap` mapper reads
+    /// with several values; the field above holds the first.
+    pub proxy_values: Vec<(&'static str, Vec<String>)>,
 }
 
 impl User {
@@ -104,7 +107,10 @@ impl User {
     /// not aggregating; otherwise the first group (in `getGroupsStream` order) resolving to any values, or,
     /// aggregating, the user's and every group's values merged (a `HashSet` upstream, sorted here per the collection-order rule).
     pub fn resolve_attribute(&self, name: &str, aggregate: bool) -> Vec<Option<String>> {
-        let own = self.attribute_values(name);
+        let own = match self.proxy_values.iter().find(|(n, _)| *n == name) {
+            Some((_, values)) => values.iter().cloned().map(Some).collect(),
+            None => self.attribute_values(name),
+        };
         if !own.is_empty() && !aggregate {
             return own;
         }

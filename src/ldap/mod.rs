@@ -1384,13 +1384,28 @@ pub(crate) async fn proxy_imported(realm: &Realm, user: &mut User) {
     let Some(p) = provider(realm, link) else {
         return;
     };
-    if !mappers::proxies(&p) {
-        return;
-    }
     let Some(entry) = session::managed(&p.component.id, &user.id) else {
         return;
     };
-    mappers::proxy(&p, user, &entry).await;
+    // The import left the first of several values; the proxy's `getAttributeStream` answers them all.
+    p.read_all_values(user, &entry);
+    if mappers::proxies(&p) {
+        mappers::proxy(&p, user, &entry).await;
+    }
+}
+
+/// `getAttributeStream` of the same delegate for a root attribute: every value of the entry ([`User::proxy_values`]).
+fn read_values(user: &mut User, model: &str, ldap: &str, entry: &Entry) {
+    let Some(name) = ["username", "email", "firstName", "lastName"]
+        .into_iter()
+        .find(|n| model.eq_ignore_ascii_case(n))
+    else {
+        return;
+    };
+    user.proxy_values.retain(|(n, _)| *n != name);
+    if let Some(values) = entry.values(ldap).filter(|v| v.len() > 1) {
+        user.proxy_values.push((name, values.to_vec()));
+    }
 }
 
 /// `UserAttributeLDAPStorageMapper.proxy`'s delegate for `always.read.value.from.ldap`: the model attribute `model`
@@ -1398,6 +1413,7 @@ pub(crate) async fn proxy_imported(realm: &Realm, user: &mut User) {
 /// `getAttributes` for any other name; `username` shows the entry's value to the user profile).
 fn always_read(user: &mut User, model: &str, ldap: &str, entry: &Entry) {
     let first = entry.first(ldap).map(str::to_owned);
+    read_values(user, model, ldap, entry);
     // `Boolean.parseBoolean`.
     let boolean = |v: &Option<String>| v.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("true"));
     if model.eq_ignore_ascii_case("email") {
@@ -1760,8 +1776,9 @@ impl Provider<'_> {
             ..User::default()
         };
         session::set_managed(&self.component.id, &id, entry);
-        // The group and role mappers' `proxy` of the `InMemoryUserAdapter` (`LDAPStorageProvider.proxy`).
+        // The mappers' `proxy` of the `InMemoryUserAdapter` (`LDAPStorageProvider.proxy`).
         let mut user = user;
+        self.read_all_values(&mut user, entry);
         if mappers::proxies(self) {
             mappers::proxy(self, &mut user, entry).await;
         }
@@ -3417,6 +3434,21 @@ impl Provider<'_> {
             } = m
             {
                 always_read(user, &model, &ldap, &entry);
+            }
+        }
+    }
+
+    /// [`read_values`] of every `always.read.value.from.ldap` mapper.
+    fn read_all_values(&self, user: &mut User, entry: &Entry) {
+        for m in self.mappers() {
+            if let Mapping::Attribute {
+                model,
+                ldap,
+                always_read: true,
+                ..
+            } = m
+            {
+                read_values(user, &model, &ldap, entry);
             }
         }
     }

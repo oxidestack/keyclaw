@@ -928,6 +928,21 @@ fn factory_init_rank(line: &Value) -> Option<usize> {
         .position(|records| records.iter().any(|r| r.is_match(line)))
 }
 
+/// Sorts each run of consecutive `KC-SERVICES0046` records: one per claim mapper of a token, in the order of the
+/// oracle's `HashSet` of mapper models, which is not contract. Any other line ends a run.
+fn mapper_warning_order(lines: &mut [Value]) {
+    let mut start = 0;
+    while start < lines.len() {
+        let end = start
+            + lines[start..]
+                .iter()
+                .take_while(|l| l.as_str().is_some_and(|l| l.contains("KC-SERVICES0046: ")))
+                .count();
+        lines[start..end].sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        start = end + 1;
+    }
+}
+
 /// Puts each run of consecutive compared lines that are all [`FACTORY_INIT_RECORDS`] records in the table's factory
 /// order, keeping each factory's own records in the order printed (a stable sort by factory). Any other line ends a
 /// run and never moves.
@@ -3270,6 +3285,7 @@ fn compared_lines_in(
         drop_post_migration_jobs(&mut kept);
     }
     factory_init_order(&mut kept);
+    mapper_warning_order(&mut kept);
     post_migration_order(&mut kept);
     kept
 }
