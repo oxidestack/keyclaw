@@ -1,0 +1,134 @@
+//! Checks of the CIBA and device grants that follow a Keycloak version later than 26.5.3, which the oracle image cannot
+//! record: the scenarios `ciba_*` and `device_*` of `tests/fixtures/later-fixes/` run against keyclaw alone, and the
+//! steps with a `label` are asserted here.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+/// The answers of a fixture scenario's labelled steps.
+struct Answers(HashMap<String, Value>);
+
+impl Answers {
+    async fn of(name: &str) -> Answers {
+        let path = super::scenarios_dir()
+            .join("../fixtures/later-fixes")
+            .join(format!("{name}.json"));
+        let scenario: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let (started, http_bind) = super::self_url_options(&scenario, false);
+        // The server's home is named after it, and two tests may read one scenario at a time.
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        let home = format!("{name}_{}", RUNS.fetch_add(1, Ordering::Relaxed));
+        let target = super::start_rs(&home, &started, http_bind).await;
+        let run = super::run(name, &target, &scenario, None, None, None).await;
+        target.stop().await;
+        Answers(
+            scenario["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .zip(run.results)
+                .filter_map(|(step, result)| Some((step["label"].as_str()?.to_owned(), result)))
+                .collect(),
+        )
+    }
+
+    fn status(&self, label: &str) -> u64 {
+        self.0[label]["status"].as_u64().unwrap()
+    }
+
+    fn body(&self, label: &str) -> Value {
+        let text = self.0[label]["body"].as_str().unwrap_or_default();
+        serde_json::from_str(text).unwrap_or(Value::Null)
+    }
+
+    fn ok(&self, label: &str) -> Value {
+        assert_eq!(self.status(label), 200, "{label}: {}", self.0[label]);
+        self.body(label)
+    }
+
+    #[track_caller]
+    fn refused(&self, label: &str, status: u64, error: &str, description: &str) {
+        assert_eq!(self.status(label), status, "{label}: {}", self.0[label]);
+        assert_eq!(
+            self.body(label),
+            json!({ "error": error, "error_description": description }),
+            "{label}"
+        );
+    }
+
+    /// The authentication channel received no request.
+    #[track_caller]
+    fn nothing_sent(&self, label: &str) {
+        assert_eq!(self.status(label), 204, "{label}: {}", self.0[label]);
+    }
+
+    /// The `sub` of the access token in an answer.
+    fn subject(&self, label: &str) -> Value {
+        let answer = self.ok(label);
+        let token = answer["access_token"].as_str().unwrap_or_default();
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(token.split('.').nth(1).unwrap_or_default())
+            .unwrap();
+        serde_json::from_slice::<Value>(&payload).unwrap()["sub"].clone()
+    }
+}
+
+/// The user the requests name.
+const USER: &str = "11111111-1111-4111-8111-111111111111";
+
+/// Keycloak 26.8.2: the claims of an `auth_req_id` are no parameters of an authentication request.
+#[tokio::test(flavor = "multi_thread")]
+async fn ciba_parameters_named_as_claims_are_refused() {
+    let a = Answers::of("ciba_reserved_names").await;
+    for (label, name) in [
+        ("form-sub", "sub"),
+        ("form-aud", "aud"),
+        ("form-azp", "azp"),
+        ("form-iss", "iss"),
+        ("form-jti", "jti"),
+        ("form-exp", "exp"),
+        ("form-iat", "iat"),
+        ("form-nbf", "nbf"),
+        ("form-typ", "typ"),
+        ("form-auth_result_id", "auth_result_id"),
+        ("form-empty", "sub"),
+        ("form-duplicated", "sub"),
+    ] {
+        a.refused(
+            label,
+            400,
+            "invalid_request",
+            &format!(
+                "Reserved protocol claim '{name}' is not allowed as a CIBA request parameter."
+            ),
+        );
+    }
+    a.nothing_sent("form-channel");
+    // Any other parameter reaches the channel.
+    a.ok("form-other");
+    let sent = a.ok("form-other-channel")["request"].clone();
+    assert_eq!(sent["user_device"], "mobile", "{sent}");
+    assert_eq!(sent["SUB"], "x", "{sent}");
+    assert_eq!(a.subject("form-other-tokens"), USER);
+}
+
+/// Keycloak 26.8.2: a signed request object carries such claims for its own sake, and they stay with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn ciba_signed_request_claims_stay_with_the_request_object() {
+    let a = Answers::of("ciba_reserved_names").await;
+    a.ok("signed");
+    assert_eq!(
+        a.ok("signed-channel")["request"],
+        json!({
+            "scope": "openid",
+            "binding_message": "signed",
+            "login_hint": "first",
+            "is_consent_required": false,
+            "user_device": "mobile",
+        })
+    );
+    assert_eq!(a.subject("signed-tokens"), USER);
+}
