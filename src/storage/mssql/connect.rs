@@ -324,7 +324,9 @@ async fn open_with(ds: &Datasource, wait: Option<std::time::Duration>) -> Result
         }
     };
     tcp.set_nodelay(true).ok();
-    match tiberius::Client::connect(config, tcp.compat_write()).await {
+    #[expect(clippy::disallowed_methods, reason = "the one opener")]
+    let connected = tiberius::Client::connect(config, tcp.compat_write()).await;
+    match connected {
         Ok(client) => Ok(client),
         Err(tiberius::error::Error::Server(e)) => {
             log_jdbc_error(e.code());

@@ -8,3 +8,18 @@ disallowed-macros = [
     { path = "tracing::error", reason = "write the record through crate::logging" },
     { path = "tracing::event", reason = "write the record through crate::logging" },
 ]
+
+# A connection to a database is made in one place per vendor, which puts the URL's TLS settings in: nothing else calls a
+# driver's constructor. The opener says `#[expect(clippy::disallowed_methods)]`.
+disallowed-methods = [
+    { path = "mysql_async::Conn::new", reason = "open it with storage::mysql::connect::open" },
+    { path = "mysql_async::Conn::from_url", reason = "open it with storage::mysql::connect::open" },
+    { path = "mysql_async::Pool::new", reason = "open it with storage::mysql::connect::open" },
+    { path = "mysql_async::Pool::from_url", reason = "open it with storage::mysql::connect::open" },
+    { path = "oracledb::connect", reason = "open it with storage::oracle::connect::open_blocking" },
+    { path = "oracledb::create_pool", reason = "open it with storage::oracle::connect::open_blocking" },
+    { path = "tiberius::Client::connect", reason = "open it with storage::mssql::connect::open_with" },
+    { path = "tokio_postgres::connect", reason = "open it through storage::postgres::pool" },
+    { path = "tokio_postgres::Config::connect", reason = "open it through storage::postgres::pool" },
+    { path = "tokio_postgres::Config::connect_raw", reason = "open it through storage::postgres::pool" },
+]

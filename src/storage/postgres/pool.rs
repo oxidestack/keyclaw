@@ -224,6 +224,7 @@ impl PgjdbcConnect {
         pg_config: &tokio_postgres::Config,
     ) -> Result<(tokio_postgres::Client, tokio::task::JoinHandle<()>), tokio_postgres::Error> {
         let started = std::time::Instant::now();
+        #[expect(clippy::disallowed_methods, reason = "the one opener")]
         let (client, connection) = pg_config.connect(self.tls.clone()).await?;
         let took = started.elapsed().as_nanos() as u64;
         bump(&counters::CREATION_TOTAL_NANOS, took);
