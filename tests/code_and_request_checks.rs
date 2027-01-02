@@ -524,3 +524,99 @@ async fn the_clients_pkce_method_is_required_at_the_token_endpoint() {
         json!(["pkce", "pkce_verification_failed", mismatch])
     );
 }
+
+/// Serves `body` to every request, for a `request_uri`.
+async fn serve(body: String) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut head = [0; 4096];
+            let _ = stream.read(&mut head).await;
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    port
+}
+
+/// Keycloak 26.7.1 and 26.8.0 (`OIDCAdvancedRequestParamsTest.testJweWithUnsignedJsonShouldBeRejectedWhenSignatureRequired`),
+/// with the objects and the realm key of the scenario `request_object_jwe`.
+#[tokio::test]
+async fn an_encrypted_request_object_is_signed_when_the_client_names_an_algorithm() {
+    let scenario: Value = serde_json::from_str(include_str!("scenarios/request_object_jwe.json"))
+        .expect("the scenario");
+    let object = |step: usize| {
+        find(
+            scenario["steps"][step]["path"].as_str().unwrap(),
+            "[?&]request=([^&]+)",
+        )
+        .unwrap()
+    };
+    // JSON claims and an HS256 JWS, each encrypted for the realm key.
+    let (unsigned, signed) = (object(5), object(9));
+    let server = server("request", json!([client("test-app", json!({}))])).await;
+    let realm = server.admin("GET", "/checks", None).await;
+    let key = scenario["steps"][3]["body"]
+        .as_str()
+        .unwrap()
+        .replace("{{realmid}}", realm["id"].as_str().unwrap())
+        // The algorithm of both objects: later releases take a key for its own algorithm only.
+        .replace(r#"["RSA-OAEP"]"#, r#"["RSA-OAEP-256"]"#);
+    let key = serde_json::from_str(&key).unwrap();
+    server.admin("POST", "/checks/components", Some(&key)).await;
+
+    for algorithm in [None, Some("HS256"), Some("none")] {
+        if let Some(algorithm) = algorithm {
+            server
+                .set_attribute("test-app", "request.object.signature.alg", algorithm)
+                .await;
+        }
+        for (object, kind) in [(&unsigned, "unsigned"), (&signed, "signed")] {
+            let accepted = match algorithm {
+                None => true,
+                Some("HS256") => kind == "signed",
+                // No signature is asked for, and a signed object is of another algorithm.
+                Some(_) => kind == "unsigned",
+            };
+            let case = format!("{kind}, {algorithm:?}");
+
+            // By value.
+            let auth =
+                "/realms/checks/protocol/openid-connect/auth?client_id=test-app&response_type=code";
+            let page = Browser::new(&server)
+                .open("GET", &format!("{auth}&request={object}"), None)
+                .await;
+            assert_eq!(page.status, if accepted { 200 } else { 400 }, "{case}");
+            assert_eq!(page.body.contains("Invalid Request"), !accepted, "{case}");
+
+            // By reference.
+            let port = serve(object.clone()).await;
+            let uri = format!("http://127.0.0.1:{port}/object");
+            server.set_attribute("test-app", "request.uris", &uri).await;
+            let path = format!("{auth}&request_uri={}", form_encode(&uri));
+            let page = Browser::new(&server).open("GET", &path, None).await;
+            assert_eq!(page.status, if accepted { 200 } else { 400 }, "{case}");
+
+            // Pushed.
+            let pushed = server
+                .form(
+                    "/realms/checks/protocol/openid-connect/ext/par/request",
+                    &[
+                        ("client_id", "test-app"),
+                        ("client_secret", "secret"),
+                        ("request", object),
+                    ],
+                )
+                .await;
+            assert_eq!(pushed.status, if accepted { 201 } else { 400 }, "{case}");
+            if !accepted {
+                assert_eq!(pushed.json()["error"], "invalid_request_object", "{case}");
+            }
+        }
+    }
+}
