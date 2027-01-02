@@ -32,6 +32,9 @@ const STATUS_SUCCESS: &str = "urn:oasis:names:tc:SAML:2.0:status:Success";
 const NAMEID_FORMAT_EMAIL: &str = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress";
 /// `JBossSAMLURIConstants.SUBJECT_CONFIRMATION_BEARER`.
 const CONFIRMATION_BEARER: &str = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
+/// The `reason` of a refused condition in Keycloak 26.8.4's event.
+const CONDITIONS_NOT_VALID: &str =
+    "Assertion conditions are not valid (expired, not yet valid, or audience mismatch)";
 /// `Constants.AUTHENTICATION_EXPIRED_MESSAGE`.
 const AUTHENTICATION_EXPIRED: &str = "authentication_expired";
 /// `X500SAMLProfileConstants.EMAIL`.
@@ -112,15 +115,24 @@ pub struct Attribute {
     pub values: Vec<String>,
 }
 
+/// A `ConditionAbstractType`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Condition {
+    /// An `AudienceRestriction` and its audiences.
+    Audience(Vec<String>),
+    OneTimeUse,
+    ProxyRestriction,
+    /// One `ConditionsValidator` does not know (`INDETERMINATE`).
+    Unknown,
+}
+
 /// `ConditionsType`.
 #[derive(Clone, Debug, Default)]
 pub struct Conditions {
     pub not_before: Option<String>,
     pub not_on_or_after: Option<String>,
-    /// Each `AudienceRestriction`'s audiences.
-    pub audience_restrictions: Vec<Vec<String>>,
-    /// A condition `ConditionsValidator` does not know (`INDETERMINATE`).
-    pub unknown: bool,
+    /// In document order.
+    pub list: Vec<Condition>,
 }
 
 /// What `SubjectConfirmationDataValidator` reads of a `SubjectConfirmationDataType`.
@@ -408,24 +420,25 @@ fn assertion(n: Node) -> Assertion {
             in_response_to: attr(d, "InResponseTo"),
         })
         .collect();
-    let conditions = child(n, ASSERTION_NS, "Conditions").map(|c| {
-        let mut out = Conditions {
-            not_before: attr(c, "NotBefore"),
-            not_on_or_after: attr(c, "NotOnOrAfter"),
-            ..Conditions::default()
-        };
-        for cond in c.children().filter(Node::is_element) {
-            match (cond.tag_name().namespace(), cond.tag_name().name()) {
-                (Some(ASSERTION_NS), "AudienceRestriction") => out.audience_restrictions.push(
-                    children(cond, ASSERTION_NS, "Audience")
-                        .map(node_text)
-                        .collect(),
-                ),
-                (Some(ASSERTION_NS), "OneTimeUse" | "ProxyRestriction") => {}
-                _ => out.unknown = true,
-            }
-        }
-        out
+    let conditions = child(n, ASSERTION_NS, "Conditions").map(|c| Conditions {
+        not_before: attr(c, "NotBefore"),
+        not_on_or_after: attr(c, "NotOnOrAfter"),
+        list: c
+            .children()
+            .filter(Node::is_element)
+            .map(
+                |cond| match (cond.tag_name().namespace(), cond.tag_name().name()) {
+                    (Some(ASSERTION_NS), "AudienceRestriction") => Condition::Audience(
+                        children(cond, ASSERTION_NS, "Audience")
+                            .map(node_text)
+                            .collect(),
+                    ),
+                    (Some(ASSERTION_NS), "OneTimeUse") => Condition::OneTimeUse,
+                    (Some(ASSERTION_NS), "ProxyRestriction") => Condition::ProxyRestriction,
+                    _ => Condition::Unknown,
+                },
+            )
+            .collect(),
     });
     let authn = child(n, ASSERTION_NS, "AuthnStatement");
     let attributes = children(n, ASSERTION_NS, "AttributeStatement")
@@ -584,15 +597,18 @@ fn subject_confirmed(
 }
 
 /// `ConditionsValidator.isValid`: the validity window widened by the clock skew, then each condition (an audience
-/// restriction must name one of the allowed audiences; an unknown condition is not valid).
-fn conditions_valid(
+/// restriction must name one of the allowed audiences; an unknown condition is not valid). As in Keycloak 26.8.4 a
+/// `ProxyRestriction` is not valid where `reject_proxy_restriction`, nor beside another one. `Err` holds the event's
+/// `reason`, for the conditions 26.5.3 does not check.
+fn check_conditions(
     conditions: Option<&Conditions>,
     now: i64,
     skew_millis: i64,
     allowed: &[String],
-) -> bool {
+    reject_proxy_restriction: bool,
+) -> Result<(), Option<&'static str>> {
     let Some(c) = conditions else {
-        return true;
+        return Ok(());
     };
     if !window_valid(
         c.not_before.as_deref(),
@@ -600,16 +616,30 @@ fn conditions_valid(
         now,
         skew_millis,
     ) {
-        return false;
+        return Err(None);
     }
-    if c.unknown {
-        return false;
+    let mut proxy_restrictions = 0;
+    for condition in &c.list {
+        match condition {
+            Condition::Audience(audiences) => {
+                if !audiences
+                    .iter()
+                    .any(|aud| allowed.iter().any(|a| destination_valid(aud, Some(a))))
+                {
+                    return Err(None);
+                }
+            }
+            Condition::OneTimeUse => {}
+            Condition::ProxyRestriction => {
+                proxy_restrictions += 1;
+                if proxy_restrictions > 1 || reject_proxy_restriction {
+                    return Err(Some(CONDITIONS_NOT_VALID));
+                }
+            }
+            Condition::Unknown => return Err(None),
+        }
     }
-    c.audience_restrictions.iter().all(|audiences| {
-        audiences
-            .iter()
-            .any(|aud| allowed.iter().any(|a| destination_valid(aud, Some(a))))
-    })
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1358,20 +1388,23 @@ async fn logout_response(
     Ok(r)
 }
 
-/// A refusal of a login response: the `IDENTITY_PROVIDER_RESPONSE` event's error and the page's message.
+/// A refusal of a login response: the `IDENTITY_PROVIDER_RESPONSE` event's error and `reason`, and the page's message.
 struct Refusal {
     error: &'static str,
     message: &'static str,
+    reason: Option<String>,
 }
 
 impl Refusal {
     const INVALID_RESPONSE: Refusal = Refusal {
         error: "invalid_saml_response",
         message: "identityProviderInvalidResponseMessage",
+        reason: None,
     };
     const INVALID_REQUESTER: Refusal = Refusal {
         error: "invalid_saml_response",
         message: "invalidRequesterMessage",
+        reason: None,
     };
 }
 
@@ -1469,6 +1502,7 @@ async fn checked_assertion(
         return Err(Refused::Page(Refusal {
             error: "invalid_signature",
             message: "identityProviderInvalidSignatureMessage",
+            reason: None,
         }));
     }
     let id_decrypted;
@@ -1507,11 +1541,26 @@ async fn checked_assertion(
     if let Some(d) = &doc.destination {
         allowed.push(d.clone());
     }
-    if !conditions_valid(assertion.conditions.as_ref(), now, skew_millis, &allowed) {
-        log_error("Assertion expired.");
+    // `isProxyRestrictionValidationEnabled`: on unless it is switched off by this very value.
+    let reject_proxy_restriction = !idp
+        .config("proxyRestrictionValidation")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+    if let Err(reason) = check_conditions(
+        assertion.conditions.as_ref(),
+        now,
+        skew_millis,
+        &allowed,
+        reject_proxy_restriction,
+    ) {
+        log_error(if reason.is_some() {
+            "Assertion conditions are not valid."
+        } else {
+            "Assertion expired."
+        });
         return Err(Refused::Page(Refusal {
             error: "invalid_saml_response",
             message: "expiredCodeMessage",
+            reason: reason.map(str::to_owned),
         }));
     }
     Ok((assertion, principal))
@@ -1669,6 +1718,7 @@ async fn login_response(
                 Refused::Uncaught(cause) => return Err(cause),
             };
             ev.event("IDENTITY_PROVIDER_RESPONSE");
+            ev.detail("reason", refusal.reason.as_deref());
             ev.error(refusal.error);
             let message = if decrypting {
                 Refusal::INVALID_RESPONSE.message
@@ -2111,18 +2161,38 @@ mod tests {
         assert!(!in_response_to_valid(&r, Some("other")));
         assert!(subject_confirmed(&a, Some("req"), "http://sp/acs", 0, 0));
         assert!(!subject_confirmed(&a, Some("other"), "http://sp/acs", 0, 0));
-        assert!(conditions_valid(
-            a.conditions.as_ref(),
-            1_800_000_000_000,
-            0,
-            &["sp".to_owned()]
-        ));
-        assert!(!conditions_valid(
-            a.conditions.as_ref(),
-            1_800_000_000_000,
-            0,
-            &["other".to_owned()]
-        ));
+        let check = |audience: &str| {
+            check_conditions(
+                a.conditions.as_ref(),
+                1_800_000_000_000,
+                0,
+                &[audience.to_owned()],
+                true,
+            )
+        };
+        assert_eq!(check("sp"), Ok(()));
+        assert_eq!(check("other"), Err(None));
         assert!(parse("<x/>").is_none());
+    }
+
+    /// The proxy restriction cases of Keycloak 26.8.4's `ConditionsValidatorTest`.
+    #[test]
+    fn a_proxy_restriction_is_valid_only_alone_and_where_it_is_not_checked() {
+        let check = |list: &[Condition], reject: bool| {
+            let conditions = Conditions {
+                list: list.to_vec(),
+                ..Conditions::default()
+            };
+            check_conditions(Some(&conditions), 0, 0, &["sp".to_owned()], reject)
+        };
+        let proxy = Condition::ProxyRestriction;
+        let audience = Condition::Audience(vec!["sp".into()]);
+        let refused = Err(Some(CONDITIONS_NOT_VALID));
+        assert_eq!(check(&[], true), Ok(()));
+        assert_eq!(check(std::slice::from_ref(&proxy), true), refused);
+        assert_eq!(check(&[audience.clone(), proxy.clone()], true), refused);
+        assert_eq!(check(&[audience, proxy.clone()], false), Ok(()));
+        assert_eq!(check(&[proxy.clone(), proxy], false), refused);
+        assert_eq!(check(&[Condition::Unknown], false), Err(None));
     }
 }
