@@ -197,7 +197,7 @@ fn authn_request(root: Node) -> Option<AuthnRequest> {
         let name = child.tag_name();
         match (name.namespace(), name.name()) {
             (Some(SAML), "Issuer") => {
-                request.issuer = Some(child.text().unwrap_or("").trim().to_owned());
+                request.issuer = Some(node_text(child));
             }
             (Some(SAMLP), "NameIDPolicy") => {
                 request.name_id_policy_format = child.attribute("Format").map(str::to_owned);
@@ -206,7 +206,7 @@ fn authn_request(root: Node) -> Option<AuthnRequest> {
                 for id in child.children().filter(Node::is_element) {
                     let n = id.tag_name();
                     if n.namespace() == Some(SAML) && n.name() == "NameID" {
-                        request.subject_name_id = Some(id.text().unwrap_or("").trim().to_owned());
+                        request.subject_name_id = Some(node_text(id));
                     }
                 }
             }
@@ -239,17 +239,25 @@ fn logout_request(root: Node) -> Option<LogoutRequest> {
         let name = child.tag_name();
         match (name.namespace(), name.name()) {
             (Some(SAML), "Issuer") => {
-                request.issuer = Some(child.text().unwrap_or("").trim().to_owned());
+                request.issuer = Some(node_text(child));
             }
             (Some(SAMLP), "SessionIndex") => {
-                request
-                    .session_indexes
-                    .push(child.text().unwrap_or("").trim().to_owned());
+                request.session_indexes.push(node_text(child));
             }
             _ => {}
         }
     }
     Some(request)
+}
+
+/// `StaxParserUtil.getElementText`: the whole text of an element, whatever comments stand in it.
+pub fn node_text(n: Node) -> String {
+    n.descendants()
+        .filter(|d| d.is_text())
+        .filter_map(|d| d.text())
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 fn doc_has_signature(root: Node) -> bool {
@@ -313,6 +321,16 @@ mod tests {
         assert_eq!(mime_base64("not-base64!!").unwrap_err().is_empty(), false);
         assert!(mime_base64("AA=").is_err());
         assert!(mime_base64("A").is_err());
+    }
+
+    #[test]
+    fn a_value_is_the_whole_text_of_its_element() {
+        let logout = r#"<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="a" Version="2.0" IssueInstant="2026-11-09T10:00:00Z"><saml:Issuer> sp<!-- c -->.example</saml:Issuer><samlp:SessionIndex>a<!-- c -->b</samlp:SessionIndex></samlp:LogoutRequest>"#;
+        let Decoded::Logout(r) = parse(logout) else {
+            panic!("not a LogoutRequest")
+        };
+        assert_eq!(r.issuer.as_deref(), Some("sp.example"));
+        assert_eq!(r.session_indexes, ["ab"]);
     }
 
     #[test]

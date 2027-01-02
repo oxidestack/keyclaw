@@ -393,7 +393,7 @@ fn parse(body: &str) -> Parsed {
                     && n.tag_name().name() == name
                     && n.tag_name().namespace() == Some(ns)
             })
-            .map(|n| n.text().unwrap_or("").trim().to_owned())
+            .map(super::request::node_text)
     };
     Parsed::Resolve(Resolve {
         id: message.attribute("ID").map(str::to_owned),
