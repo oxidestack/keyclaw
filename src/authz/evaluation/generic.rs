@@ -81,15 +81,9 @@ impl Evaluator<'_> {
         if let Some(resource) = &perm.resource {
             policies.extend(snap.policies_of(&resource.id));
             if let Some(ty) = snap.resource_types.get(&resource.id) {
-                policies.extend(snap.policies.iter().filter(|p| {
-                    p.resource_type() == Some(ty.as_str()) && !p.associated.is_empty()
-                }));
+                policies.extend(snap.policies_of_type(ty));
                 if resource.owner != snap.server {
-                    for typed in snap
-                        .resources
-                        .iter()
-                        .filter(|r| snap.resource_types.get(&r.id) == Some(ty))
-                    {
+                    for typed in snap.resources_of_type(ty) {
                         policies.extend(snap.policies_of(&typed.id));
                     }
                 }
