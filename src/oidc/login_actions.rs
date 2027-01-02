@@ -305,7 +305,10 @@ async fn process(
                     // An authenticator left through try another way: `authenticate()` runs the flow from its top
                     // (the selector screen when one is displayed), whichever execution the request names.
                     from_top = challenged
-                        && state.note(browser::selection::SELECTOR_SCREEN).is_none()
+                        && !browser::selection::selector_shown(
+                            state.note(browser::selection::SELECTOR_SCREEN),
+                            tab.execution.as_deref().unwrap_or_default(),
+                        )
                         && browser::form_of(&flow, e).is_some();
                     if from_top {
                         let completed = completed_executions(&root.id, &tab.tab_id);
@@ -3170,7 +3173,7 @@ async fn select_authenticator(
         ..FormState::default()
     };
     if posted.first("tryAnotherWay").is_some() {
-        state.set_note(browser::selection::SELECTOR_SCREEN, "true");
+        state.set_note(browser::selection::SELECTOR_SCREEN, &current);
         required_actions::put_state(&root.id, &tab.tab_id, state);
     } else {
         let chosen = posted.first("authenticationExecution").unwrap_or_default();

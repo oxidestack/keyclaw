@@ -949,7 +949,7 @@ async fn drive(
         acted = Some(e.id.clone());
         if request.method == "POST" && posted.0.iter().any(|(k, _)| k == "tryAnotherWay") {
             // `processAction`: the user clicked on "try another way".
-            run.state.set_note(selection::SELECTOR_SCREEN, "true");
+            run.state.set_note(selection::SELECTOR_SCREEN, &e.id);
             let page = boxed(|| selection::screen(run, &e.id)).await?;
             let page = finish_challenge(run, page);
             save_tab(root, run.tab.clone());
@@ -1082,9 +1082,12 @@ async fn drive(
         // `continueAuthenticationAfterSuccessfulAction`.
         Some(id) => boxed(|| continue_after(run, flow, &id)).await?,
         None => {
-            // `processFlow`: a refresh of the selection page shows it again.
-            if run.state.note(selection::SELECTOR_SCREEN) == Some("true")
-                && let Some(last) = run.tab.execution.clone()
+            // `processFlow`: a refresh of the selection page shows it again, for the execution it was opened for.
+            if let Some(last) = run.tab.execution.clone()
+                && browser::selection::selector_shown(
+                    run.state.note(selection::SELECTOR_SCREEN),
+                    &last,
+                )
                 && find(flow, &last).is_some()
             {
                 let page = boxed(|| selection::screen(run, &last)).await?;
@@ -1092,6 +1095,7 @@ async fn drive(
                 save_tab(root, run.tab.clone());
                 return Ok(page);
             }
+            run.state.remove_note(selection::SELECTOR_SCREEN);
             boxed(|| walk(run, flow)).await?
         }
     };

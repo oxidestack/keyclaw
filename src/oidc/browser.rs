@@ -2785,7 +2785,7 @@ pub async fn form_page(
         .await
         {
             Ok((options, flow, stored)) => {
-                if tab_state.note(selection::SELECTOR_SCREEN).is_some() {
+                if selection::selector_shown(tab_state.note(selection::SELECTOR_SCREEN), &id) {
                     selector = Some(options.iter().map(|e| selection::view(e)).collect());
                 } else {
                     try_another_way = options.len() > 1;
@@ -2795,6 +2795,7 @@ pub async fn form_page(
                         marked.set_note(selection::STATUSES, statuses);
                     }
                     selection::mark_challenged(&mut marked, &flow, &id);
+                    marked.remove_note(selection::SELECTOR_SCREEN);
                     super::login_actions::required_actions::put_state(root_id, &tab.tab_id, marked);
                 }
             }

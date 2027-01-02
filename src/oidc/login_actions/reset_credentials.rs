@@ -72,6 +72,9 @@ const UNKNOWN_USER_EXCEPTION: &str =
 /// The error of an execution that threw an exception no catch handles (the text is in the run's `thrown`):
 /// `handleBrowserException`'s 400 page.
 const THROWN: &str = "thrown";
+/// `AuthenticationFlowException(INVALID_USER)`.
+const INVALID_USER_EXCEPTION: &str =
+    "org.keycloak.authentication.AuthenticationFlowException: INVALID_USER";
 const USER_CONFLICT_EXCEPTION: &str =
     "org.keycloak.authentication.AuthenticationFlowException: USER_CONFLICT";
 const IDP_REDIRECTOR: &str = "identity-provider-redirector";
@@ -1655,7 +1658,7 @@ impl Run<'_> {
             // before the authenticator's own action.
             if posted.first("tryAnotherWay").is_some() {
                 self.state
-                    .set_note(browser::selection::SELECTOR_SCREEN, "true");
+                    .set_note(browser::selection::SELECTOR_SCREEN, &id);
                 return boxed(|| self.challenge(&id, Vec::new())).await;
             }
             if let Some(chosen) = posted.first("authenticationExecution") {
@@ -1768,6 +1771,11 @@ impl Run<'_> {
                 Err(m) if m == UNKNOWN_USER_EXCEPTION => {
                     self.tab.execution = None;
                     return boxed(|| self.finish(Next::Failed, forwarded, event)).await;
+                }
+                // `context.failure(INVALID_USER)`.
+                Err(m) if m == INVALID_USER_EXCEPTION => {
+                    let next = lent_flow_exception("INVALID_USER");
+                    return boxed(|| self.finish(next, forwarded, event)).await;
                 }
                 // `setAutheticatedUser` throws inside the authenticator's action: the execution stays the tab's.
                 Err(m) if m == USER_CONFLICT_EXCEPTION => {
@@ -3734,10 +3742,13 @@ impl Run<'_> {
             // `ClickThroughAuthenticator.action`: `cancel` challenges again, anything else succeeds.
             CLICK_THROUGH => Ok(crate::providers::click_through::cancelled(posted).then(Vec::new)),
             SEND_EMAIL => {
-                // `ResetCredentialEmail.action`: the user's email is verified.
-                if let Some(user) = &mut self.user
-                    && !user.email_verified
-                {
+                // `ResetCredentialEmail.action`: only the user whose link was opened (`ACTION_TOKEN_USER_ID`) goes on,
+                // with a verified email; anyone else is `context.failure(INVALID_USER)` (Keycloak 26.8.4).
+                let opened = self.state.note(ACTION_TOKEN_USER);
+                let Some(user) = self.user.as_mut().filter(|u| opened == Some(&u.id)) else {
+                    return Err(INVALID_USER_EXCEPTION.into());
+                };
+                if !user.email_verified {
                     user.email_verified = true;
                     store::backend()
                         .execute(&[Write::Update {
@@ -4053,10 +4064,13 @@ impl Run<'_> {
         errors: Vec<FormMessage>,
     ) -> Result<Response, String> {
         let flow = crate::stack::debug_boxed(|| reset_flow(self.realm)).await?;
-        let selector = self
-            .state
-            .note(browser::selection::SELECTOR_SCREEN)
-            .is_some();
+        let selector = browser::selection::selector_shown(
+            self.state.note(browser::selection::SELECTOR_SCREEN),
+            id,
+        );
+        if !selector {
+            self.state.remove_note(browser::selection::SELECTOR_SCREEN);
+        }
         let page = match execution(&flow, id).and_then(|e| e.authenticator.as_deref()) {
             _ if selector => Page::SelectAuthenticator,
             _ if self.org_select.is_some() => Page::SelectOrganization,

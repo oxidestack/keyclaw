@@ -16,7 +16,8 @@ use crate::theme::login_forms::SelectionView;
 /// The executions whose status is `CHALLENGED` (keyclaw's own note; the other statuses are derived from the walk),
 /// space-separated: the executions that challenged last and have not succeeded, and the sub-flows above them.
 pub const CHALLENGED: &str = "BROWSER_FLOW_CHALLENGED";
-/// `AuthenticationProcessor.AUTHENTICATION_SELECTOR_SCREEN_DISPLAYED`: the next render of the flow is the select page.
+/// `AuthenticationProcessor.AUTHENTICATION_SELECTOR_SCREEN_DISPLAYED`: the execution whose next render is the select page
+/// ([`selector_shown`]).
 pub const SELECTOR_SCREEN: &str = "browser.auth.selector.screen.rendered";
 
 /// The other stored statuses (`AuthenticationSessionModel.ExecutionStatus`), as `id=STATUS` pairs, space-separated:
@@ -30,6 +31,12 @@ pub const SKIPPED: &str = "SKIPPED";
 
 /// `CredentialTypeMetadata.DEFAULT_ICON_CSS_CLASS`.
 const DEFAULT_ICON: &str = "kcAuthenticatorDefaultClass";
+
+/// Whether the select page is shown for the execution `id`: `note` is the tab's [`SELECTOR_SCREEN`], which names the
+/// execution the page was opened for (`DefaultAuthenticationFlow.processFlow` of Keycloak 26.8.4).
+pub fn selector_shown(note: Option<&str>, id: &str) -> bool {
+    note.is_some_and(|n| n.eq_ignore_ascii_case(id))
+}
 
 /// The stored statuses, `None` before any form of the tab was challenged.
 pub fn stored(state: &TabState) -> Option<Vec<&str>> {
@@ -442,7 +449,7 @@ pub fn selections<'f>(
     // that authenticator's selection list, which can sit in an alternative sub-flow (the password form under a
     // conditional sub-flow beside an OTP form): the challenge keeps that list (`setAuthenticationSelections`).
     // The select-authenticator page lists the current execution's own options (`createSelectAuthenticatorsScreen`).
-    if state.note(SELECTOR_SCREEN).is_some() {
+    if selector_shown(state.note(SELECTOR_SCREEN), id) {
         return options;
     }
     if let Some((above, e)) = path(flow, id)
@@ -560,5 +567,20 @@ pub fn view(e: &Execution) -> SelectionView {
         display_name: format!("{authenticator}-display-name"),
         help_text: format!("{authenticator}-help-text"),
         icon_css_class: DEFAULT_ICON.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::selector_shown;
+
+    /// The note names the execution the screen was opened for (Keycloak 26.8.4).
+    #[test]
+    fn the_selection_screen_is_of_the_execution_it_was_opened_for() {
+        assert!(selector_shown(Some("a1"), "a1"));
+        assert!(selector_shown(Some("A1"), "a1"));
+        assert!(!selector_shown(Some("a1"), "b2"));
+        assert!(!selector_shown(Some("true"), "a1"));
+        assert!(!selector_shown(None, "a1"));
     }
 }

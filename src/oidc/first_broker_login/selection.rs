@@ -17,7 +17,7 @@ use crate::theme::login_forms::{Page, SelectionView};
 /// The authenticators of the flow that were attempted (`ExecutionStatus.ATTEMPTED`; keyclaw's own note beside
 /// [`super::COMPLETED`]), space-separated.
 pub(super) const ATTEMPTED: &str = "FIRST_BROKER_LOGIN_ATTEMPTED";
-/// `AuthenticationProcessor.AUTHENTICATION_SELECTOR_SCREEN_DISPLAYED`.
+/// `AuthenticationProcessor.AUTHENTICATION_SELECTOR_SCREEN_DISPLAYED`: the execution the select page was opened for.
 pub(super) const SELECTOR_SCREEN: &str = "auth.selector.screen.rendered";
 
 fn attempted(run: &Run<'_>) -> Vec<String> {
