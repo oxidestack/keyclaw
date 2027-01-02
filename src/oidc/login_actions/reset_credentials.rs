@@ -2321,6 +2321,7 @@ impl Run<'_> {
                     }
                     crate::oidc::authorize::CookieAuth::Sso(sso) => (sso.user, true),
                 };
+                let user_id = user.id.clone();
                 // `Result.setUser`: another user already set is `USER_CONFLICT`.
                 self.select_user(user)?;
                 if !sso
@@ -2331,7 +2332,7 @@ impl Run<'_> {
                 {
                     return Ok(Some(Next::Attempted));
                 }
-                self.state.set_note(crate::oidc::acr::SSO_AUTH, "true");
+                self.state.set_note(crate::oidc::acr::SSO_AUTH, &user_id);
                 self.succeeded(&e.id);
             }
             // `IdentityProviderAuthenticator.authenticate`: no `kc_idp_hint` and no default provider: `attempted()`.

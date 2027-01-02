@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 const EMAIL_SENT: &str = "You should receive an email shortly with further instructions.";
 const INVALID_USER: &str = "Invalid username or password.";
+const DIFFERENT_USER: &str = "You are already authenticated as different user";
 
 fn smtp(sink: &common::smtp::Sink) -> Value {
     json!({"host": "127.0.0.1", "port": sink.port.to_string(), "from": "auth@example.org"})
@@ -574,5 +575,187 @@ async fn a_reset_for_nobody_sends_nothing_to_the_selected_user() {
             (links(&server, "alice").await, links(&server, "bruno").await),
             (0, 0)
         );
+    }
+}
+
+/// `OrganizationAuthenticationTest`: what the identity cookie established counts for
+/// the cookie's user only.
+#[tokio::test]
+async fn a_single_sign_on_is_its_users() {
+    let server = Server::start("sso-user").await;
+    server
+        .create_realm(&realm(
+            "login",
+            json!([user("alice"), user("bruno")]),
+            json!({
+                "organizationsEnabled": true,
+                "resetPasswordAllowed": true,
+                "organizations": [
+                    {"name": "One", "alias": "one", "domains": [{"name": "one.org"}],
+                     "members": [{"username": "alice"}, {"username": "bruno"}]},
+                    {"name": "Two", "alias": "two", "domains": [{"name": "two.org"}],
+                     "members": [{"username": "alice"}]},
+                ],
+            }),
+        ))
+        .await;
+    let mut browser = Browser::new(&server);
+    let first = browser.login("login", "&scope=openid").await;
+    let password = browser.submit(&first, &[("username", "alice")]).await;
+    let done = browser
+        .submit(&password, &[("password", "alice-password")])
+        .await;
+    assert_eq!(browser.username("login", &done).await, "alice");
+    let identity = browser.cookie("KEYCLOAK_IDENTITY");
+
+    browser.forget_cookies();
+    let name = browser.login("login", "&scope=openid+organization").await;
+    name.is(200, "login-login-username");
+    browser.set_cookie(identity);
+    let select = browser.open(&path(&name, "login", "restart")).await;
+    select.is(200, "login-select-organization");
+    browser.drop_cookie("KEYCLOAK_IDENTITY");
+    let reset = browser
+        .open(&path(&name, "login", "reset-credentials"))
+        .await;
+    let sent = browser.submit(&reset, &[("username", "nobody")]).await;
+    sent.is(200, "login-login").says(EMAIL_SENT);
+    let again = browser.open(&path(&name, "login", "authenticate")).await;
+    let answer = browser.submit(&again, &[("username", "bruno")]).await;
+    let logins = server.events("login", "LOGIN").await;
+    assert_eq!(logins.len(), 1, "{answer:#?}");
+    assert!(answer.location.is_none(), "{answer:#?}");
+}
+
+/// `AuthenticationProcessor.attachSession`: a login that ends in a browser where another user's session is active is
+/// refused and that session stays.
+#[tokio::test]
+async fn a_login_does_not_replace_another_users_session() {
+    let server = Server::start("another-session").await;
+    server
+        .create_realm(&realm(
+            "login",
+            json!([user("alice"), user("bruno")]),
+            json!({}),
+        ))
+        .await;
+    let mut browser = Browser::new(&server);
+    let one = browser.login("login", "").await;
+    let two = browser.login("login", "").await;
+    let done = browser
+        .submit(
+            &one,
+            &[("username", "alice"), ("password", "alice-password")],
+        )
+        .await;
+    done.code();
+    let refused = browser
+        .submit(
+            &two,
+            &[("username", "bruno"), ("password", "bruno-password")],
+        )
+        .await;
+    refused
+        .is(400, "login-error")
+        .says(DIFFERENT_USER)
+        .says("alice");
+    let errors = server.events("login", "LOGIN_ERROR").await;
+    assert_eq!(errors[0]["error"], "different_user_authenticated");
+    let alice = server.user("login", "alice").await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(errors[0]["details"]["existing_user"], json!(alice));
+    let sessions = server.get(&format!("/login/users/{alice}/sessions")).await;
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    assert_eq!(browser.username("login", &done).await, "alice");
+}
+
+/// `AuthCookieAndPasswordLoginTest.cookieAndPasswordLogin`: a flow that asks the single sign-on user for the password
+/// again goes on with that user's session.
+#[tokio::test]
+async fn the_same_user_signs_in_again_on_the_session() {
+    let server = Server::start("same-session").await;
+    server
+        .create_realm(&realm("login", json!([user("alice")]), json!({})))
+        .await;
+    let mut browser = Browser::new(&server);
+    let login = browser.login("login", "").await;
+    browser
+        .submit(
+            &login,
+            &[("username", "alice"), ("password", "alice-password")],
+        )
+        .await
+        .code();
+    let password = browser.login("login", "&prompt=login").await;
+    let done = browser
+        .submit(&password, &[("password", "alice-password")])
+        .await;
+    assert_eq!(browser.username("login", &done).await, "alice");
+    let alice = server.user("login", "alice").await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sessions = server.get(&format!("/login/users/{alice}/sessions")).await;
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+}
+
+/// The sessions of a consumer user.
+async fn sessions(server: &Server, name: &str) -> Vec<Value> {
+    let id = server.user("consumer", name).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sessions = server.get(&format!("/consumer/users/{id}/sessions")).await;
+    sessions.as_array().unwrap().clone()
+}
+
+/// `AuthenticationProcessor.attachSession`: a brokered login goes on with the session the browser's identity cookie
+/// names when that is the same user's, and is refused when it is another's.
+#[tokio::test]
+async fn a_brokered_login_is_attached_to_the_browsers_session() {
+    for name in ["alice", "bruno"] {
+        let server = Server::start(&format!("brokered-session-{name}")).await;
+        broker(&server, true, json!({}), json!({})).await;
+        let mut browser = Browser::new(&server);
+        let login = browser.login("consumer", "").await;
+        browser
+            .submit(
+                &login,
+                &[
+                    ("username", name),
+                    ("password", &format!("{name}-password")),
+                ],
+            )
+            .await
+            .code();
+        let before = sessions(&server, name).await;
+        assert_eq!(before.len(), 1);
+        let cookies =
+            ["KEYCLOAK_IDENTITY", "KEYCLOAK_SESSION"].map(|cookie| browser.cookie(cookie));
+        browser.forget_cookies();
+        let provider = browser.login("consumer", "&kc_idp_hint=kc").await;
+        for cookie in cookies {
+            browser.set_cookie(cookie);
+        }
+        let answer = browser
+            .submit(
+                &provider,
+                &[("username", "alice"), ("password", "alice-password")],
+            )
+            .await;
+        if name == "alice" {
+            assert_eq!(browser.username("consumer", &answer).await, "alice");
+        } else {
+            answer
+                .is(400, "login-error")
+                .says(DIFFERENT_USER)
+                .says("bruno");
+            assert!(sessions(&server, "alice").await.is_empty());
+        }
+        let after = sessions(&server, name).await;
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0]["id"], before[0]["id"]);
     }
 }

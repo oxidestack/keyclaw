@@ -961,7 +961,8 @@ async fn initial_challenge(
 /// `AuthenticatorUtil.isSSOAuthentication`: the cookie authenticator's `SSO_AUTH` auth note (an SSO login in an
 /// organization's scope, `CookieAuthenticator.isOrganizationContext`).
 fn is_sso_authentication(tab: &Tab) -> bool {
-    tab.state.note(super::acr::SSO_AUTH) == Some("true")
+    let user = tab.state.user_id.as_deref().unwrap_or_default();
+    super::acr::sso_authentication(tab.state.note(super::acr::SSO_AUTH), user) == Ok(true)
 }
 
 /// `CookieAuthenticator.isOrganizationContext`: organizations enabled and present, and an organization scope
@@ -1340,7 +1341,7 @@ pub async fn step(
     if let Some((user, sso)) = cookie_user {
         copy.state.user_id = Some(user.id.clone());
         if sso {
-            copy.state.set_note(super::acr::SSO_AUTH, "true");
+            copy.state.set_note(super::acr::SSO_AUTH, &user.id);
         }
     }
     let outcome = match posted {

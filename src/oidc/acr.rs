@@ -26,6 +26,20 @@ pub const FORCE_LEVEL_OF_AUTHENTICATION: &str = "force-level-of-authentication";
 /// `AuthenticationManager.SSO_AUTH`: the client session of a login by the identity cookie alone.
 pub const SSO_AUTH: &str = "SSO_AUTH";
 
+/// The user of a single sign-on is not the flow's (`USER_CONFLICT`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct UserConflict;
+
+/// `AuthenticatorUtil.isSSOAuthentication` of the authentication session: its `SSO_AUTH` auth note names the user the
+/// identity cookie authenticated, who has to be the flow's (`user_id`), as Keycloak 26.8.4 checks it.
+pub fn sso_authentication(note: Option<&str>, user_id: &str) -> Result<bool, UserConflict> {
+    match note.map(str::trim).filter(|n| !n.is_empty()) {
+        None => Ok(false),
+        Some(id) if id == user_id => Ok(true),
+        Some(_) => Err(UserConflict),
+    }
+}
+
 /// An `acr.loa.map` in its JSON order (Jackson reads a `Map` into a `LinkedHashMap`, and `mapLoaToAcr` keeps the first
 /// of equal levels).
 pub type LoaMap = Vec<(String, i64)>;
@@ -697,6 +711,19 @@ fn write_levels(map: &std::collections::BTreeMap<i64, i64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_single_sign_on_is_of_the_user_it_names() {
+        use super::{UserConflict, sso_authentication};
+        assert_eq!(sso_authentication(None, "alice"), Ok(false));
+        assert_eq!(sso_authentication(Some(" "), "alice"), Ok(false));
+        assert_eq!(sso_authentication(Some("alice"), "alice"), Ok(true));
+        assert_eq!(
+            sso_authentication(Some("alice"), "bruno"),
+            Err(UserConflict)
+        );
+        assert_eq!(sso_authentication(Some("true"), "alice"), Err(UserConflict));
+    }
+
     use super::*;
 
     fn store(now: i64, requested: i64) -> AcrStore {

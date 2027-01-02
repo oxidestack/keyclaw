@@ -436,7 +436,7 @@ pub async fn sso_required_action(
     let next = first_applicable_kc(realm, user, &state, tab, &[]);
     if next.is_some() {
         state.user_id = Some(user.id.clone());
-        state.set_note(SSO_AUTH, "true");
+        state.set_note(SSO_AUTH, &user.id);
     }
     put_state(root_id, &tab.tab_id, state);
     Ok(match next {
@@ -1209,13 +1209,15 @@ async fn finished<'h>(
         })
         .unwrap_or_default();
     // A login by the identity cookie (`SSO_AUTH`) ends as one: the SSO session, read from the cookie again.
-    let sso = match phase.state.note(SSO_AUTH) {
-        Some(_) => crate::stack::debug_boxed(|| {
+    let sso = match crate::oidc::acr::sso_authentication(phase.state.note(SSO_AUTH), &phase.user.id)
+    {
+        Ok(true) => crate::stack::debug_boxed(|| {
             crate::oidc::identity::authenticate(phase.request, phase.realm, &mut cookies)
         })
         .await?
         .filter(|s| s.user.id == phase.user.id),
-        None => None,
+        // Another user's is refused where the session is attached.
+        _ => None,
     };
     let authenticated = match sso {
         Some(sso) => Authenticated::Cookie {

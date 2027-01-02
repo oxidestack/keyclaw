@@ -1753,10 +1753,10 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     })
     .await?
     {
-        run.state.set_note(super::acr::SSO_AUTH, "true");
+        run.state.set_note(super::acr::SSO_AUTH, &sso.user.id);
         return Ok(Walked::NotSuccessful);
     }
-    run.state.set_note(super::acr::SSO_AUTH, "true");
+    run.state.set_note(super::acr::SSO_AUTH, &sso.user.id);
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }

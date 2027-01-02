@@ -3573,6 +3573,23 @@ pub async fn finish<'h>(
     .await
 }
 
+/// The user session a finished login is attached to, with its session of the client: the identity cookie's, else the
+/// one with the root authentication session's id.
+async fn session_to_attach(
+    request: &Request,
+    realm: &Realm,
+    root_id: &str,
+    client_id: &str,
+) -> Result<Option<StoredSession>, String> {
+    // The login's own cookies replace the identity cookie whatever this one is worth.
+    let mut unused = Cookies::new(request, realm);
+    let cookie =
+        crate::stack::debug_boxed(|| super::identity::authenticate(request, realm, &mut unused))
+            .await?;
+    let id = cookie.as_ref().map_or(root_id, |sso| &sso.session.id);
+    crate::stack::debug_boxed(|| session::load(id, false, client_id)).await
+}
+
 /// `Integer.parseInt(authSession.getClientNote(AUTH_TIME_BROKER))` of `finishedRequiredActions`: the `auth_time` the
 /// identity provider reported to a login with `passMaxAge`.
 fn broker_auth_time(tab: &AuthSession) -> Option<i64> {
@@ -3646,6 +3663,61 @@ pub async fn finish_with<'h>(
     let mut created = false;
     let (user, sid, state_checker, auth_time, remember) = match authenticated {
         Authenticated::Form { user, executions } => {
+            // `AuthenticatorUtil.isSSOAuthentication`: an SSO login (`SSO_AUTH`, the cookie's user in an organization's
+            // scope or with required actions) marks the client session and keeps the user session's `AUTH_TIME`
+            // (`AuthenticationManager.finishedRequiredActions`).
+            let Ok(sso) = acr::sso_authentication(tab_state.note(acr::SSO_AUTH), &user.id) else {
+                headers.cookies(cookies);
+                return Ok(unknown_user_page(
+                    request, realm, client, root_id, tab, headers, false, event,
+                )
+                .await);
+            };
+            // `attachSession` (Keycloak 26.8.4): the user session of the identity cookie, else the one the root
+            // authentication session names (a re-authentication of an SSO session: `prompt=login`, `max_age`).
+            let existing = crate::stack::debug_boxed(|| {
+                session_to_attach(request, realm, root_id, &client.id)
+            })
+            .await?;
+            let now_ms = crate::clock::current_time_millis();
+            let active = existing.as_ref().filter(|s| {
+                s.realm_id == realm.id && super::verify::is_session_valid(realm, s, now_ms)
+            });
+            // Another user's session is not this login's; a single sign-on needs the session it signed on with.
+            let refused = match active {
+                Some(s) if s.user_id != user.id => {
+                    match crate::stack::debug_boxed(|| crate::users::by_id(&s.user_id)).await? {
+                        Some(other) => {
+                            event.detail("existing_user", Some(&other.id));
+                            Some(other.username)
+                        }
+                        // `restartSession` of a session without its user.
+                        None => None,
+                    }
+                }
+                None if sso => Some(user.username.clone()),
+                _ => None,
+            };
+            if let Some(username) = refused {
+                event.error("different_user_authenticated");
+                headers.cookies(cookies);
+                let parameters = [username.as_str()];
+                return Ok(crate::stack::debug_boxed(|| {
+                    tab_error_page(
+                        request,
+                        realm,
+                        client,
+                        root_id,
+                        tab,
+                        headers,
+                        false,
+                        400,
+                        "differentUserAuthenticated",
+                        &parameters,
+                    )
+                })
+                .await);
+            }
             // `attachSession`: the `REMEMBER_ME` auth note makes a remember-me session.
             let remember = realm.column_bool("remember_me") && remember_me(root_id, &tab.tab_id);
             let completed = session::authenticators_completed(&executions, now);
@@ -3655,15 +3727,9 @@ pub async fn finish_with<'h>(
             if remember {
                 event.detail("remember_me", Some("true"));
             }
-            // `attachSession`: the user session the root authentication session names (a re-authentication of an
-            // SSO session: `prompt=login`, `max_age`) is the user's again, with a new `AUTH_TIME`
-            // (`redirectAfterSuccessfulFlow`); another user's is replaced.
-            let existing =
-                crate::stack::debug_boxed(|| session::load(root_id, false, &client.id)).await?;
+            // The session of the same user is attached with a new `AUTH_TIME` (`redirectAfterSuccessfulFlow`); one that
+            // is not valid any more is replaced.
             let mut writes = Vec::new();
-            // `AuthenticationManager.finishedRequiredActions`: an SSO login (`SSO_AUTH`, the cookie's user in an
-            // organization's scope) marks the client session and keeps the user session's `AUTH_TIME`.
-            let sso = tab_state.note(acr::SSO_AUTH) == Some("true");
             let mut client_notes = client_notes;
             if sso {
                 client_notes.insert(acr::SSO_AUTH.to_owned(), JValue::str("true"));
