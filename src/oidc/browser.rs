@@ -4,6 +4,7 @@
 //! (`AuthenticationManager.finishedRequiredActions` and `OIDCLoginProtocol.authenticated`: user and client
 //! sessions, the SSO cookies, the code and the redirect) and the answers' header layout.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,6 +16,7 @@ use super::authorize;
 use super::conditional_otp;
 use super::cookies::Cookies;
 use super::event::{EventBuilder, details};
+use super::redirect_params::{self, Parts};
 use super::session::{self, NewSession, StoredSession};
 use crate::http1::{Request, Response};
 use crate::json::{JMap, JValue};
@@ -189,22 +191,139 @@ pub fn form_encode(s: &str) -> String {
     out
 }
 
-/// `OIDCRedirectUriBuilder` for `query` and `fragment` response modes: the parameters appended to the redirect URI.
+/// `OIDCRedirectUriBuilder` for `query` and `fragment` response modes: the parameters in the redirect URI's query or
+/// fragment. Those of an answer that the redirect URI already carries are taken out of both first, as Keycloak 26.8.4
+/// does.
 pub fn redirect_with(redirect_uri: &str, fragment: bool, params: &[(&str, &str)]) -> String {
-    let encoded: Vec<String> = params
-        .iter()
-        .map(|(k, v)| format!("{k}={}", form_encode(v)))
-        .collect();
-    let joined = encoded.join("&");
-    if joined.is_empty() {
-        return redirect_uri.to_owned();
+    let mut uri = Parts::of(redirect_uri);
+    uri.remove(&redirect_params::RESPONSE_PARAMS);
+    if params.is_empty() {
+        return uri.to_string();
     }
-    if fragment {
-        let sep = if redirect_uri.contains('#') { "&" } else { "#" };
-        format!("{redirect_uri}{sep}{joined}")
+    let part = if fragment {
+        &mut uri.fragment
     } else {
-        let sep = if redirect_uri.contains('?') { "&" } else { "?" };
-        format!("{redirect_uri}{sep}{joined}")
+        &mut uri.query
+    };
+    let names: Vec<&str> = params.iter().map(|(name, _)| *name).collect();
+    let mut joined = part
+        .take()
+        .and_then(|p| redirect_params::without(p, &names))
+        .map(Cow::into_owned)
+        .unwrap_or_default();
+    for (name, value) in params {
+        if !joined.is_empty() {
+            joined.push('&');
+        }
+        joined.push_str(name);
+        joined.push('=');
+        joined.push_str(&form_encode(value));
+    }
+    *part = Some(Cow::Owned(joined));
+    uri.to_string()
+}
+
+#[cfg(test)]
+mod redirect_tests {
+    use super::redirect_with;
+
+    /// `OIDCRedirectUriBuilderTest` of Keycloak 26.8.4, whole addresses compared.
+    #[test]
+    fn an_answer_replaces_the_parameters_the_redirect_uri_carries() {
+        for (uri, fragment, params, expected) in [
+            (
+                "https://c/cb",
+                false,
+                &[("code", "a b"), ("state", "s")][..],
+                "https://c/cb?code=a+b&state=s",
+            ),
+            (
+                "https://c/cb?code=x&legit=keep",
+                false,
+                &[("code", "real")],
+                "https://c/cb?legit=keep&code=real",
+            ),
+            (
+                "https://c/cb?c%6Fde=x&legit=keep",
+                false,
+                &[("code", "real")],
+                "https://c/cb?legit=keep&code=real",
+            ),
+            (
+                "https://c/cb??code=x&legit=keep",
+                false,
+                &[("code", "real")],
+                "https://c/cb?legit=keep&code=real",
+            ),
+            (
+                "https://c/cb#state=x",
+                false,
+                &[("state", "real")],
+                "https://c/cb?state=real",
+            ),
+            (
+                "https://c/cb?tab=1#part",
+                false,
+                &[("code", "real")],
+                "https://c/cb?tab=1&code=real#part",
+            ),
+            (
+                "https://c/cb",
+                true,
+                &[("code", "real")],
+                "https://c/cb#code=real",
+            ),
+            (
+                "https://c/cb#",
+                true,
+                &[("code", "real")],
+                "https://c/cb#code=real",
+            ),
+            (
+                "https://c/cb#code=x&custom=keep",
+                true,
+                &[("code", "real")],
+                "https://c/cb#custom=keep&code=real",
+            ),
+            (
+                "https://c/cb#?code=x&custom=keep",
+                true,
+                &[("code", "real")],
+                "https://c/cb#custom=keep&code=real",
+            ),
+            (
+                "https://c/cb?code=x",
+                true,
+                &[("code", "real")],
+                "https://c/cb#code=real",
+            ),
+            (
+                "https://c/cb#not-before-policy=x",
+                true,
+                &[("not-before-policy", "0")],
+                "https://c/cb#not-before-policy=0",
+            ),
+            (
+                "https://c/cb?tab=1&code=x#state=x",
+                false,
+                &[],
+                "https://c/cb?tab=1",
+            ),
+            (
+                "https://c/cb?code=a&state=b&iss=c&access_token=d&id_token=e&response=f&session_state=g&legit=keep",
+                false,
+                &[],
+                "https://c/cb?legit=keep",
+            ),
+            (
+                "com.example.app:/cb",
+                false,
+                &[("code", "real")],
+                "com.example.app:/cb?code=real",
+            ),
+        ] {
+            assert_eq!(redirect_with(uri, fragment, params), expected, "{uri}");
+        }
     }
 }
 
