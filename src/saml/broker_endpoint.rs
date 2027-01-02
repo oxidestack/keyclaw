@@ -20,6 +20,7 @@ use roxmltree::{Document, Node};
 use serde_json::{Value, json};
 
 use super::Params;
+use super::request::node_text;
 use super::signature::Covers;
 use super::xml::{ASSERTION_NS, DSIG_NS, PROTOCOL_NS};
 use crate::http1::{Request, Response};
@@ -315,15 +316,6 @@ fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('"', "&quot;")
-}
-
-fn node_text(n: Node) -> String {
-    n.descendants()
-        .filter(|d| d.is_text())
-        .filter_map(|d| d.text())
-        .collect::<String>()
-        .trim()
-        .to_owned()
 }
 
 fn attr(n: Node, name: &str) -> Option<String> {

@@ -525,8 +525,7 @@ fn status_response(post: bool, value: &str) -> Result<Option<StatusResponse>, St
     let issuer = root
         .children()
         .find(|c| c.is_element() && c.tag_name().name() == "Issuer")
-        .and_then(|c| c.text())
-        .map(|t| t.trim().to_owned());
+        .map(super::request::node_text);
     let signed = root.descendants().any(|n| {
         n.is_element()
             && n.tag_name().name() == "Signature"
