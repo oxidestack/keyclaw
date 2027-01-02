@@ -987,6 +987,7 @@ pub const SET_VALUED: &[SetRule] = &[
             "ldap_mapper_proxy",
             "ldap_mapper_proxy_no_import",
             "ldap_mapper_uid",
+            "ldap_mappings_created_on_read",
         ],
         upstream: "role lists served from the realm cache: GET roles / clients/{id}/roles and the effective and available \
                    role mappings filter realm.getRolesStream() / client.getRolesStream(), RealmCacheSession \

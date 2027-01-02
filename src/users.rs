@@ -81,6 +81,12 @@ pub struct User {
     pub proxy_roles_error: Option<String>,
     /// Likewise for the group mappers and the user's groups.
     pub proxy_groups_error: Option<String>,
+    /// The roles the role mappers' `proxy` mapped the user to, as the realm model holds them now: the proxy may have
+    /// created one after the request took its realm.
+    pub directory_roles: Vec<crate::realm::model::Role>,
+    /// A directory role or group of the user is not in the database yet, the request not reading the mappings
+    /// (`ldap::session::leave_mappings_unread`).
+    pub mappings_unread: bool,
     /// The values `getAttributeStream` answers for a root attribute that an `always.read.value.from.ldap` mapper reads
     /// with several values; the field above holds the first.
     pub proxy_values: Vec<(&'static str, Vec<String>)>,

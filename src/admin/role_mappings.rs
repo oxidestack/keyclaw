@@ -122,11 +122,10 @@ async fn resolve_level(
     ids: &[String],
     client: Option<&str>,
 ) -> Result<Vec<RoleData>, String> {
-    roles::resolved(
-        target,
-        &roles::of_level(target, ids.iter().cloned(), client),
-    )
-    .await
+    // Reading the mappings may have created a directory role the request's realm does not hold yet.
+    let now = crate::realm::realm_by_id(&target.id);
+    let model = now.as_deref().unwrap_or(target);
+    roles::resolved(target, &roles::of_level(model, ids.iter().cloned(), client)).await
 }
 
 /// The owner's effective roles of the level `client` (`None`: the realm's), ordered by name: every role its direct and
