@@ -667,7 +667,8 @@ pub fn subject_dn(certificate: &[u8]) -> Option<String> {
     Some(rdns.join(", "))
 }
 
-/// An `xs:dateTime` (`[-]YYYY-MM-DDThh:mm:ss[.fff][Z|(+|-)hh:mm]`; no zone is UTC) as epoch milliseconds.
+/// An `xs:dateTime` (`[-]YYYY-MM-DDThh:mm:ss[.fff][Z|(+|-)hh:mm]`; no zone is UTC) as epoch milliseconds, up to the last
+/// one a `java.util.Date` has.
 fn parse_date_time(v: &str) -> Option<i64> {
     let (date, time) = v.split_once('T')?;
     let mut d = date.splitn(3, '-');
@@ -698,7 +699,7 @@ fn parse_date_time(v: &str) -> Option<i64> {
     }
     let sec: i64 = sec.parse().ok()?;
     let millis: i64 = format!("{frac:0<3}").get(..3)?.parse().ok()?;
-    if !(0..1_000_000).contains(&year)
+    if !(0..=292_278_994).contains(&year)
         || !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || !(0..=24).contains(&h)
@@ -715,7 +716,9 @@ fn parse_date_time(v: &str) -> Option<i64> {
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some(((days * 24 + h) * 60 + m - offset_minutes) * 60_000 + sec * 1000 + millis)
+    ((days * 24 + h) * 60 + m - offset_minutes)
+        .checked_mul(60_000)?
+        .checked_add(sec * 1000 + millis)
 }
 
 /// `buildKeyInfoElement(null, pem)` as the client installation builds it: no `KeyName`, the stored certificate text
@@ -1618,6 +1621,17 @@ mod tests {
             Some(1_575_953_335_500)
         );
         assert_eq!(parse_date_time("nope"), None);
+        // `new Date(Long.MAX_VALUE)`, and what is past it
+        assert_eq!(
+            parse_date_time("292278994-08-17T07:12:55.807Z"),
+            Some(i64::MAX)
+        );
+        assert_eq!(
+            parse_date_time("1000000-01-01T00:00:00Z"),
+            Some(31_494_784_780_800_000)
+        );
+        assert_eq!(parse_date_time("292278994-08-17T07:12:55.808Z"), None);
+        assert_eq!(parse_date_time("999999999999-01-01T00:00:00Z"), None);
         for valid in ["2019-12-10T05:48:55.5+01:00", "2019-12-10T04:48:55Z"] {
             for text in crate::crypto::damaged::variants(valid) {
                 let read = parse_date_time(&text);
