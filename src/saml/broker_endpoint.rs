@@ -622,14 +622,17 @@ impl Binding<'_> {
                 }
             }
         } else {
-            // `SamlProtocolUtils.verifyRedirectSignature(holder, getIDPKeyLocator(), uri, SAMLResponse)`: every failure
-            // inside, a key load's too, is the `VerificationException`.
+            // `SamlProtocolUtils.verifyRedirectSignature(holder, getIDPKeyLocator(), uri, SAMLResponse, ..)`: every
+            // failure inside, a key load's too, is the `VerificationException`.
             let locator = idp_locator(self.realm_id, idp)?;
-            let raw = self.request.target.split_once('?').map_or("", |(_, q)| q);
-            Ok(super::signature::verify_redirect_param(
-                raw,
-                "SAMLResponse",
-                Some(&doc.xml),
+            Ok(super::signature::verify_redirect(
+                super::encoded_query(self.request),
+                &super::signature::Redirect {
+                    param: "SAMLResponse",
+                    message: self.params.first("SAMLResponse").unwrap_or_default(),
+                    relay_state: self.params.first("RelayState"),
+                    xml: Some(&doc.xml),
+                },
                 &locator,
             )
             .err()
@@ -795,6 +798,17 @@ async fn execute(
     }
     if saml_request.is_none() && saml_response.is_none() && saml_art.is_none() {
         ev.event("LOGIN");
+        ev.error("invalid_request");
+        return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
+    }
+    // `RedirectBinding.basicChecks` of Keycloak 26.8.4.
+    if !post
+        && super::signature::repeated_redirect_parameter(
+            super::encoded_query(request).map(|(k, _)| k),
+        )
+        .is_some()
+    {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_request");
         return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
     }
@@ -1078,9 +1092,17 @@ async fn handle_saml_request(
                 }
             }
         } else {
-            let raw = request.target.split_once('?').map_or("", |(_, q)| q);
-            super::signature::verify_redirect_param(raw, "SAMLRequest", Some(&xml), &locator)
-                .is_ok()
+            super::signature::verify_redirect(
+                super::encoded_query(request),
+                &super::signature::Redirect {
+                    param: "SAMLRequest",
+                    message,
+                    relay_state: params.first("RelayState"),
+                    xml: Some(&xml),
+                },
+                &locator,
+            )
+            .is_ok()
         };
         if !valid {
             log_error("validation failed");

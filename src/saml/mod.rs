@@ -78,19 +78,30 @@ impl Params {
     }
 }
 
+fn url_decode(value: &str) -> String {
+    percent_decode(&value.replace('+', " "))
+}
+
+/// The parameters of a request's query in order, the name decoded and the value as received
+/// (`KeycloakUriInfo.getQueryParameters(false)` of Keycloak 26.8.4). [`query`] and the redirect binding's signature
+/// ([`signature::verify_redirect`]) both read the query through it, so a parameter has one name for both.
+fn encoded_query(request: &Request) -> impl Iterator<Item = (String, &str)> {
+    request
+        .target
+        .split_once('?')
+        .map_or("", |(_, q)| q)
+        .split(crate::realm::http::QUERY_SEPARATORS)
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            (url_decode(k), v)
+        })
+}
+
 fn query(request: &Request) -> Params {
-    let query = request.target.split_once('?').map_or("", |(_, q)| q);
     Params(
-        query
-            .split(crate::realm::http::QUERY_SEPARATORS)
-            .filter(|p| !p.is_empty())
-            .map(|p| {
-                let (k, v) = p.split_once('=').unwrap_or((p, ""));
-                (
-                    percent_decode(&k.replace('+', " ")),
-                    percent_decode(&v.replace('+', " ")),
-                )
-            })
+        encoded_query(request)
+            .map(|(k, v)| (k, url_decode(v)))
             .collect(),
     )
 }
@@ -290,6 +301,20 @@ async fn process(
             "invalidRequestMessage",
         )));
     }
+    // `RedirectBindingProtocol.basicChecks` of Keycloak 26.8.4.
+    if !post
+        && signature::repeated_redirect_parameter(encoded_query(request).map(|(k, _)| k)).is_some()
+    {
+        event.event("LOGIN");
+        event.error("invalid_request");
+        return Ok(Some(error_page(
+            request,
+            realm,
+            None,
+            post,
+            "invalidRequestMessage",
+        )));
+    }
     if let Some(artifact) = artifact {
         // `handleArtifact`: the message the SP's resolution service returns is handled as if the SP had
         // sent it over this request's binding.
@@ -384,9 +409,15 @@ async fn process(
                 Ok(c) => c,
                 Err(r) => return Ok(Some(r)),
             };
-            if let Some(refused) =
-                verify_client_signature(request, realm, client, saml_request, post, event)
-            {
+            if let Some(refused) = verify_client_signature(
+                request,
+                realm,
+                client,
+                saml_request,
+                params.first("RelayState"),
+                post,
+                event,
+            ) {
                 return Ok(Some(refused));
             }
             return boxed(|| {
@@ -409,9 +440,15 @@ async fn process(
         Ok(c) => c,
         Err(r) => return Ok(Some(r)),
     };
-    if let Some(refused) =
-        verify_client_signature(request, realm, client, saml_request, post, event)
-    {
+    if let Some(refused) = verify_client_signature(
+        request,
+        realm,
+        client,
+        saml_request,
+        params.first("RelayState"),
+        post,
+        event,
+    ) {
         return Ok(Some(refused));
     }
     // `isDestinationRequired() && destination == null && containsUnencryptedSignature`.
@@ -575,6 +612,7 @@ fn verify_client_signature(
     realm: &Realm,
     client: &Client,
     saml_request: &str,
+    relay_state: Option<&str>,
     post: bool,
     event: &mut EventBuilder,
 ) -> Option<Response> {
@@ -589,16 +627,23 @@ fn verify_client_signature(
                 let xml = String::from_utf8(bytes).map_err(|e| e.to_string())?;
                 signature::verify_document(&xml, &locator)
             } else {
-                let raw = request.target.split_once('?').map_or("", |(_, q)| q);
                 let xml = request::redirect_xml(saml_request);
+                let processed = signature::Redirect {
+                    param: "SAMLRequest",
+                    message: saml_request,
+                    relay_state,
+                    xml: xml.as_deref(),
+                };
                 // `verifyRedirectSignature` wraps every exception, a failed key load's too, in a
                 // `VerificationException`.
-                signature::verify_redirect(raw, xml.as_deref(), &locator).map_err(|f| match f {
-                    signature::Failure::Load(cause) => {
-                        signature::Failure::Invalid(format!("java.lang.RuntimeException: {cause}"))
-                    }
-                    invalid => invalid,
-                })
+                signature::verify_redirect(encoded_query(request), &processed, &locator).map_err(
+                    |f| match f {
+                        signature::Failure::Load(cause) => signature::Failure::Invalid(format!(
+                            "java.lang.RuntimeException: {cause}"
+                        )),
+                        invalid => invalid,
+                    },
+                )
             }
         });
     let cause = match verified {
