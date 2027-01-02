@@ -113,8 +113,11 @@ async fn process<'a>(
     // The code store drops an entry at its lifespan, so an expired code is gone as a used one is (`illegalCode`).
     let now_ms = now_millis();
     let now = crate::clock::seconds(now_ms);
-    let Some(data) = take(code_id).filter(|d| d.expiration >= now) else {
-        // A code used twice detaches the client session it was issued for.
+    // A code is good for the user session and the client it was issued for and for no others (Keycloak 26.8.0).
+    let Some(data) = take(code_id).filter(|d| {
+        d.expiration >= now && d.user_session_id == *sid && d.client_uuid == *client_uuid
+    }) else {
+        // An illegal code detaches the client session it names.
         if stored.as_ref().is_some_and(|s| s.client.is_some()) {
             store::backend()
                 .execute(&session::detach_client_session_writes(
@@ -126,10 +129,6 @@ async fn process<'a>(
         }
         return fail(event, "invalid_code", "Code not valid");
     };
-    // `OAuth2CodeParser.parseCode`: "Code ... is bound to a different session".
-    if data.user_session_id != *sid {
-        return fail(event, "invalid_code", "Code not valid");
-    }
     let Some(stored) = stored.filter(|s| s.client.is_some()) else {
         return fail(event, "user_session_not_found", "User session not found");
     };
