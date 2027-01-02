@@ -425,3 +425,47 @@ async fn a_code_is_redeemed_by_the_client_it_was_issued_for() {
     let code = browser.authorize("app", "").await.code();
     assert_eq!(server.redeem("app", &code, &[]).await.status, 200);
 }
+
+/// Keycloak 26.6.10 and 26.8.3 (`AuthorizationCodeTest.forgedCodeDoesNotDetachClientSessionOfAnotherClient`,
+/// `reusedCodeStillDetachesOwnClientSession`).
+#[tokio::test]
+async fn an_invalid_code_ends_only_the_senders_client_session() {
+    let server = server(
+        "detach",
+        json!([client("app", json!({})), client("other", json!({}))]),
+    )
+    .await;
+    let mut browser = Browser::new(&server);
+    let code = browser.login("app", "").await.code();
+    let tokens = server.redeem("app", &code, &[]).await;
+    let (_, rest) = code.split_once('.').unwrap();
+
+    for sent in [code.clone(), format!("unknown.{rest}")] {
+        server
+            .redeem("other", &sent, &[])
+            .await
+            .refused("Code not valid");
+        assert_eq!(
+            server.refusal().await,
+            json!(["other", "invalid_code", null])
+        );
+        assert_eq!(server.refresh("app", &tokens).await, 200, "{sent}");
+    }
+    server
+        .redeem("app", &code, &[])
+        .await
+        .refused("Code not valid");
+    assert_eq!(server.refresh("app", &tokens).await, 400);
+
+    // A code of another user session of the client is as invalid as a used one.
+    let code = browser.authorize("app", "").await.code();
+    let tokens = server.redeem("app", &code, &[]).await;
+    let (_, rest) = code.split_once('.').unwrap();
+    let second = Browser::new(&server).login("app", "").await.code();
+    let (id, _) = second.split_once('.').unwrap();
+    server
+        .redeem("app", &format!("{id}.{rest}"), &[])
+        .await
+        .refused("Code not valid");
+    assert_eq!(server.refresh("app", &tokens).await, 400);
+}
