@@ -60,7 +60,7 @@ const PATH: &str = "first-broker-login";
 /// The event type of `brokerLoginFlow`.
 const EVENT: &str = "IDENTITY_PROVIDER_FIRST_LOGIN";
 /// `AbstractIdpAuthenticator.FIRST_BROKER_LOGIN_SUCCESS`: the provider alias, once the flow has finished.
-const FIRST_BROKER_LOGIN_SUCCESS: &str = "FIRST_BROKER_LOGIN_SUCCESS";
+pub(crate) const FIRST_BROKER_LOGIN_SUCCESS: &str = "FIRST_BROKER_LOGIN_SUCCESS";
 /// `AbstractIdpAuthenticator.BROKER_REGISTERED_NEW_USER`.
 const BROKER_REGISTERED_NEW_USER: &str = "BROKER_REGISTERED_NEW_USER";
 /// `AbstractIdpAuthenticator.ENFORCE_UPDATE_PROFILE`.
@@ -466,6 +466,49 @@ impl FlowError {
     }
 }
 
+/// The value of a note that says a broker's flow is finished: the user it finished for, then the provider.
+fn finished_value(user_id: &str, alias: &str) -> String {
+    format!("{user_id} {alias}")
+}
+
+/// Marks a broker's flow finished (`note`) with the provider `alias` for the flow's user.
+pub(crate) fn set_finished(state: &mut TabState, note: &str, alias: &str) {
+    let value = finished_value(state.user_id.as_deref().unwrap_or_default(), alias);
+    state.set_note(note, &value);
+}
+
+/// Whether the broker's flow `note` stands for is finished with the provider `alias` for the user the flow has now: a
+/// flow finished for one user says nothing of another (the selected user of Keycloak 26.8.4 stays the same).
+pub(crate) fn is_finished(state: &TabState, note: &str, alias: &str) -> bool {
+    state
+        .user_id
+        .as_deref()
+        .is_some_and(|id| state.note(note) == Some(finished_value(id, alias).as_str()))
+}
+
+/// `AuthenticationProcessor.setAuthenticatedUser`: the flow's user from here on; another than the one it selected
+/// already is `USER_CONFLICT`.
+pub(super) fn select_user(run: &mut Run<'_>, id: String) -> Result<(), String> {
+    if run.state.has_other_user(&id) {
+        return Err(flow_exception(FlowError::UserConflict, ""));
+    }
+    run.state.user_id = Some(id);
+    Ok(())
+}
+
+/// `AuthenticationProcessor.resetFlow` of a broker's flow: no user, statuses, required actions or auth notes but the
+/// brokered identity, the organization and the flow path; the flow starts over.
+pub(super) fn reset_state(state: &mut TabState) {
+    let kept = [
+        super::broker::BROKERED_CONTEXT_NOTE,
+        super::organization::ORGANIZATION_ATTRIBUTE,
+        super::login_actions::session_checks::CURRENT_FLOW_PATH,
+    ];
+    state.user_id = None;
+    state.required_actions.clear();
+    state.notes.retain(|(k, _)| kept.contains(&k.as_str()));
+}
+
 /// What a flow exception's text ends with when a typed username's `ldap` import was refused for its email, the cause
 /// [`answer_exception`] reads.
 const LDAP_EMAIL_REFUSED: &str = ": a user was not imported from LDAP because email is in use";
@@ -817,6 +860,15 @@ async fn process_flow(
         *history = History::At(current.clone());
     }
     let mut state = required_actions::state(&root.id, &tab.tab_id);
+    if !action_request
+        && state.note(super::login_actions::reset_credentials::USER_CHOSEN) == Some("true")
+    {
+        // `IdpUsernamePasswordForm.resetFlow`: the user chosen for a password reset is not this flow's, which starts
+        // over without one (Keycloak 26.8.4).
+        reset_state(&mut state);
+        tab.execution = None;
+        tab.attempted_username = None;
+    }
     let Some(mut context) = read_context(&state) else {
         let message = "Not found serialized context in authenticationSession.";
         event.error(message);
@@ -949,7 +1001,7 @@ async fn drive(
         acted = Some(e.id.clone());
         if request.method == "POST" && posted.0.iter().any(|(k, _)| k == "tryAnotherWay") {
             // `processAction`: the user clicked on "try another way".
-            run.state.set_note(selection::SELECTOR_SCREEN, "true");
+            run.state.set_note(selection::SELECTOR_SCREEN, &e.id);
             let page = boxed(|| selection::screen(run, &e.id)).await?;
             let page = finish_challenge(run, page);
             save_tab(root, run.tab.clone());
@@ -1059,7 +1111,13 @@ async fn drive(
                     }
                 }
                 Some("reset-credentials-choose-user") => {
-                    if let Some(page) = boxed(|| identity_first::choose_action(run, e)).await? {
+                    let chosen = boxed(|| identity_first::choose_action(run, e)).await;
+                    if matches!(&chosen, Err(e) if *e == flow_exception(FlowError::UnknownUser, ""))
+                    {
+                        // The action succeeded, so the flow's own URL is the page's.
+                        *history = History::Flow;
+                    }
+                    if let Some(page) = chosen? {
                         let page = finish_challenge(run, page);
                         save_tab(root, run.tab.clone());
                         return Ok(page);
@@ -1082,9 +1140,12 @@ async fn drive(
         // `continueAuthenticationAfterSuccessfulAction`.
         Some(id) => boxed(|| continue_after(run, flow, &id)).await?,
         None => {
-            // `processFlow`: a refresh of the selection page shows it again.
-            if run.state.note(selection::SELECTOR_SCREEN) == Some("true")
-                && let Some(last) = run.tab.execution.clone()
+            // `processFlow`: a refresh of the selection page shows it again, for the execution it was opened for.
+            if let Some(last) = run.tab.execution.clone()
+                && browser::selection::selector_shown(
+                    run.state.note(selection::SELECTOR_SCREEN),
+                    &last,
+                )
                 && find(flow, &last).is_some()
             {
                 let page = boxed(|| selection::screen(run, &last)).await?;
@@ -1092,6 +1153,7 @@ async fn drive(
                 save_tab(root, run.tab.clone());
                 return Ok(page);
             }
+            run.state.remove_note(selection::SELECTOR_SCREEN);
             boxed(|| walk(run, flow)).await?
         }
     };
@@ -1111,7 +1173,7 @@ async fn drive(
         }
         Walked::Successful => {
             // `authenticationComplete`: the flag, then `redirectToAfterBrokerLoginEndpoint` with a new code.
-            run.state.set_note(FIRST_BROKER_LOGIN_SUCCESS, alias);
+            set_finished(run.state, FIRST_BROKER_LOGIN_SUCCESS, alias);
             run.state.remove_note(COMPLETED);
             run.state.remove_note(selection::ATTEMPTED);
             run.state.remove_note(CHALLENGED);
@@ -1626,15 +1688,7 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
         return Ok(Walked::NotSuccessful);
     };
     // `setUser` before `requireReauthentication`: a conflict throws first.
-    if run
-        .state
-        .user_id
-        .as_ref()
-        .is_some_and(|id| *id != sso.user.id)
-    {
-        return Err(flow_exception(FlowError::UserConflict, ""));
-    }
-    run.state.user_id = Some(sso.user.id.clone());
+    select_user(run, sso.user.id.clone())?;
     let auth_time = sso
         .session
         .notes
@@ -1699,10 +1753,10 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     })
     .await?
     {
-        run.state.set_note(super::acr::SSO_AUTH, "true");
+        run.state.set_note(super::acr::SSO_AUTH, &sso.user.id);
         return Ok(Walked::NotSuccessful);
     }
-    run.state.set_note(super::acr::SSO_AUTH, "true");
+    run.state.set_note(super::acr::SSO_AUTH, &sso.user.id);
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }
@@ -1725,10 +1779,7 @@ async fn pass_through(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String
     let Some(user) = named else {
         return Err(flow_exception(FlowError::UnknownUser, ""));
     };
-    if run.state.user_id.as_ref().is_some_and(|id| *id != user.id) {
-        return Err(flow_exception(FlowError::UserConflict, ""));
-    }
-    run.state.user_id = Some(user.id);
+    select_user(run, user.id)?;
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }
@@ -2396,7 +2447,7 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
             crate::providers::custom_storage::dummy_put(&name, &realm.id, &id);
         }
     }
-    run.state.user_id = Some(id);
+    select_user(run, id)?;
     run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
@@ -2445,7 +2496,7 @@ fn create_transient_user(
             .required_actions
             .push("UPDATE_PASSWORD".to_owned());
     }
-    run.state.user_id = Some(light.user.id.clone());
+    select_user(run, light.user.id.clone())?;
     crate::lightweight::put_pending(&light);
     run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
     mark_completed(run.state, &e.id);
@@ -2651,7 +2702,7 @@ pub(crate) async fn resume_after_nested(
     let alias = read_context(&state).map(|c| c.alias()).ok_or(
         "java.lang.NullPointerException: the first broker login context of the tab is gone",
     )?;
-    state.set_note(FIRST_BROKER_LOGIN_SUCCESS, &alias);
+    set_finished(&mut state, FIRST_BROKER_LOGIN_SUCCESS, &alias);
     boxed(|| {
         after_with(
             request,
@@ -2706,7 +2757,7 @@ async fn after_with(
     event
         .detail("identity_provider", Some(&alias))
         .detail("identity_provider_identity", broker_username.as_deref());
-    if state.note(FIRST_BROKER_LOGIN_SUCCESS) != Some(alias.as_str()) {
+    if !is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, &alias) {
         return Ok(failure(
             event,
             "Invalid request. Not found the flag that first-broker-login flow was finished",
@@ -3197,4 +3248,41 @@ fn no_cache(mut r: Response) -> Response {
             .insert(at, ("Cache-Control", "no-cache".to_owned()));
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The selected user of a flow does not change (Keycloak 26.8.4), so what the flow finished is that user's.
+    #[test]
+    fn a_finished_broker_flow_is_its_users() {
+        let mut state = TabState::default();
+        state.user_id = Some("alice".into());
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+        set_finished(&mut state, FIRST_BROKER_LOGIN_SUCCESS, "acme");
+        assert!(is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "other"));
+        state.user_id = Some("bruno".into());
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+        state.user_id = None;
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+    }
+
+    #[test]
+    fn a_reset_flow_keeps_the_brokered_identity_alone() {
+        let mut state = TabState::default();
+        state.user_id = Some("alice".into());
+        state.set_note(super::super::broker::BROKERED_CONTEXT_NOTE, "{}");
+        state.set_note(FIRST_BROKER_LOGIN_SUCCESS, "alice acme");
+        state.set_note(COMPLETED, "step");
+        reset_state(&mut state);
+        assert_eq!(state.user_id, None);
+        assert_eq!(
+            state.note(super::super::broker::BROKERED_CONTEXT_NOTE),
+            Some("{}")
+        );
+        assert_eq!(state.note(FIRST_BROKER_LOGIN_SUCCESS), None);
+        assert_eq!(state.note(COMPLETED), None);
+    }
 }

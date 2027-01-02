@@ -1877,6 +1877,9 @@ pub(super) async fn user_by_federated_identity(
     }
 }
 
+/// `AuthenticationSessionUtils.validateUserChange`'s exception.
+pub(super) const CHANGED_USER: &str = "java.lang.IllegalStateException: The selected authentication session user cannot change without resetting authentication";
+
 /// `validateUser`'s refusal: a disabled user, or one the brute force protector disabled temporarily.
 pub(super) fn user_disabled_error(realm: &Realm, user: &User) -> Option<&'static str> {
     if !user.enabled {
@@ -1990,6 +1993,19 @@ async fn authenticated(
             )
         })
         .await);
+    }
+    // `setAuthenticatedUser`: the identity is another user's than the one the flow selected (Keycloak 26.8.4 refuses
+    // the change, which fails the provider's endpoint).
+    if required_actions::state(&root.id, &tab.tab_id).has_other_user(&user.id) {
+        log_callback_failure(CHANGED_USER);
+        save_untouched(&mut root, tab);
+        return Ok(login_failure(
+            request,
+            realm,
+            Some(client),
+            "identityProviderUnexpectedErrorMessage",
+            event,
+        ));
     }
     // `updateFederatedIdentity`: the sync mode's updates of the user.
     let mut mapper_notes: Vec<(String, String)>;

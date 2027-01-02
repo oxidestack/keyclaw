@@ -133,7 +133,7 @@ pub(super) async fn duplicate(
     };
     // `runIfUserVerified`: the account link was confirmed in another browser, so the existing user, no sub-flow.
     if super::verified::take(&info.user_id, &run.context.alias()) {
-        run.state.user_id = Some(info.user_id);
+        super::select_user(run, info.user_id)?;
         super::mark_completed(run.state, &e.id);
         return Ok(Some(Walked::Successful));
     }
@@ -215,7 +215,7 @@ pub(super) async fn detect(
 /// `IdpAutoLinkAuthenticator.authenticateImpl`: the existing user is the flow's and the execution succeeds.
 pub(super) async fn auto_link(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     let user = crate::stack::debug_boxed(|| existing_user(run)).await??;
-    run.state.user_id = Some(user.id);
+    super::select_user(run, user.id)?;
     mark_completed(run.state, &e.id);
     Ok(Walked::Successful)
 }
@@ -329,16 +329,7 @@ pub(super) fn confirm_link_action(
         Some("updateProfile") => {
             // `AuthenticationProcessor.resetFlow`: the execution statuses, the user and the auth notes go; the
             // listener saves the brokered context again and enforces the review page.
-            run.state.remove_note(super::COMPLETED);
-            run.state.remove_note(super::selection::ATTEMPTED);
-            run.state.remove_note(super::CHALLENGED);
-            run.state.remove_note(EXISTING_USER_INFO);
-            run.state.remove_note(USERNAME_CHANGED);
-            run.state.remove_note(EMAIL_CHANGED);
-            run.state.remove_note(super::BROKER_REGISTERED_NEW_USER);
-            run.state.remove_note(PASSWORD_VALIDATED);
-            run.state.remove_note(super::override_link::OVERRIDE_LINK);
-            run.state.user_id = None;
+            super::reset_state(run.state);
             run.state.set_note(super::ENFORCE_UPDATE_PROFILE, "true");
             run.tab.execution = None;
             Ok(ConfirmAction::Reset)
@@ -378,7 +369,7 @@ pub(super) async fn email_verification(run: &mut Run<'_>, e: &Execution) -> Resu
     let user = crate::stack::debug_boxed(|| existing_user(run)).await??;
     if run.state.note(VERIFY_ACCOUNT_IDP_USERNAME) == broker_username.as_deref() {
         // "User '%s' confirmed that wants to link with identity provider '%s' ." (debug)
-        run.state.user_id = Some(user.id);
+        super::select_user(run, user.id)?;
         mark_completed(run.state, &e.id);
         return Ok(Walked::Successful);
     }
@@ -749,7 +740,7 @@ pub(super) async fn password_action(
     let existing = crate::stack::debug_boxed(|| existing_user(run)).await?.ok();
     let (field, message) = match crate::stack::debug_boxed(|| validate(run, &posted)).await? {
         Ok(user) => {
-            run.state.user_id = Some(user.id);
+            super::select_user(run, user.id)?;
             mark_completed(run.state, &e.id);
             return Ok(None);
         }
@@ -784,10 +775,21 @@ async fn passkey_action(
     posted: &Params,
 ) -> Result<Option<Challenge>, String> {
     use crate::oidc::login_actions::passkeys;
-    attempted_typed_username(run, posted);
+    let selected = crate::stack::debug_boxed(|| flow_user(run)).await?;
+    let had_user = selected.is_some();
+    if !had_user {
+        attempted_typed_username(run, posted);
+    }
     let tab_state = run.state.clone();
     let outcome = crate::stack::debug_boxed(|| {
-        passkeys::action(run.request, run.realm, &tab_state, posted, run.event)
+        passkeys::action(
+            run.request,
+            run.realm,
+            &tab_state,
+            posted,
+            run.event,
+            selected,
+        )
     })
     .await?;
     // The challenge note the assertion was checked against is spent.
@@ -813,6 +815,7 @@ async fn passkey_action(
     };
     let typed = user
         .as_ref()
+        .filter(|_| !had_user)
         .and_then(|_| posted.first("username"))
         .map(|u| u.trim().to_owned());
     let attributes = crate::stack::debug_boxed(|| conditional_ui(run, user.as_ref())).await?;
@@ -952,16 +955,14 @@ fn set_passkey_user(run: &mut Run<'_>, user: &User) -> Result<(), String> {
             .detail("username", Some(&user.username));
         return Err(flow_exception(FlowError::UserDisabled, ""));
     }
-    run.state.user_id = Some(user.id.clone());
-    Ok(())
+    super::select_user(run, user.id.clone())
 }
 
 /// A refused assertion of a context that has a user: `processor.logFailure`; `validateUser` had set the context's
 /// user before the assertion failed.
 async fn failed_passkey_user(run: &mut Run<'_>, user: &User) -> Result<(), String> {
     attack_detection::failed_login_after(run.realm, run.request, &user.id, run.event).await?;
-    run.state.user_id = Some(user.id.clone());
-    Ok(())
+    super::select_user(run, user.id.clone())
 }
 
 /// `WebAuthnConditionalUIAuthenticator.isPasskeysEnabled`: the feature and the realm's passwordless policy.
@@ -1185,6 +1186,9 @@ pub(super) async fn lookup_user(
             return Ok(Err(("global", "usernameExistsMessage")));
         }
     };
+    if run.state.has_other_user(&user.id) {
+        return Err(flow_exception(FlowError::UserConflict, ""));
+    }
     if crate::stack::debug_boxed(|| crate::admin::users::read_only(realm, &user)).await? {
         user.enabled = false;
     }

@@ -261,20 +261,21 @@ fn exists_message(field: crate::users::Duplicate) -> &'static str {
 }
 
 /// `WebAuthnPasswordlessAuthenticator.action` for a post that [`posted`] recognised (the passkey form of the
-/// username/password form: no user in the flow yet).
+/// username/password form), with the flow's user when it has one.
 pub async fn action(
     request: &Request,
     realm: &Realm,
     state: &TabState,
     posted: &Params,
     event: &mut EventBuilder,
+    context_user: Option<User>,
 ) -> Result<Action, String> {
-    passwordless_action(request, realm, state, posted, event, None).await
+    passwordless_action(request, realm, state, posted, event, context_user).await
 }
 
 /// `WebAuthnPasswordlessAuthenticator.action` (after its `cancel` check) with the flow's user (`context.getUser()`),
-/// when one is set: a username typed next to the assertion is the flow's user (`UsernameForm.validateUser`); without
-/// one the form must name a user handle.
+/// when one is set: only without one is a username typed next to the assertion looked up, and its user the flow's
+/// (`UsernameForm.validateUser`; the order is Keycloak 26.8.4's); without a username the form must name a user handle.
 pub async fn passwordless_action(
     request: &Request,
     realm: &Realm,
@@ -285,7 +286,9 @@ pub async fn passwordless_action(
 ) -> Result<Action, String> {
     let mut flow_user: Option<User> = context_user;
     let username = posted.first("username").map(str::trim).unwrap_or_default();
-    if !username.is_empty() {
+    if !username.is_empty() && flow_user.is_some() {
+        // The selected user is the one the assertion has to be of.
+    } else if !username.is_empty() {
         event.detail(details::USERNAME, Some(username));
         // `getUser`'s `catch (ModelDuplicateException)`: an `ldap` import's duplicate is logged, then
         // `setDuplicateUserChallenge` (by the exception's field).

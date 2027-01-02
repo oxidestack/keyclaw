@@ -126,7 +126,7 @@ pub(super) async fn username_action(
     let posted = Params(crate::oidc::form(run.request));
     let failed = match crate::stack::debug_boxed(|| validate_user(run, &posted)).await? {
         Ok(user) => {
-            run.state.user_id = Some(user.id);
+            super::select_user(run, user.id)?;
             mark_completed(run.state, &e.id);
             return Ok(None);
         }
@@ -205,7 +205,7 @@ pub(super) async fn choose_authenticate(
             Ok(user) => user,
             Err(failure) => return Err(failure),
         };
-        run.state.user_id = Some(user.id);
+        super::select_user(run, user.id)?;
         let response = crate::stack::debug_boxed(|| choose_page(run, e, None)).await?;
         return Ok(Walked::Challenge(Challenge {
             execution: e.id.clone(),
@@ -221,7 +221,7 @@ pub(super) async fn choose_authenticate(
     run.set_cookies.extend(cookies.into_headers());
     if let Some(sso) = sso {
         run.tab.attempted_username = Some(sso.user.username.clone());
-        set_user(run, sso.user)?;
+        super::select_user(run, sso.user.id)?;
         mark_completed(run.state, &e.id);
         return Ok(Walked::Successful);
     }
@@ -230,15 +230,6 @@ pub(super) async fn choose_authenticate(
         execution: e.id.clone(),
         response,
     }))
-}
-
-/// `setUser`: another user than the flow's so far is `USER_CONFLICT`.
-fn set_user(run: &mut Run<'_>, user: User) -> Result<(), String> {
-    if run.state.user_id.as_ref().is_some_and(|id| *id != user.id) {
-        return Err(flow_exception(FlowError::UserConflict, ""));
-    }
-    run.state.user_id = Some(user.id);
-    Ok(())
 }
 
 /// `createPasswordReset`: `login-reset-password.ftl`; `error` is the field and message of a failed post.
@@ -317,23 +308,33 @@ pub(super) async fn choose_action(
         };
     }
     run.tab.attempted_username = Some(username.clone());
+    let selected = run.state.user_id.is_some();
     match user {
         None => {
             run.event.send_copy(|c| {
                 c.detail("username", Some(&username));
                 c.error("user_not_found");
             });
-            run.state.user_id = None;
+            no_user(selected)?;
         }
         Some(u) if !u.enabled => {
             run.event.send_copy(|c| {
                 c.detail("username", Some(&username)).user(Some(&u.id));
                 c.error("user_disabled");
             });
-            run.state.user_id = None;
+            no_user(selected)?;
         }
-        Some(u) => set_user(run, u)?,
+        Some(u) => super::select_user(run, u.id)?,
     }
     mark_completed(run.state, &e.id);
     Ok(None)
+}
+
+/// A username that names no usable user: the execution succeeds without one, but a user the flow selected already is
+/// not cleared, and the flow ends here as one that named nobody.
+fn no_user(selected: bool) -> Result<(), String> {
+    if selected {
+        return Err(flow_exception(FlowError::UnknownUser, ""));
+    }
+    Ok(())
 }

@@ -72,8 +72,13 @@ const UNKNOWN_USER_EXCEPTION: &str =
 /// The error of an execution that threw an exception no catch handles (the text is in the run's `thrown`):
 /// `handleBrowserException`'s 400 page.
 const THROWN: &str = "thrown";
+/// `AuthenticationFlowException(INVALID_USER)`.
+const INVALID_USER_EXCEPTION: &str =
+    "org.keycloak.authentication.AuthenticationFlowException: INVALID_USER";
 const USER_CONFLICT_EXCEPTION: &str =
     "org.keycloak.authentication.AuthenticationFlowException: USER_CONFLICT";
+/// `forkWithSuccessMessage(EMAIL_SENT)` of an action.
+const FORK_EMAIL_SENT: &str = "fork: email sent";
 const IDP_REDIRECTOR: &str = "identity-provider-redirector";
 const HTTP_BASIC: &str = "http-basic-authenticator";
 const X509_USERNAME: &str = "auth-x509-client-username-form";
@@ -115,11 +120,13 @@ const REMOVE_ONE: &str = "Remove one";
 const REMOVE_ALL: &str = "Remove all";
 /// `JpaUserCredentialStore.PRIORITY_DIFFERENCE`.
 const PRIORITY_DIFFERENCE: i64 = 10;
-/// `AbstractIdpAuthenticator.EXISTING_USER_INFO`, `FIRST_BROKER_LOGIN_SUCCESS`.
+/// `AbstractIdpAuthenticator.EXISTING_USER_INFO`.
 const EXISTING_USER_INFO: &str = "EXISTING_USER_INFO";
-const FIRST_BROKER_LOGIN_SUCCESS: &str = "FIRST_BROKER_LOGIN_SUCCESS";
 /// `SystemClientUtil.SYSTEM_CLIENT_ID`.
 const SYSTEM_CLIENT: &str = "_system";
+/// `ResetCredentialChooseUser.RESET_CREDENTIAL_USER_CHOSEN`: the flow's user is the one a password reset was asked for,
+/// which no other flow goes on with (Keycloak 26.8.4).
+pub const USER_CHOSEN: &str = "RESET_CREDENTIAL_USER_CHOSEN";
 /// `AuthenticationProcessor.FORKED_FROM`.
 pub const FORKED_FROM: &str = "FORKED_FROM";
 /// `DefaultActionTokenKey.ACTION_TOKEN_USER_ID`.
@@ -1568,6 +1575,16 @@ impl Run<'_> {
         browser::selection::unmark_challenged(&mut self.state, id);
     }
 
+    /// `setAuthenticatedUser`: the flow's user from here on; another than the one it selected already is
+    /// `USER_CONFLICT`.
+    fn select_user(&mut self, user: User) -> Result<(), String> {
+        if self.state.has_other_user(&user.id) {
+            return Err(USER_CONFLICT_EXCEPTION.into());
+        }
+        self.set_user(Some(user));
+        Ok(())
+    }
+
     fn set_user(&mut self, user: Option<User>) {
         self.state.user_id = user.as_ref().map(|u| u.id.clone());
         self.user = user;
@@ -1655,7 +1672,7 @@ impl Run<'_> {
             // before the authenticator's own action.
             if posted.first("tryAnotherWay").is_some() {
                 self.state
-                    .set_note(browser::selection::SELECTOR_SCREEN, "true");
+                    .set_note(browser::selection::SELECTOR_SCREEN, &id);
                 return boxed(|| self.challenge(&id, Vec::new())).await;
             }
             if let Some(chosen) = posted.first("authenticationExecution") {
@@ -1692,7 +1709,11 @@ impl Run<'_> {
                     })
                     .await);
                 };
-                let next = match boxed(|| self.leaf(next, event)).await? {
+                let ran = match boxed(|| self.leaf(next, event)).await {
+                    Err(e) if e == USER_CONFLICT_EXCEPTION => Some(Next::Failed),
+                    other => other?,
+                };
+                let next = match ran {
                     Some(next) if !matches!(next, Next::Attempted) => next,
                     _ => {
                         self.tab.execution = None;
@@ -1769,9 +1790,17 @@ impl Run<'_> {
                     self.tab.execution = None;
                     return boxed(|| self.finish(Next::Failed, forwarded, event)).await;
                 }
+                // `context.failure(INVALID_USER)`.
+                Err(m) if m == INVALID_USER_EXCEPTION => {
+                    let next = lent_flow_exception("INVALID_USER");
+                    return boxed(|| self.finish(next, forwarded, event)).await;
+                }
                 // `setAutheticatedUser` throws inside the authenticator's action: the execution stays the tab's.
                 Err(m) if m == USER_CONFLICT_EXCEPTION => {
                     return boxed(|| self.finish(Next::Failed, forwarded, event)).await;
+                }
+                Err(m) if m == FORK_EMAIL_SENT => {
+                    return boxed(|| self.finish(Next::Fork(EMAIL_SENT), forwarded, event)).await;
                 }
                 Err(m) if m == THROWN => {
                     let exception = self.thrown.take().unwrap_or_default();
@@ -1968,6 +1997,7 @@ impl Run<'_> {
         crate::stack::debug_boxed(|| self.prepare()).await?;
         let level = match crate::stack::debug_boxed(|| self.level(flow, event)).await {
             Err(e) if e == RUNTIME_EXCEPTION => return Ok(Next::UnknownAuthenticator),
+            Err(e) if e == USER_CONFLICT_EXCEPTION => return Ok(Next::Failed),
             other => other?,
         };
         Ok(match level {
@@ -2291,14 +2321,9 @@ impl Run<'_> {
                     }
                     crate::oidc::authorize::CookieAuth::Sso(sso) => (sso.user, true),
                 };
+                let user_id = user.id.clone();
                 // `Result.setUser`: another user already set is `USER_CONFLICT`.
-                if self.user.as_ref().is_some_and(|u| u.id != user.id) {
-                    return Err(
-                        "org.keycloak.authentication.AuthenticationFlowException: USER_CONFLICT"
-                            .into(),
-                    );
-                }
-                self.set_user(Some(user));
+                self.select_user(user)?;
                 if !sso
                     || crate::stack::debug_boxed(|| {
                         crate::oidc::organization::is_organization_context(self.realm, &self.tab)
@@ -2307,7 +2332,7 @@ impl Run<'_> {
                 {
                     return Ok(Some(Next::Attempted));
                 }
-                self.state.set_note(crate::oidc::acr::SSO_AUTH, "true");
+                self.state.set_note(crate::oidc::acr::SSO_AUTH, &user_id);
                 self.succeeded(&e.id);
             }
             // `IdentityProviderAuthenticator.authenticate`: no `kc_idp_hint` and no default provider: `attempted()`.
@@ -2402,7 +2427,7 @@ impl Run<'_> {
                 match user.filter(|u| u.enabled) {
                     Some(u) => {
                         self.tab.attempted_username = Some(username);
-                        self.set_user(Some(u));
+                        self.select_user(u)?;
                         self.succeeded(&e.id);
                     }
                     None => return Ok(Some(Next::DirectGrantFailure)),
@@ -2566,7 +2591,7 @@ impl Run<'_> {
                 let Some(user) = found else {
                     return Ok(Some(Next::Failed));
                 };
-                self.set_user(Some(user));
+                self.select_user(user)?;
                 self.succeeded(&e.id);
             }
             // The test providers' `ErrorEventAuthenticator`: an error event of the fake user at once, then `success`.
@@ -2738,7 +2763,7 @@ impl Run<'_> {
             event.error("user_disabled");
             return Ok(Some(Next::BasicFailure));
         }
-        self.set_user(Some(user));
+        self.select_user(user)?;
         Ok(None)
     }
 
@@ -3503,7 +3528,6 @@ impl Run<'_> {
             user
         } else {
             // `getUserFromForm`.
-            self.set_user(None);
             let username = posted.first("username").unwrap_or_default();
             if username.is_empty() {
                 event.error("user_not_found");
@@ -3525,15 +3549,15 @@ impl Run<'_> {
                 }
             }
         };
+        if self.state.has_other_user(&user.id) {
+            return Err(USER_CONFLICT_EXCEPTION.into());
+        }
         if with_password {
             let failed = crate::stack::debug_boxed(|| {
                 self.validate_password(&user, posted, event, default_message)
             })
             .await?;
             if failed.is_some() {
-                if !set_before {
-                    self.set_user(None);
-                }
                 return Ok(failed);
             }
         }
@@ -3554,7 +3578,7 @@ impl Run<'_> {
             event.detail("remember_me", Some("true"));
         }
         browser::set_remember_me(&self.root.id, &self.tab.tab_id, remember);
-        self.set_user(Some(user));
+        self.select_user(user)?;
         Ok(None)
     }
 
@@ -3670,12 +3694,15 @@ impl Run<'_> {
         }) {
             let user =
                 crate::stack::debug_boxed(|| crate::users::by_id_in(&self.realm.id, &id)).await?;
-            self.set_user(user);
+            if let Some(user) = user {
+                self.select_user(user)?;
+            }
             return Ok(false);
         }
         if let Some(id) = self.state.note(ACTION_TOKEN_USER).map(str::to_owned) {
-            let user = crate::stack::debug_boxed(|| crate::users::by_id(&id)).await?;
-            self.set_user(user);
+            if let Some(user) = crate::stack::debug_boxed(|| crate::users::by_id(&id)).await? {
+                self.select_user(user)?;
+            }
             return Ok(true);
         }
         if let Some(sso) = crate::stack::debug_boxed(|| {
@@ -3684,7 +3711,7 @@ impl Run<'_> {
         .await?
         {
             self.tab.attempted_username = Some(sso.user.username.clone());
-            self.set_user(Some(sso.user));
+            self.select_user(sso.user)?;
             return Ok(true);
         }
         Ok(false)
@@ -3734,10 +3761,13 @@ impl Run<'_> {
             // `ClickThroughAuthenticator.action`: `cancel` challenges again, anything else succeeds.
             CLICK_THROUGH => Ok(crate::providers::click_through::cancelled(posted).then(Vec::new)),
             SEND_EMAIL => {
-                // `ResetCredentialEmail.action`: the user's email is verified.
-                if let Some(user) = &mut self.user
-                    && !user.email_verified
-                {
+                // `ResetCredentialEmail.action`: only the user whose link was opened (`ACTION_TOKEN_USER_ID`) goes on,
+                // with a verified email; anyone else is `context.failure(INVALID_USER)` (Keycloak 26.8.4).
+                let opened = self.state.note(ACTION_TOKEN_USER);
+                let Some(user) = self.user.as_mut().filter(|u| opened == Some(&u.id)) else {
+                    return Err(INVALID_USER_EXCEPTION.into());
+                };
+                if !user.email_verified {
                     user.email_verified = true;
                     store::backend()
                         .execute(&[Write::Update {
@@ -3816,7 +3846,7 @@ impl Run<'_> {
                     c.detail(details::USERNAME, Some(&username));
                     c.error("user_not_found");
                 });
-                self.set_user(None);
+                self.no_user()?;
             }
             Some(u) if !u.enabled => {
                 event.send_copy(|c| {
@@ -3824,7 +3854,7 @@ impl Run<'_> {
                         .user(Some(&u.id));
                     c.error("user_disabled");
                 });
-                self.set_user(None);
+                self.no_user()?;
             }
             // `setAutheticatedUser` -> `validateUser`: a service account is `AuthenticationFlowException(UNKNOWN_USER)`
             // thrown inside the authenticator's action: like the conflict, the execution stays the tab's (recorded:
@@ -3838,12 +3868,21 @@ impl Run<'_> {
             }
             // `setAutheticatedUser`: another user than the one the flow set before (the browser flow's username form)
             // is `AuthenticationFlowException(USER_CONFLICT)`, `handleBrowserException`'s generic answer.
-            Some(u) if self.user.as_ref().is_some_and(|p| p.id != u.id) => {
-                return Err(USER_CONFLICT_EXCEPTION.into());
+            Some(u) => {
+                self.select_user(u)?;
+                self.state.set_note(USER_CHOSEN, "true");
             }
-            Some(u) => self.set_user(Some(u)),
         }
         Ok(None)
+    }
+
+    /// A username that names no usable user: the flow goes on without one. A user it selected already is not cleared:
+    /// the answer is the same, in a browser flow of its own (Keycloak 26.8.4).
+    fn no_user(&self) -> Result<(), String> {
+        if self.user.is_some() {
+            return Err(FORK_EMAIL_SENT.into());
+        }
+        Ok(())
     }
 
     /// `ResetCredentialEmail.authenticate`: `Some` with the success message of the fork, `None` on success (the
@@ -4053,10 +4092,13 @@ impl Run<'_> {
         errors: Vec<FormMessage>,
     ) -> Result<Response, String> {
         let flow = crate::stack::debug_boxed(|| reset_flow(self.realm)).await?;
-        let selector = self
-            .state
-            .note(browser::selection::SELECTOR_SCREEN)
-            .is_some();
+        let selector = browser::selection::selector_shown(
+            self.state.note(browser::selection::SELECTOR_SCREEN),
+            id,
+        );
+        if !selector {
+            self.state.remove_note(browser::selection::SELECTOR_SCREEN);
+        }
         let page = match execution(&flow, id).and_then(|e| e.authenticator.as_deref()) {
             _ if selector => Page::SelectAuthenticator,
             _ if self.org_select.is_some() => Page::SelectOrganization,
@@ -4423,7 +4465,11 @@ impl Run<'_> {
                     .unwrap_or_default()
             })
         {
-            self.state.set_note(FIRST_BROKER_LOGIN_SUCCESS, &alias);
+            crate::oidc::first_broker_login::set_finished(
+                &mut self.state,
+                crate::oidc::first_broker_login::FIRST_BROKER_LOGIN_SUCCESS,
+                &alias,
+            );
             self.tab.execution = None;
             let code = auth_session::new_code();
             self.tab.active_code = Some(code.clone());

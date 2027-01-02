@@ -595,7 +595,13 @@ async fn process_consent(
         .filter(|s| !s.is_empty())
         .map(|s| s.split(',').map(str::to_owned).collect())
         .unwrap_or_default();
-    required_actions::remove_state(&root.id, &tab.tab_id);
+    // Of the auth notes only whose single sign-on it is matters from here on (`attachSession`).
+    let mut finished = required_actions::TabState::default();
+    finished.user_id = state.user_id.clone();
+    if let Some(sso) = state.note(crate::oidc::acr::SSO_AUTH) {
+        finished.set_note(crate::oidc::acr::SSO_AUTH, sso);
+    }
+    required_actions::put_state(&root.id, &tab.tab_id, finished);
     cookies.expire(cookies::AUTH_RESTART);
     // `attachSession`: the user session the root authentication session names (an SSO login), else a new one.
     let authenticated =
@@ -632,6 +638,7 @@ async fn process_consent(
         )
     })
     .await;
+    required_actions::remove_state(&root.id, &tab.tab_id);
     // An exception out of the endpoint rolls the grant back with the request's transaction.
     if answer.is_err() {
         event.uncaught();
