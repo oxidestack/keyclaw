@@ -4,9 +4,7 @@
 //! `ExecutionExceptionHandler`'s output under `Failed to obtain JDBC connection`, recorded from the oracle
 //! (`tests/mysql/failures-*.golden.json`).
 //!
-//! MySQL Connector/J 8: `sslMode` is `DISABLED | PREFERRED (default) | REQUIRED | VERIFY_CA | VERIFY_IDENTITY`,
-//! `useSSL=false` is `DISABLED`, `useSSL=true` without a `sslMode` is `REQUIRED`. MariaDB Connector/J 3: `sslMode` is
-//! `disable (default) | trust | verify-ca | verify-full`, `useSSL=true` is `trust`.
+//! The mode is the one the vendor's driver selects from `sslMode` and its older options ([`super::options`]).
 //!
 //! The verifying modes trust the certificates of the truststore the URL names (MySQL
 //! `trustCertificateKeyStoreUrl`/`Password`/`Type`, default type JKS; MariaDB `trustStore`/`trustStorePassword`/
@@ -41,84 +39,10 @@ use rustls::pki_types::CertificateDer;
 
 mod trust;
 
+use super::options::{self, Tls, failed, tls_mode};
 use super::url::Datasource;
 use crate::storage::postgres::Failure;
 use crate::trust_anchors::TrustAnchors;
-
-/// How far the server's certificate is checked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tls {
-    /// Plain text.
-    Off,
-    /// TLS when the server offers it, with no check of its certificate (Connector/J's `PREFERRED`).
-    Preferred,
-    /// TLS, no check of the certificate.
-    Trust,
-    /// TLS, the certificate chain checked.
-    VerifyCa,
-    /// TLS, the chain and the host name checked.
-    VerifyFull,
-}
-
-fn failed(lines: Vec<String>) -> Failure {
-    let mut all = vec!["Failed to obtain JDBC connection".to_owned()];
-    all.extend(lines);
-    Failure(all)
-}
-
-/// The TLS mode the URL's parameters ask for, or the driver's refusal of a value it does not know.
-pub(crate) fn tls_mode(ds: &Datasource) -> Result<Tls, Failure> {
-    let ssl_mode = ds.param("sslMode");
-    let use_ssl = ds.param("useSSL").map(|v| v.to_ascii_lowercase());
-    if ds.vendor == "mysql" {
-        if let Some(mode) = ssl_mode {
-            return match mode.to_ascii_uppercase().as_str() {
-                "DISABLED" => Ok(Tls::Off),
-                "PREFERRED" => Ok(Tls::Preferred),
-                "REQUIRED" => Ok(Tls::Trust),
-                "VERIFY_CA" => Ok(Tls::VerifyCa),
-                "VERIFY_IDENTITY" => Ok(Tls::VerifyFull),
-                upper => {
-                    let message = format!(
-                        "The connection property 'sslMode' acceptable values are: 'DISABLED', 'PREFERRED', 'REQUIRED', 'VERIFY_CA' or 'VERIFY_IDENTITY'. The value '{mode}' is not acceptable."
-                    );
-                    Err(failed(vec![
-                        message.clone(),
-                        message.clone(),
-                        message,
-                        format!(
-                            "No enum constant com.mysql.cj.conf.PropertyDefinitions.SslMode.{upper}"
-                        ),
-                    ]))
-                }
-            };
-        }
-        return Ok(match use_ssl.as_deref() {
-            Some("false") => Tls::Off,
-            Some("true") => Tls::Trust,
-            _ => Tls::Preferred,
-        });
-    }
-    if let Some(mode) = ssl_mode {
-        return match mode.to_ascii_lowercase().as_str() {
-            "disable" => Ok(Tls::Off),
-            "trust" => Ok(Tls::Trust),
-            "verify-ca" => Ok(Tls::VerifyCa),
-            "verify-full" => Ok(Tls::VerifyFull),
-            _ => {
-                let message = format!("Wrong argument value '{mode}' for SslMode");
-                Err(failed(vec![
-                    format!("error parsing url: {message}"),
-                    message,
-                ]))
-            }
-        };
-    }
-    Ok(match use_ssl.as_deref() {
-        Some("true") => Tls::Trust,
-        _ => Tls::Off,
-    })
-}
 
 /// The system's trust roots, one DER certificate each (mysql_async has no built-in roots here).
 fn system_roots() -> Vec<Vec<u8>> {
@@ -131,6 +55,8 @@ fn system_roots() -> Vec<Vec<u8>> {
 
 /// What a verifying connection trusts, and where it leaves the server's certificate.
 struct Trust {
+    /// The TLS versions and cipher suites the URL allows.
+    allowed: options::Allowed,
     /// The certificates (DER) trusted; the system's when the URL names none.
     roots: Vec<Vec<u8>>,
     /// MariaDB: where the server's certificate is left when it did not chain (checked by fingerprint after login).
@@ -148,7 +74,7 @@ fn policy(ds: &Datasource, tls: Tls, trust: &Trust) -> CertPolicy {
             .then(|| Arc::new(trust::validity) as _);
     let name_fallback: Option<Arc<dyn Fn(&[u8], &str) -> bool + Send + Sync>> =
         (tls == Tls::VerifyFull).then(|| Arc::new(trust::name_fallback) as _);
-    let verifying = matches!(tls, Tls::VerifyCa | Tls::VerifyFull);
+    let verifying = tls.verifies();
     // MariaDB: a server certificate that is itself a trusted entry is an anchor to Java (webpki does not know it as
     // one); the driver then checks the host name, before the login.
     let trusted_itself: Option<Arc<dyn Fn(&[u8], &str) -> Option<bool> + Send + Sync>> =
@@ -182,6 +108,8 @@ fn policy(ds: &Datasource, tls: Tls, trust: &Trust) -> CertPolicy {
 
 fn ssl_opts(ds: &Datasource, tls: Tls, trust: &Trust) -> Option<SslOpts> {
     let opts = SslOpts::default()
+        .with_protocol_versions(trust.allowed.versions.clone())
+        .with_cipher_suites(trust.allowed.suites.clone())
         .with_leaf_sink(Some(trust.seen.clone()))
         .with_cert_policy(Some(policy(ds, tls, trust)));
     let verifying = |opts: SslOpts| {
@@ -213,7 +141,7 @@ pub(crate) async fn open(ds: &Datasource) -> Result<mysql_async::Conn, Failure> 
     {
         return Err(failed(unreachable_lines(ds, &ds.host)));
     }
-    let verifying = matches!(tls, Tls::VerifyCa | Tls::VerifyFull);
+    let verifying = tls.verifies();
     // The truststore is read when TLS starts, after the TCP connect: a refused connection comes first.
     if verifying
         && let Err(e) = tokio::net::TcpStream::connect((ds.host.as_str(), ds.port)).await
@@ -231,6 +159,11 @@ pub(crate) async fn open(ds: &Datasource) -> Result<mysql_async::Conn, Failure> 
         Vec::new()
     };
     let trust = Trust {
+        allowed: if tls == Tls::Off {
+            options::Allowed::default()
+        } else {
+            options::allowed(ds)?
+        },
         roots,
         leaf: (verifying && ds.vendor == "mariadb").then(UntrustedLeaf::default),
         seen: UntrustedLeaf::default(),
@@ -252,17 +185,6 @@ pub(crate) async fn open(ds: &Datasource) -> Result<mysql_async::Conn, Failure> 
         Ok(conn) => Ok(conn),
         Err(e) => Err(failure(ds, &e, &trust).await),
     }
-}
-
-/// Whether a boolean parameter of the URL is set, as the vendor's driver reads one.
-fn flag(ds: &Datasource, name: &str) -> bool {
-    let values: &[&str] = if ds.vendor == "mysql" {
-        &["true", "yes"]
-    } else {
-        &["true", "1", ""]
-    };
-    ds.param(name)
-        .is_some_and(|given| values.iter().any(|v| given.eq_ignore_ascii_case(v)))
 }
 
 /// The server's RSA key (PEM) the URL gives for a password sent without TLS: a file, for MariaDB also the PEM text.
@@ -293,6 +215,11 @@ async fn connect_with(
     trust: &Trust,
     key: Option<&[u8]>,
 ) -> Result<mysql_async::Conn, Error> {
+    // A value that is no boolean has been refused with the mode.
+    let retrieval = matches!(
+        options::boolean(ds, "allowPublicKeyRetrieval"),
+        Ok(Some(true))
+    );
     let opts = mysql_async::OptsBuilder::default()
         .ip_or_hostname(ds.host.clone())
         .tcp_port(ds.port)
@@ -304,7 +231,7 @@ async fn connect_with(
         // MariaDB's driver does not know this plugin.
         .sha256_password(ds.vendor == "mysql")
         .server_public_key(key.map(<[u8]>::to_vec))
-        .public_key_retrieval(flag(ds, "allowPublicKeyRetrieval"))
+        .public_key_retrieval(retrieval)
         .ssl_opts(ssl_opts(ds, tls, trust));
     mysql_async::Conn::new(opts).await
 }

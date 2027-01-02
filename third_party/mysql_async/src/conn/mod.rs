@@ -834,7 +834,11 @@ impl Conn {
 
             Ok(())
         } else {
-            unreachable!("auth_switched flag should be checked by caller")
+            // keyclaw: a second switch request; every caller comes here, `continue_parsec_auth` without asking.
+            Err(DriverError::UnexpectedPacket {
+                payload: auth_switch_request.auth_plugin().as_bytes().to_vec(),
+            }
+            .into())
         }
     }
 

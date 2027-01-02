@@ -1099,6 +1099,57 @@ fn edge_cases() -> Vec<Edge> {
         )),
         None,
     );
+    // The older options and what they select (`tests/mysql/tls-options`).
+    let older = [
+        (
+            "older_options_untrusted",
+            "{dbhost}:{port}/test?useSSL=true&trustStore={certs}/trust-other-ca.jks&trustStorePassword=changeit",
+            "{dbhost}:{port}/test?verifyServerCertificate=true&trustCertificateKeyStoreUrl=file:{certs}/trust-other-ca.jks&trustCertificateKeyStorePassword=changeit",
+        ),
+        (
+            "older_options_trusted_other_name",
+            "{badhost}:{port}/test?useSSL=true&trustStore={certs}/trust-ca.jks&trustStorePassword=changeit",
+            "{badhost}:{port}/test?verifyServerCertificate=true&trustCertificateKeyStoreUrl=file:{certs}/trust-ca.jks&trustCertificateKeyStorePassword=changeit",
+        ),
+        (
+            "older_options_name_unchecked",
+            "{badhost}:{port}/test?useSSL=true&disableSslHostnameVerification=true&trustStore={certs}/trust-ca.jks&trustStorePassword=changeit",
+            "{badhost}:{port}/test?useSSL=yes&requireSSL=true&trustCertificateKeyStoreUrl=file:{certs}/trust-other-ca.jks",
+        ),
+        (
+            "older_options_certificate_unchecked",
+            "{badhost}:{port}/test?useSSL=true&trustServerCertificate=true&sslMode=disable",
+            "{badhost}:{port}/test?useSSL=false&verifyServerCertificate=true&sslMode=REQUIRED",
+        ),
+        (
+            "older_options_value_unknown",
+            "{dbhost}:{port}/test?sslMode=",
+            "{dbhost}:{port}/test?useSSL=1",
+        ),
+        (
+            "no_fallback_to_the_system_store",
+            "{dbhost}:{port}/test?sslMode=verify-ca&fallbackToSystemTrustStore=false",
+            "{dbhost}:{port}/test?sslMode=VERIFY_CA&fallbackToSystemTrustStore=false",
+        ),
+        (
+            "protocol_version_not_supported",
+            "{dbhost}:{port}/test?sslMode=trust&enabledSslProtocolSuites=foo",
+            "{dbhost}:{port}/test?sslMode=REQUIRED&tlsVersions=TLSv1.1",
+        ),
+        (
+            "protocol_version_given",
+            "{dbhost}:{port}/test?sslMode=trust&enabledSslProtocolSuites=TLSv1.2",
+            "{dbhost}:{port}/test?sslMode=REQUIRED&tlsVersions=TLSv1.3",
+        ),
+    ];
+    for (name, mariadb, mysql) in older {
+        add(
+            name,
+            "tls",
+            Some(("test", "test", mariadb.to_owned())),
+            Some(mysql.to_owned()),
+        );
+    }
     v
 }
 

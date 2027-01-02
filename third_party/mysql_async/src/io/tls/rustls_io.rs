@@ -42,7 +42,24 @@ impl SslOpts {
             root_store.add(cert)?;
         }
 
-        let config_builder = ClientConfig::builder().with_root_certificates(root_store.clone());
+        // keyclaw: the versions and the suites the caller allows.
+        let mut provider = ClientConfig::builder().crypto_provider().as_ref().clone();
+        if let Some(suites) = self.cipher_suites() {
+            provider
+                .cipher_suites
+                .retain(|suite| suites.contains(&u16::from(suite.suite())));
+        }
+        let versions: Vec<_> = rustls::ALL_VERSIONS
+            .iter()
+            .copied()
+            .filter(|version| {
+                self.protocol_versions()
+                    .map_or(true, |allowed| allowed.contains(&u16::from(version.version)))
+            })
+            .collect();
+        let config_builder = ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&versions)?
+            .with_root_certificates(root_store.clone());
 
         let mut config = if let Some(identity) = self.client_identity() {
             let (cert_chain, priv_key) = identity.load().await?;

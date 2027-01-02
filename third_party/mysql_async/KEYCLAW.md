@@ -53,3 +53,7 @@ Wired in by `[patch.crates-io]` in the root `Cargo.toml`. Drop the patch when up
   (`DriverError::PublicKeyRetrievalDisabled` otherwise, both drivers' default). The `sha256_password` plugin is spoken
   when enabled.
 - A switch to a plugin that is not spoken sends nothing (an empty packet before).
+- `SslOpts::with_protocol_versions`, `SslOpts::with_cipher_suites` (`src/opts/mod.rs`, `src/io/tls/rustls_io.rs`): the TLS
+  versions and the cipher suites the URL allows.
+- A second switch request ends the login with `DriverError::UnexpectedPacket`, whatever plugin the first one named
+  (`perform_auth_switch`).

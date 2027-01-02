@@ -470,3 +470,152 @@ async fn sha256_password_is_answered_over_tls() {
     let sent = received(port, &sent).await;
     assert_eq!(sent[1], format!("{PASSWORD}\0").into_bytes());
 }
+
+/// A server that says it has no TLS gets the login only in the modes that go on without it, as in the `plain` column of
+/// `tests/mysql/tls-options/golden.jsonl`.
+#[tokio::test]
+async fn a_server_without_tls_gets_the_login_only_where_the_mode_allows_it() {
+    for (vendor, query, asked) in [
+        ("mysql", "", true),
+        ("mysql", "sslMode=DISABLED", true),
+        ("mysql", "sslMode=PREFERRED", true),
+        ("mysql", "useSSL=true", true),
+        ("mysql", "sslMode=REQUIRED", false),
+        ("mysql", "sslMode=VERIFY_CA", false),
+        ("mysql", "sslMode=VERIFY_IDENTITY", false),
+        ("mysql", "requireSSL=true", false),
+        ("mysql", "verifyServerCertificate=true", false),
+        ("mysql", "useSSL=false&sslMode=REQUIRED", false),
+        ("mariadb", "", true),
+        ("mariadb", "sslMode=disable", true),
+        ("mariadb", "sslMode=trust", false),
+        ("mariadb", "sslMode=verify-ca", false),
+        ("mariadb", "sslMode=verify-full", false),
+        ("mariadb", "useSSL", false),
+        ("mariadb", "useSsl=1", false),
+        ("mariadb", "sslMode=disable&useSSL=true", false),
+    ] {
+        for plugin in ["mysql_native_password", "caching_sha2_password"] {
+            let (port, sent) = scripted(plugin, None, Vec::new());
+            let text = refusal(&datasource(vendor, port, query.into())).await;
+            let sent = received(port, &sent).await;
+            assert_eq!(sent.len(), usize::from(asked), "{vendor} {query}: {text}");
+        }
+    }
+}
+
+/// Whatever plugins a server names, however often and with whatever data, the login ends with an answer.
+#[tokio::test]
+async fn a_server_may_name_any_plugin_any_number_of_times() {
+    const PLUGINS: [&str; 9] = [
+        "mysql_native_password",
+        "mysql_old_password",
+        "mysql_clear_password",
+        "caching_sha2_password",
+        "sha256_password",
+        "client_ed25519",
+        "parsec",
+        "dialog",
+        "",
+    ];
+    let named = |plugin: &str, data: &[u8]| {
+        let mut payload = vec![0xfe];
+        payload.extend(plugin.as_bytes());
+        payload.push(0);
+        payload.extend(data);
+        Answer::Say(payload)
+    };
+    let mut panicked = Vec::new();
+    for vendor in ["mysql", "mariadb"] {
+        for first in PLUGINS {
+            for second in PLUGINS {
+                for data in [&b""[..], b"\0", b"1", &[0; 20], SEED, &[7; 33]] {
+                    let answers = vec![named(first, data), named(second, data), named(first, data)];
+                    let (port, _) = scripted(first, None, answers);
+                    let ds = datasource(vendor, port, "allowPublicKeyRetrieval=true".into());
+                    let login = tokio::spawn(async move { open(&ds).await.is_err() });
+                    if !login.await.unwrap_or(false) {
+                        panicked.push(format!("{vendor} {first} {second} {data:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(panicked.is_empty(), "{}", panicked.join("\n"));
+    // A request that is cut short, and one without a name.
+    for payload in [vec![0xfe], vec![0xfe, 0], vec![1, 0xfe], vec![1], vec![]] {
+        for first in PLUGINS {
+            let (port, _) = scripted(
+                first,
+                None,
+                vec![switch_to(first), Answer::Say(payload.clone())],
+            );
+            let ds = datasource("mariadb", port, String::new());
+            let login = tokio::spawn(async move { open(&ds).await.is_err() });
+            assert!(login.await.unwrap_or(false), "{first} {payload:?}");
+        }
+    }
+}
+
+/// The versions and the suites of the URL are all the client offers.
+#[tokio::test]
+async fn the_url_limits_what_is_offered() {
+    let (suite12, suite13) = (
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+        "TLS_AES_128_GCM_SHA256",
+    );
+    for (vendor, mode, version, suites) in [
+        ("mysql", "VERIFY_CA", "tlsVersions", "tlsCiphersuites"),
+        (
+            "mysql",
+            "REQUIRED",
+            "enabledTLSProtocols",
+            "enabledSSLCipherSuites",
+        ),
+        (
+            "mariadb",
+            "verify-ca",
+            "enabledSslProtocolSuites",
+            "enabledSslCipherSuites",
+        ),
+    ] {
+        for (server, option, taken) in [
+            (TLS12, format!("{version}=TLSv1.2"), true),
+            (TLS12, format!("{version}=TLSv1.3"), false),
+            (TLS13, format!("{version}=TLSv1.3"), true),
+            (TLS13, format!("{version}=TLSv1.2"), false),
+            (TLS12, format!("{suites}={suite12}"), true),
+            (TLS12, format!("{suites}={suite13}"), false),
+            (TLS13, format!("{suites}={suite13}"), true),
+            (TLS13, format!("{suites}={suite12}"), false),
+        ] {
+            let config = server_config("by_ca.pem", "by_ca.pem", server);
+            let (port, kept) = scripted_with(
+                "mysql_native_password",
+                Some(config),
+                vec![Answer::Say(ok(b""))],
+            );
+            let query = format!("{}&{option}", trusting(vendor, mode, "by_ca.pem"));
+            let _ = open(&datasource(vendor, port, query)).await;
+            assert_eq!(
+                !received(port, &kept).await.is_empty(),
+                taken,
+                "{vendor} {mode} {option}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_url_may_leave_the_system_store_out() {
+    for (vendor, mode, text) in [
+        ("mysql", "VERIFY_CA", "no X.509 Trust Manager was found"),
+        ("mariadb", "verify-ca", "No X509TrustManager found"),
+    ] {
+        let (port, kept) = scripted("mysql_native_password", Some("by_ca.pem"), Vec::new());
+        let query = format!("sslMode={mode}&fallbackToSystemTrustStore=false");
+        let text_of = refusal(&datasource(vendor, port, query)).await;
+        assert!(text_of.contains(text), "{text_of}");
+        assert!(received(port, &kept).await.is_empty());
+    }
+}

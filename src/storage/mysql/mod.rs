@@ -22,6 +22,7 @@ pub(crate) mod connect;
 pub(crate) mod export;
 pub(crate) mod init;
 pub(crate) mod mariadb_url;
+mod options;
 pub(crate) mod pool;
 pub(crate) mod store;
 pub(crate) mod url;

@@ -224,6 +224,8 @@ pub struct SslOpts {
     untrusted_leaf: Option<UntrustedLeaf>,
     leaf_sink: Option<UntrustedLeaf>,
     cert_policy: Option<CertPolicy>,
+    protocol_versions: Option<Vec<u16>>,
+    cipher_suites: Option<Vec<u16>>,
 }
 
 /// keyclaw: the caller's check of a server's chain: the end entity, the intermediates and the time.
@@ -383,6 +385,28 @@ impl SslOpts {
 
     pub fn cert_policy(&self) -> Option<&CertPolicy> {
         self.cert_policy.as_ref()
+    }
+
+    /// keyclaw: the TLS versions to offer, by their numbers; `None` for rustls' own choice.
+    pub fn with_protocol_versions(mut self, versions: Option<Vec<u16>>) -> Self {
+        self.protocol_versions = versions;
+        self
+    }
+
+    /// keyclaw: the versions of `with_protocol_versions`.
+    pub fn protocol_versions(&self) -> Option<&[u16]> {
+        self.protocol_versions.as_deref()
+    }
+
+    /// keyclaw: the cipher suites to offer, by their numbers; `None` for rustls' own choice.
+    pub fn with_cipher_suites(mut self, suites: Option<Vec<u16>>) -> Self {
+        self.cipher_suites = suites;
+        self
+    }
+
+    /// keyclaw: the suites of `with_cipher_suites`.
+    pub fn cipher_suites(&self) -> Option<&[u16]> {
+        self.cipher_suites.as_deref()
     }
 
     #[cfg(any(feature = "native-tls-tls", feature = "rustls-tls"))]
