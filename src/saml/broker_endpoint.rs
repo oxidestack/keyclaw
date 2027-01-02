@@ -976,9 +976,16 @@ async fn execute(
         ev.error("invalid_saml_response");
         return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
     }
-    // Without `validateSignature` nothing asks what is signed.
+    // Without `validateSignature` nothing asks what is signed. With it, only a login response may leave the message itself
+    // unsigned: its assertion is then checked by its own signature.
     let covered = if idp_config_true(idp, "validateSignature") {
-        binding.verify_signature(&doc, idp)?
+        binding.verify_signature(&doc, idp)?.and_then(|covers| {
+            if doc.is_login_response || covers == Covers::Message {
+                Ok(covers)
+            } else {
+                Err("the message itself is not signed".to_owned())
+            }
+        })
     } else {
         Ok(Covers::Assertions)
     };
