@@ -1,0 +1,645 @@
+//! The SAML checks that follow a Keycloak later than 26.5.3 (26.8.4, and where that has none the SAML 2.0
+//! specification; `docs/divergences.md`): what the oracle of the scenarios, the 26.5.3 image, cannot record. The
+//! messages are built and signed here and sent to keyclaw as an identity provider (the broker's endpoint) or a client
+//! (`protocol/saml`) would send them.
+//!
+//! One server for every check; each failed expectation is collected, and the test names them all.
+
+mod common;
+
+use std::process::Stdio;
+
+use base64::Engine;
+use keyclaw::saml::xml::{self, ASSERTION_NS, El, PROTOCOL_NS, el};
+use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+const KEY: &str = include_str!("fixtures/saml/sp-enc.key");
+const CERTIFICATE: &str = include_str!("fixtures/saml/sp-enc.crt");
+const BEARER: &str = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
+const RSA_SHA256: &str = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+
+const INVALID_REQUEST: &str = "Invalid Request";
+const INVALID_REQUESTER: &str = "Invalid requester";
+const INVALID_SIGNATURE: &str = "Invalid signature in response from identity provider.";
+const INVALID_RESPONSE: &str = "Invalid response from identity provider.";
+const EXPIRED: &str = "Login timeout. Please sign in again.";
+
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn certificate() -> String {
+    CERTIFICATE
+        .lines()
+        .filter(|l| !l.starts_with("-----"))
+        .collect()
+}
+
+fn now() -> i64 {
+    keyclaw::clock::system_millis()
+}
+
+/// `seconds` from now as an `xs:dateTime`.
+fn at(seconds: i64) -> String {
+    let s = now() / 1000 + seconds;
+    let (days, rest) = (s.div_euclid(86_400), s.rem_euclid(86_400));
+    // Howard Hinnant's `civil_from_days`.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+fn unique(prefix: &str) -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    format!("{prefix}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn sign_bytes(data: &[u8]) -> Vec<u8> {
+    use sha2::Digest;
+    rsa::PrivateKey::from_pkcs8_pem(KEY)
+        .expect("the fixture key")
+        .sign(
+            rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+            &sha2::Sha256::digest(data),
+        )
+        .expect("a signature")
+}
+
+/// The element with its enveloped signature (`SAML2Signature.signSAMLDocument`).
+fn signed(mut e: El) -> El {
+    use sha2::Digest;
+    let digest = |data: &[u8]| sha2::Sha256::digest(data).to_vec();
+    let sign = |data: &[u8]| Some(sign_bytes(data));
+    let signer = xml::Signer {
+        method: RSA_SHA256,
+        digest_method: "http://www.w3.org/2001/04/xmlenc#sha256",
+        digest: &digest,
+        sign: &sign,
+        key_name: None,
+        certificate: base64::engine::general_purpose::STANDARD
+            .decode(certificate())
+            .expect("the fixture certificate"),
+    };
+    xml::sign(&mut e, &signer).expect("signed");
+    e
+}
+
+/// A bearer `SubjectConfirmation`.
+struct Confirmation {
+    method: &'static str,
+    /// The `SubjectConfirmationData`'s attributes; `None` for no such element.
+    data: Option<Vec<(&'static str, String)>>,
+}
+
+impl Confirmation {
+    fn bearer(data: &[(&'static str, String)]) -> Confirmation {
+        Confirmation {
+            method: BEARER,
+            data: Some(data.to_vec()),
+        }
+    }
+}
+
+struct Assertion {
+    id: String,
+    name: String,
+    issued: Option<String>,
+    confirmations: Vec<Confirmation>,
+    conditions: Vec<El>,
+}
+
+impl Assertion {
+    fn of(name: &str) -> Assertion {
+        Assertion {
+            id: unique("A"),
+            name: name.to_owned(),
+            issued: Some(at(0)),
+            confirmations: vec![Confirmation::bearer(&[("NotOnOrAfter", at(60))])],
+            conditions: Vec::new(),
+        }
+    }
+
+    fn element(&self) -> El {
+        let mut subject = el("saml", "Subject").child(el("saml", "NameID").text(self.name.clone()));
+        for c in &self.confirmations {
+            let mut confirmation = el("saml", "SubjectConfirmation").attr("Method", c.method);
+            if let Some(data) = &c.data {
+                let mut e = el("saml", "SubjectConfirmationData");
+                for (name, value) in data {
+                    e = e.attr(name, value.clone());
+                }
+                confirmation = confirmation.child(e);
+            }
+            subject = subject.child(confirmation);
+        }
+        let mut conditions = el("saml", "Conditions").attr("NotOnOrAfter", at(60));
+        conditions.children = self.conditions.clone();
+        let mut e = el("saml", "Assertion")
+            .declare("saml", ASSERTION_NS)
+            .attr("ID", self.id.clone())
+            .attr("Version", "2.0");
+        if let Some(issued) = &self.issued {
+            e = e.attr("IssueInstant", issued.clone());
+        }
+        e.child(el("saml", "Issuer").text("http://idp.example"))
+            .child(subject)
+            .child(conditions)
+            .child(el("saml", "AuthnStatement").attr("SessionIndex", unique("S")))
+    }
+}
+
+/// A successful `Response` to `destination` holding `content` after its status.
+fn response(destination: &str, content: Vec<El>) -> El {
+    let mut e = el("samlp", "Response")
+        .declare("samlp", PROTOCOL_NS)
+        .declare("saml", ASSERTION_NS)
+        .attr("Destination", destination)
+        .attr("ID", unique("R"))
+        .attr("IssueInstant", at(0))
+        .attr("Version", "2.0")
+        .child(el("saml", "Issuer").text("http://idp.example"))
+        .child(el("samlp", "Status").child(
+            el("samlp", "StatusCode").attr("Value", "urn:oasis:names:tc:SAML:2.0:status:Success"),
+        ));
+    e.children.extend(content);
+    e
+}
+
+fn deflate(xml: &str) -> String {
+    use std::io::Write;
+    let mut out = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    out.write_all(xml.as_bytes()).unwrap();
+    b64(&out.finish().unwrap())
+}
+
+fn encode(value: &str) -> String {
+    common::capture::form_encode(value)
+}
+
+/// The signed query of the redirect binding.
+fn signed_query(param: &str, xml: &str, relay_state: Option<&str>) -> String {
+    let mut query = format!("{param}={}", encode(&deflate(xml)));
+    if let Some(r) = relay_state {
+        query.push_str(&format!("&RelayState={}", encode(r)));
+    }
+    query.push_str(&format!("&SigAlg={}", encode(RSA_SHA256)));
+    let signature = encode(&b64(&sign_bytes(query.as_bytes())));
+    format!("{query}&Signature={signature}")
+}
+
+struct Answer {
+    status: u64,
+    location: String,
+    body: String,
+    headers: Vec<String>,
+}
+
+impl Answer {
+    fn of(v: &Value) -> Answer {
+        let headers: Vec<(String, String)> = v["headers"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|h| {
+                        (
+                            h[0].as_str().unwrap_or_default().to_owned(),
+                            h[1].as_str().unwrap_or_default().to_owned(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Answer {
+            status: v["status"].as_u64().unwrap_or(0),
+            location: headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default(),
+            body: v["body"].as_str().unwrap_or_default().to_owned(),
+            headers: headers.into_iter().map(|(k, _)| k).collect(),
+        }
+    }
+
+    /// The login goes on with the brokered identity.
+    fn accepted(&self) -> bool {
+        self.status == 302 && self.location.contains("first-broker-login")
+    }
+
+    fn refused(&self, message: &str) -> bool {
+        self.status == 400 && self.body.contains(message)
+    }
+
+    /// The page without the identifiers of its authentication session.
+    fn comparable(&self) -> (u64, Vec<String>, String) {
+        let ids = regex::Regex::new(
+            r#"(tab_id=)[^&"]*|(checkAuthSession\(\s*")[^"]*|(client_data=)[^&"]*|(session_code=)[^&"]*"#,
+        )
+        .unwrap();
+        (
+            self.status,
+            self.headers.clone(),
+            ids.replace_all(&self.body, "$1$2$3$4").into_owned(),
+        )
+    }
+
+    fn brief(&self) -> String {
+        let page = regex::Regex::new(r#"(?s)class="instruction">\s*(.*?)</p>"#).unwrap();
+        let text = page.captures(&self.body).map_or_else(
+            || self.body.chars().take(200).collect(),
+            |c| c[1].to_owned(),
+        );
+        format!("{} {} {text}", self.status, self.location)
+    }
+}
+
+struct Server {
+    child: tokio::process::Child,
+    home: std::path::PathBuf,
+    port: u16,
+    token: String,
+    failures: Vec<String>,
+    /// What the artifact resolution service of the provider `artifact` answers.
+    resolved: Resolved,
+}
+
+type Resolved = std::sync::Arc<std::sync::Mutex<String>>;
+
+/// The artifact resolution service of an identity provider: it answers every request with the document it is given. Its
+/// port is the result.
+async fn resolution_service(resolved: Resolved) -> u16 {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut reader = BufReader::new(&mut stream);
+            let (mut line, mut length) = (String::new(), 0);
+            while reader.read_line(&mut line).await.is_ok_and(|n| n > 2) {
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            let mut request = vec![0; length];
+            reader.read_exact(&mut request).await.unwrap();
+            let body = resolved.lock().unwrap().clone();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all((head + &body).as_bytes()).await.unwrap();
+        }
+    });
+    port
+}
+
+impl Server {
+    async fn start() -> Server {
+        let home = std::env::temp_dir().join(format!("keyclaw-saml-checks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        std::fs::create_dir_all(home.join("conf")).unwrap();
+        common::keyclaw_home::install_keyclaw(&home.join("bin/kc.sh"));
+        let ports_file = common::BoundPorts::file(&home);
+        let mut command = tokio::process::Command::new(home.join("bin/kc.sh"));
+        command
+            .args(["start-dev", "--db=dev-mem"])
+            .env_clear()
+            .env("KC_RUN_IN_CONTAINER", "true")
+            .env("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
+            .env("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
+            .env("KEYCLOAK_RS_BIND_PORTS", common::BIND_EPHEMERAL)
+            .env("KEYCLOAK_RS_PORTS_FILE", &ports_file)
+            .stdout(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child =
+            common::keyclaw_home::spawn_retrying_tokio(&mut command).expect("spawn keyclaw");
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let started = tokio::time::timeout(std::time::Duration::from_secs(180), async {
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.contains(" started in ") {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false);
+        assert!(started, "keyclaw did not print its started line");
+        tokio::spawn(async move {
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.contains("ERROR") || line.contains("WARN") {
+                    eprintln!("{line}");
+                }
+            }
+        });
+        let port = common::BoundPorts::read(&ports_file)
+            .expect("keyclaw reports its bound ports")
+            .http;
+        let mut server = Server {
+            child,
+            home,
+            port,
+            token: String::new(),
+            failures: Vec::new(),
+            resolved: Resolved::default(),
+        };
+        let answer = server
+            .form(
+                "/realms/master/protocol/openid-connect/token",
+                "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+            )
+            .await;
+        let token: Value = serde_json::from_str(&answer.body).expect("a token answer");
+        server.token = token["access_token"].as_str().expect("a token").to_owned();
+        server.realms().await;
+        server
+    }
+
+    async fn realms(&self) {
+        let resolution = resolution_service(self.resolved.clone()).await;
+        let providers: Vec<Value> = [
+            ("open", json!({})),
+            ("checked", json!({"validateSignature": "true"})),
+            (
+                "asserted",
+                json!({"validateSignature": "true", "wantAssertionsSigned": "true"}),
+            ),
+            ("proxied", json!({"proxyRestrictionValidation": " False "})),
+            ("aged", json!({"oneTimeUseMaxAgeSeconds": "30"})),
+            ("skewed", json!({"allowedClockSkew": "30"})),
+            (
+                "artifact",
+                json!({
+                    "validateSignature": "true",
+                    "artifactBindingResponse": "true",
+                    "artifactResolutionServiceUrl": format!("http://127.0.0.1:{resolution}/"),
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(alias, extra)| {
+            let mut config = json!({
+                "singleSignOnServiceUrl": "http://idp.example/sso",
+                "singleLogoutServiceUrl": "http://idp.example/slo",
+                "entityId": "consumer-sp",
+                "nameIDPolicyFormat": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+                "principalType": "SUBJECT",
+                "signingCertificate": certificate(),
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                config[k] = v.clone();
+            }
+            json!({"alias": alias, "providerId": "saml", "enabled": true, "config": config})
+        })
+        .collect();
+        let events = [
+            "LOGIN",
+            "LOGIN_ERROR",
+            "LOGOUT",
+            "LOGOUT_ERROR",
+            "IDENTITY_PROVIDER_RESPONSE",
+            "IDENTITY_PROVIDER_RESPONSE_ERROR",
+        ];
+        for realm in [
+            json!({
+                "realm": "consumer", "enabled": true, "sslRequired": "none", "eventsEnabled": true,
+                "enabledEventTypes": events,
+                "identityProviders": providers,
+                "clients": [
+                    {"clientId": "app", "publicClient": true, "redirectUris": ["http://127.0.0.1:8500/callback"]},
+                    {"clientId": "http://sso.example", "protocol": "saml", "baseUrl": "http://sso.example",
+                     "attributes": {"saml_idp_initiated_sso_url_name": "sso",
+                                    "saml_assertion_consumer_url_post": "http://sso.example/acs"}}
+                ]
+            }),
+            json!({
+                "realm": "provider", "enabled": true, "sslRequired": "none", "eventsEnabled": true, "enabledEventTypes": events,
+                "clients": [
+                    {"clientId": "sp", "protocol": "saml", "enabled": true, "redirectUris": ["*"],
+                     "attributes": {"saml.client.signature": "true",
+                                    "saml.artifact.binding": "true",
+                                    "saml.signing.certificate": certificate()}}
+                ]
+            }),
+        ] {
+            let answer = self.admin("POST", "/admin/realms", Some(&realm)).await;
+            assert_eq!(answer.status, 201, "{}", answer.body);
+        }
+    }
+
+    async fn send(&self, step: Value) -> Answer {
+        Answer::of(&common::send(self.port, &step).await)
+    }
+
+    async fn admin(&self, method: &str, path: &str, body: Option<&Value>) -> Answer {
+        let mut step = json!({
+            "method": method, "path": path,
+            "headers": {"Authorization": format!("Bearer {}", self.token), "Content-Type": "application/json"},
+        });
+        if let Some(b) = body {
+            step["body"] = json!(b.to_string());
+        }
+        self.send(step).await
+    }
+
+    async fn get(&self, path: &str) -> Answer {
+        self.send(json!({"method": "GET", "path": path})).await
+    }
+
+    async fn form(&self, path: &str, body: &str) -> Answer {
+        self.send(json!({
+            "method": "POST", "path": path, "body": body,
+            "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        }))
+        .await
+    }
+
+    /// The endpoint of `provider` for a login it starts itself, as a response's `Destination` names it.
+    fn endpoint(&self, provider: &str) -> String {
+        format!("http://localhost:{}{}", self.port, endpoint_path(provider))
+    }
+
+    /// `content` in a response the provider posts.
+    async fn post(&self, provider: &str, content: Vec<El>) -> Answer {
+        self.post_document(
+            provider,
+            &xml::to_string(&response(&self.endpoint(provider), content)),
+        )
+        .await
+    }
+
+    async fn post_document(&self, provider: &str, xml: &str) -> Answer {
+        self.form(
+            &endpoint_path(provider),
+            &format!("SAMLResponse={}", encode(&b64(xml.as_bytes()))),
+        )
+        .await
+    }
+
+    /// The last event of `realm`: its type, error and `reason`.
+    async fn last_event(&self, realm: &str) -> (String, String, String) {
+        let answer = self
+            .admin("GET", &format!("/admin/realms/{realm}/events?max=1"), None)
+            .await;
+        let events: Value = serde_json::from_str(&answer.body).unwrap_or_default();
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        (
+            text(&events[0]["type"]),
+            text(&events[0]["error"]),
+            text(&events[0]["details"]["reason"]),
+        )
+    }
+
+    fn expect(&mut self, what: &str, holds: bool, answer: &Answer) {
+        if !holds {
+            self.failures.push(format!("{what}: {}", answer.brief()));
+        }
+    }
+
+    async fn expect_event(&mut self, what: &str, realm: &str, expected: (&str, &str, &str)) {
+        let (kind, error, reason) = self.last_event(realm).await;
+        if (kind.as_str(), error.as_str()) != (expected.0, expected.1)
+            || !reason.starts_with(expected.2)
+        {
+            self.failures
+                .push(format!("{what}: event {kind} {error} {reason:?}"));
+        }
+    }
+
+    async fn finish(mut self) {
+        let _ = self.child.kill().await;
+        let _ = std::fs::remove_dir_all(&self.home);
+        assert!(
+            self.failures.is_empty(),
+            "{} expectations failed:\n{}",
+            self.failures.len(),
+            self.failures.join("\n")
+        );
+    }
+}
+
+fn endpoint_path(provider: &str) -> String {
+    format!("/realms/consumer/broker/{provider}/endpoint/clients/sso")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
+    let mut server = Server::start().await;
+    redirect_parameters(&mut server).await;
+    server.finish().await;
+}
+
+/// Keycloak 26.8.4: each parameter the redirect binding signs is present at most once, whatever the spelling of its
+/// name, with or without a signature (`SamlProtocolUtils.rejectRepeatedRedirectParameters`).
+async fn redirect_parameters(server: &mut Server) {
+    let path = endpoint_path("checked");
+    let message = |server: &Server, name: &str| {
+        xml::to_string(&response(
+            &server.endpoint("checked"),
+            vec![Assertion::of(name).element()],
+        ))
+    };
+    let query = signed_query("SAMLResponse", &message(server, "redirect-ok"), None);
+    let answer = server.get(&format!("{path}?{query}")).await;
+    server.expect("a signed redirect response", answer.accepted(), &answer);
+
+    let other = encode(&deflate(&message(server, "redirect-other")));
+    for (what, query) in [
+        ("before", format!("SAMLResponse={other}&{query}")),
+        ("after", format!("{query}&SAMLResponse={other}")),
+        ("encoded name", format!("%53AMLResponse={other}&{query}")),
+        ("semicolon", format!("SAMLResponse={other};{query}")),
+        ("relay states", format!("{query}&RelayState=a&RelayState=b")),
+        ("algorithms", format!("{query}&SigAlg=x")),
+        ("signatures", format!("{query}&Signature=x")),
+        ("requests", format!("{query}&SAMLRequest=x&SAMLRequest=x")),
+    ] {
+        let answer = server.get(&format!("{path}?{query}")).await;
+        server.expect(
+            &format!("repeated parameter, {what}"),
+            answer.refused(INVALID_REQUEST),
+            &answer,
+        );
+        server
+            .expect_event(
+                what,
+                "consumer",
+                ("IDENTITY_PROVIDER_RESPONSE_ERROR", "invalid_request", ""),
+            )
+            .await;
+    }
+    // A name that is percent-encoded and present once is the parameter it decodes to, processed and verified.
+    let encoded = query.replacen("SAMLResponse=", "%53AMLResponse=", 1);
+    let answer = server.get(&format!("{path}?{encoded}")).await;
+    server.expect("an encoded name, once", answer.accepted(), &answer);
+    // A relay state beside the signed query is not covered by its signature.
+    let answer = server.get(&format!("{path}?{query}&%52elayState=x")).await;
+    server.expect(
+        "a relay state the signature does not cover",
+        answer.refused(INVALID_SIGNATURE),
+        &answer,
+    );
+
+    let request = |name: &str| {
+        xml::to_string(
+            &el("samlp", "AuthnRequest")
+                .declare("samlp", PROTOCOL_NS)
+                .declare("saml", ASSERTION_NS)
+                .attr("AssertionConsumerServiceURL", "http://sp.example/acs")
+                .attr("ID", unique(name))
+                .attr("IssueInstant", at(0))
+                .attr("Version", "2.0")
+                .attr(
+                    "Destination",
+                    format!(
+                        "http://localhost:{}/realms/provider/protocol/saml",
+                        server.port
+                    ),
+                )
+                .child(el("saml", "Issuer").text("sp")),
+        )
+    };
+    let path = "/realms/provider/protocol/saml";
+    let query = signed_query("SAMLRequest", &request("Q"), Some("rs"));
+    let other = encode(&deflate(&request("Q")));
+    let answer = server.get(&format!("{path}?{query}")).await;
+    server.expect("a signed redirect request", answer.status == 200, &answer);
+    for query in [
+        format!("SAMLRequest={other}&{query}"),
+        format!("%53AMLRequest={other}&{query}"),
+        format!("RelayState=x&{query}"),
+    ] {
+        let answer = server.get(&format!("{path}?{query}")).await;
+        server.expect(
+            "a client's repeated parameter",
+            answer.refused(INVALID_REQUEST),
+            &answer,
+        );
+        server
+            .expect_event(
+                "a client's repeated parameter",
+                "provider",
+                ("LOGIN_ERROR", "invalid_request", ""),
+            )
+            .await;
+    }
+}

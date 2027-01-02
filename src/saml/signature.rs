@@ -3,7 +3,9 @@
 //!
 //! - the redirect binding: `SamlProtocolUtils.verifyRedirectSignature` over the query as received (`SAMLRequest`,
 //!   `RelayState` when present, `SigAlg`), `RedirectBindingSignatureUtil.validateRedirectBindingSignature`: the key
-//!   the request's `MessageSigningKeyId` extension names when the locator has it, else every key;
+//!   the request's `MessageSigningKeyId` extension names when the locator has it, else every key; each of those
+//!   parameters is present once, and the message and relay state that are processed are the signed ones (Keycloak
+//!   26.8.4);
 //! - the POST binding: `SamlProtocolUtils.verifyDocumentSignature`, `SAML2Signature.validate` and
 //!   `XMLSignatureUtil.validate`: every `ds:Signature` of the document validates (its `SignedInfo` canonicalized and
 //!   verified, each `Reference` dereferenced by `ID`, transformed and digested) and the document element is among the
@@ -24,6 +26,7 @@ use bergshamra_xml::NodeSet;
 use bergshamra_xml::uppsala::{self, Document, NodeId, NodeKind};
 
 use super::metadata_keys::{self, Use};
+use super::url_decode;
 use crate::realm::model::Client;
 
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
@@ -540,11 +543,6 @@ fn verify_value(key: &PublicKey, scheme: Scheme, data: &[u8], signature: &[u8]) 
     })
 }
 
-/// `URLDecoder.decode(value, UTF-8)`: `+` is a space, `%XX` a byte.
-fn url_decode(value: &str) -> String {
-    crate::realm::http::percent_decode(&value.replace('+', " "))
-}
-
 /// `Base64.decode` (Keycloak's iharder copy): whitespace skipped, anything else outside the alphabet refused.
 fn base64_lenient(text: &str) -> Option<Vec<u8>> {
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
@@ -570,35 +568,74 @@ fn message_signing_key_id(xml: &str) -> Option<String> {
         })
 }
 
-/// `verifyRedirectSignature(documentHolder, locator, uriInfo, "SAMLRequest")` over the request's raw query; `xml` is
-/// the decoded request (for its `MessageSigningKeyId`).
-pub fn verify_redirect(
-    raw_query: &str,
-    xml: Option<&str>,
-    locator: &Locator,
-) -> Result<(), Failure> {
-    verify_redirect_param(raw_query, "SAMLRequest", xml, locator)
+/// `SamlProtocolUtils.REDIRECT_SIGNATURE_PARAMETERS`: what the redirect binding's signature covers, and the signature.
+const REDIRECT_SIGNATURE_PARAMETERS: [&str; 5] = [
+    "SAMLRequest",
+    "SAMLResponse",
+    "RelayState",
+    "SigAlg",
+    "Signature",
+];
+
+/// `SamlProtocolUtils.rejectRepeatedRedirectParameters` of Keycloak 26.8.4: the parameter of the redirect binding that
+/// a query holds more than once, from its decoded parameter names.
+pub fn repeated_redirect_parameter(
+    names: impl Iterator<Item = impl AsRef<str>>,
+) -> Option<&'static str> {
+    let mut seen = [false; REDIRECT_SIGNATURE_PARAMETERS.len()];
+    for name in names {
+        if let Some(i) = REDIRECT_SIGNATURE_PARAMETERS
+            .iter()
+            .position(|p| *p == name.as_ref())
+            && std::mem::replace(&mut seen[i], true)
+        {
+            return Some(REDIRECT_SIGNATURE_PARAMETERS[i]);
+        }
+    }
+    None
 }
 
-/// `verifyRedirectSignature(documentHolder, locator, uriInfo, paramKey)`: the signed message is `paramKey`'s value
-/// (`SAMLRequest` or `SAMLResponse`), `RelayState` when present and `SigAlg`, as received.
-pub fn verify_redirect_param(
-    raw_query: &str,
-    param: &str,
-    xml: Option<&str>,
+/// The redirect binding's message as it is processed, for [`verify_redirect`] to compare with what was signed.
+pub struct Redirect<'a> {
+    /// `SAMLRequest` or `SAMLResponse`.
+    pub param: &'static str,
+    /// The decoded value of `param`.
+    pub message: &'a str,
+    /// The decoded `RelayState`.
+    pub relay_state: Option<&'a str>,
+    /// The document of `message` (for its `MessageSigningKeyId`).
+    pub xml: Option<&'a str>,
+}
+
+/// `SamlProtocolUtils.verifyRedirectSignature(documentHolder, locator, encodedParams, paramKey, processedMessage,
+/// processedRelayState)` of Keycloak 26.8.4: the signature over the message, `RelayState` when present and `SigAlg`, as
+/// received in `query` (decoded names, values as received). Each parameter is there once, and the signed message and
+/// relay state are the ones `processed`.
+pub fn verify_redirect<'q>(
+    query: impl Iterator<Item = (String, &'q str)>,
+    processed: &Redirect<'_>,
     locator: &Locator,
 ) -> Result<(), Failure> {
-    // `UriInfo.getQueryParameters(false)`: the values as sent, the first of each name.
-    let raw: Vec<(&str, &str)> = raw_query
-        .split('&')
-        .filter(|p| !p.is_empty())
-        .map(|p| p.split_once('=').unwrap_or((p, "")))
-        .collect();
-    let first = |name: &str| raw.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
+    let query: Vec<(String, &str)> = query.collect();
+    if let Some(name) = repeated_redirect_parameter(query.iter().map(|(k, _)| k)) {
+        return Err(format!("Query parameter {name} is present more than once").into());
+    }
+    let first = |name: &str| query.iter().find(|(k, _)| k == name).map(|(_, v)| *v);
+    let param = processed.param;
+    for (name, value) in [
+        (param, Some(processed.message)),
+        ("RelayState", processed.relay_state),
+    ] {
+        if first(name).map(url_decode).as_deref() != value {
+            return Err(
+                format!("Query parameter {name} being processed is not the signed one").into(),
+            );
+        }
+    }
     let request = first(param).ok_or("SAM was null")?;
     let algorithm = first("SigAlg").ok_or("SigAlg was null")?;
     let signature = first("Signature").ok_or("Signature was null")?;
-    let key_id = xml.and_then(message_signing_key_id);
+    let key_id = processed.xml.and_then(message_signing_key_id);
     let mut signed = format!("{param}={request}");
     if let Some(relay) = first("RelayState") {
         signed.push_str("&RelayState=");
@@ -1112,16 +1149,122 @@ mod tests {
         assert!(verify_document(xml, &key).is_err());
     }
 
+    const REDIRECT_RSA_SHA256: &str =
+        "http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256";
+
+    fn rsa_key() -> (rsa::PrivateKey, Locator) {
+        let private = rsa::PrivateKey::new(&mut rand_0_10::rngs::SysRng, 2048).unwrap();
+        let public = PublicKey::Rsa(rsa::PublicKey::from(&private));
+        (private, Locator::Hardcoded(public))
+    }
+
+    fn rsa_sha256(key: &rsa::PrivateKey, data: &[u8]) -> Vec<u8> {
+        key.sign(
+            rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+            &digest(Hash::Sha256, data),
+        )
+        .unwrap()
+    }
+
+    /// The failure of `query` for the processed `message` and `relay_state`, `None` when it verifies.
+    fn redirect_failure(
+        query: &str,
+        message: &str,
+        relay_state: Option<&str>,
+        locator: &Locator,
+    ) -> Option<String> {
+        let request = crate::http1::Request {
+            method: "GET".into(),
+            target: format!("/?{query}"),
+            headers: Vec::new(),
+            body: Vec::new(),
+            peer: None,
+            forwarded_for: None,
+        };
+        let processed = Redirect {
+            param: "SAMLResponse",
+            message,
+            relay_state,
+            xml: None,
+        };
+        match verify_redirect(super::super::encoded_query(&request), &processed, locator) {
+            Ok(()) => None,
+            Err(Failure::Invalid(m) | Failure::Load(m)) => Some(m),
+        }
+    }
+
     #[test]
     fn a_redirect_query_needs_its_algorithm_and_signature() {
         let key = Locator::Hardcoded(PublicKey::Ec("P-256", Vec::new()));
+        for (query, failure) in [
+            ("SAMLResponse=x", "SigAlg was null"),
+            ("SAMLResponse=x&SigAlg=y", "Signature was null"),
+        ] {
+            assert_eq!(
+                redirect_failure(query, "x", None, &key).as_deref(),
+                Some(failure)
+            );
+        }
+    }
+
+    /// The cases of Keycloak 26.8.4's `SamlProtocolUtilsTest`: the signed message and relay state are the processed
+    /// ones, and no parameter of the signature is repeated, whatever the spelling of its name.
+    #[test]
+    fn the_processed_redirect_parameters_are_the_signed_ones() {
+        let (private, locator) = rsa_key();
+        let signed = |query: &str| {
+            let query = format!("{query}&SigAlg={REDIRECT_RSA_SHA256}");
+            let signature = crate::crypto::b64(&rsa_sha256(&private, query.as_bytes()))
+                .replace('+', "%2B")
+                .replace('/', "%2F")
+                .replace('=', "%3D");
+            format!("{query}&Signature={signature}")
+        };
+        let failure = |query: &str, message: &str, relay_state: Option<&str>| {
+            redirect_failure(query, message, relay_state, &locator)
+        };
+        let plain = signed("SAMLResponse=sig%2Bned");
+        let with_state = signed("SAMLResponse=sig%2Bned&RelayState=a%20b");
+        assert_eq!(failure(&plain, "sig+ned", None), None);
+        assert_eq!(failure(&with_state, "sig+ned", Some("a b")), None);
+        // a name that is percent-encoded and present once
+        let encoded = plain.replacen("SAMLResponse", "%53AMLResponse", 1);
+        assert_eq!(failure(&encoded, "sig+ned", None), None);
+
+        let other = |name: &str| {
+            Some(format!(
+                "Query parameter {name} being processed is not the signed one"
+            ))
+        };
+        assert_eq!(failure(&plain, "other", None), other("SAMLResponse"));
+        assert_eq!(failure(&plain, "sig+ned", Some("x")), other("RelayState"));
+        assert_eq!(failure(&with_state, "sig+ned", None), other("RelayState"));
         assert_eq!(
-            verify_redirect("SAMLRequest=x", None, &key).unwrap_err(),
-            Failure::Invalid("SigAlg was null".into())
+            failure(&with_state, "sig+ned", Some("x")),
+            other("RelayState")
         );
+
+        for (query, name) in [
+            (format!("SAMLResponse=other&{plain}"), "SAMLResponse"),
+            (format!("%53AMLResponse=other&{plain}"), "SAMLResponse"),
+            (format!("{plain}&SAMLResponse=sig%2Bned"), "SAMLResponse"),
+            (format!("SAMLResponse=other;{plain}"), "SAMLResponse"),
+            (format!("RelayState=x&{with_state}"), "RelayState"),
+            (format!("%52elayState=x&{with_state}"), "RelayState"),
+            (format!("SigAlg=x&{plain}"), "SigAlg"),
+            (format!("{plain}&%53ignature=x"), "Signature"),
+        ] {
+            assert_eq!(
+                failure(&query, "sig+ned", None),
+                Some(format!("Query parameter {name} is present more than once")),
+                "{query}"
+            );
+        }
+        // the value that was signed, changed
+        let changed = plain.replacen("sig%2Bned", "sig%2Bnet", 1);
         assert_eq!(
-            verify_redirect("SAMLRequest=x&SigAlg=y", None, &key).unwrap_err(),
-            Failure::Invalid("Signature was null".into())
+            failure(&changed, "sig+net", None).as_deref(),
+            Some("Invalid query param signature")
         );
     }
 
