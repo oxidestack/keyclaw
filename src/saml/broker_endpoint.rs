@@ -1293,6 +1293,164 @@ async fn logout_response(
     Ok(r)
 }
 
+/// A refusal of a login response: the `IDENTITY_PROVIDER_RESPONSE` event's error and the page's message.
+struct Refusal {
+    error: &'static str,
+    message: &'static str,
+}
+
+impl Refusal {
+    const INVALID_RESPONSE: Refusal = Refusal {
+        error: "invalid_saml_response",
+        message: "identityProviderInvalidResponseMessage",
+    };
+    const INVALID_REQUESTER: Refusal = Refusal {
+        error: "invalid_saml_response",
+        message: "invalidRequesterMessage",
+    };
+}
+
+/// Why [`checked_assertion`] has no assertion to answer.
+enum Refused {
+    Page(Refusal),
+    /// An exception nothing in `handleLoginResponse` catches.
+    Uncaught(String),
+}
+
+impl From<String> for Refused {
+    fn from(cause: String) -> Refused {
+        Refused::Uncaught(cause)
+    }
+}
+
+/// The checks of `handleLoginResponse` from the decryption of the assertion to its conditions: the assertion the login
+/// goes on with, and its principal.
+///
+/// `decrypting` is set before anything is decrypted. From there on the caller answers every refusal alike, so the answer
+/// does not tell whether the content could be decrypted or which check refused it; the log and the event do.
+#[allow(clippy::too_many_arguments)]
+async fn checked_assertion(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    doc: &SamlResponse,
+    tab: &crate::oidc::auth_session::AuthSession,
+    artifact: bool,
+    message_signed: bool,
+    decrypting: &mut bool,
+) -> Result<(Assertion, String), Refused> {
+    let undecryptable = |what: &str, element: &str, failure: super::decrypt::Failure| match failure
+    {
+        super::decrypt::Failure::Processing(_) => {
+            log_warn(&format!(
+                "Not possible to decrypt SAML {what}. Please check realm keys of usage ENC in the realm '{}' and make sure there is a key able to decrypt the {element} encrypted by identity provider '{}'",
+                realm.name,
+                idp.alias.as_deref().unwrap_or_default()
+            ));
+            Refused::Page(Refusal::INVALID_RESPONSE)
+        }
+        super::decrypt::Failure::Other(cause) => Refused::Uncaught(cause),
+    };
+    let decrypted;
+    let doc = if doc.assertion_encrypted {
+        *decrypting = true;
+        decrypted = decrypt_assertion(realm, idp, doc)
+            .map_err(|e| undecryptable("assertion", "assertion", e))?;
+        &decrypted
+    } else {
+        doc
+    };
+    let idp_entity_id = idp.config("idpEntityId");
+    if let Some(expected) = idp_entity_id
+        && doc.issuer.as_deref() != Some(expected)
+    {
+        log_error(&format!(
+            "Response Issuer validation failed: expected {expected}, actual {}",
+            doc.issuer.as_deref().unwrap_or("null")
+        ));
+        return Err(Refused::Page(Refusal::INVALID_REQUESTER));
+    }
+    let assertion = doc.assertion.clone().unwrap_or_default();
+    // An artifact's login response is embedded in the `ArtifactResponse`: its `InResponseTo` is not validated.
+    if !artifact
+        && !in_response_to_valid(
+            doc,
+            &assertion,
+            tab.note(super::broker::SAML_REQUEST_ID_BROKER),
+        )
+    {
+        return Err(Refused::Page(Refusal::INVALID_REQUESTER));
+    }
+    let validate = idp_config_true(idp, "validateSignature");
+    let wanted = idp_config_true(idp, "wantAssertionsSigned");
+    let signed =
+        (validate || wanted) && super::signature::assertion_signed(&doc.xml, &assertion.at);
+    let required_missing = wanted && !signed;
+    let not_valid = signed
+        && validate
+        && !super::signature::assertion_signature_valid(
+            &doc.xml,
+            &assertion.at,
+            &idp_locator(&realm.id, idp)?,
+        );
+    let none_when_required = !signed && validate && !message_signed;
+    if required_missing || not_valid || none_when_required {
+        log_error("validation failed");
+        return Err(Refused::Page(Refusal {
+            error: "invalid_signature",
+            message: "identityProviderInvalidSignatureMessage",
+        }));
+    }
+    let id_decrypted;
+    let (doc, assertion) = if assertion.encrypted_id {
+        *decrypting = true;
+        id_decrypted = decrypt_id(realm, idp, doc, &assertion)
+            .map_err(|e| undecryptable("encryptedId", "encryptedId", e))?;
+        let a = id_decrypted.assertion.clone().unwrap_or_default();
+        (&id_decrypted, a)
+    } else {
+        (doc, assertion)
+    };
+    if let Some(expected) = idp_entity_id
+        && assertion.issuer.as_deref() != Some(expected)
+    {
+        log_error(&format!(
+            "Assertion Issuer validation failed: expected {expected}, actual {}",
+            assertion.issuer.as_deref().unwrap_or("null")
+        ));
+        return Err(Refused::Page(Refusal::INVALID_REQUESTER));
+    }
+    if !assertion.has_subject {
+        return Err(Refused::Uncaught(
+            "java.lang.NullPointerException: the assertion has no subject".into(),
+        ));
+    }
+    let Some(principal) = principal(idp, &assertion) else {
+        log_error(&format!(
+            "no principal in assertion; expected: {}",
+            expected_principal_type(idp)
+        ));
+        return Err(Refused::Page(Refusal::INVALID_REQUESTER));
+    };
+    // `ConditionsValidator` with the realm's entity id and the response's destination as audiences.
+    let mut allowed = vec![super::broker::entity_id(request, realm, idp)];
+    if let Some(d) = &doc.destination {
+        allowed.push(d.clone());
+    }
+    if !conditions_valid(
+        assertion.conditions.as_ref(),
+        1000 * idp.allowed_clock_skew(),
+        &allowed,
+    ) {
+        log_error("Assertion expired.");
+        return Err(Refused::Page(Refusal {
+            error: "invalid_saml_response",
+            message: "expiredCodeMessage",
+        }));
+    }
+    Ok((assertion, principal))
+}
+
 /// `handleLoginResponse`.
 #[allow(clippy::too_many_arguments)]
 async fn login_response(
@@ -1417,134 +1575,48 @@ async fn login_response(
         ev.error("invalid_saml_response");
         return Ok(crate::stack::debug_boxed(|| tab_error("invalidRequesterMessage")).await);
     }
-    let decrypted;
-    let doc = if doc.assertion_encrypted {
-        match decrypt_assertion(realm, idp, doc) {
-            Ok(d) => {
-                decrypted = d;
-                &decrypted
-            }
-            Err(super::decrypt::Failure::Processing(_)) => {
-                log_warn(&format!(
-                    "Not possible to decrypt SAML assertion. Please check realm keys of usage ENC in the realm '{}' and make sure there is a key able to decrypt the assertion encrypted by identity provider '{}'",
-                    realm.name,
-                    idp.alias.as_deref().unwrap_or_default()
-                ));
-                return Ok(bad_request(realm));
-            }
-            Err(super::decrypt::Failure::Other(message)) => return Err(message),
+    let mut decrypting = false;
+    let checked = crate::stack::debug_boxed(|| {
+        checked_assertion(
+            request,
+            realm,
+            idp,
+            doc,
+            &tab,
+            artifact,
+            message_signed,
+            &mut decrypting,
+        )
+    })
+    .await;
+    let (assertion, principal) = match checked {
+        Ok(checked) => checked,
+        Err(refused) => {
+            let refusal = match refused {
+                Refused::Page(refusal) => refusal,
+                Refused::Uncaught(cause) if decrypting => {
+                    log_warn(&format!(
+                        "Could not process the decrypted SAML assertion: {cause}"
+                    ));
+                    Refusal::INVALID_RESPONSE
+                }
+                Refused::Uncaught(cause) => return Err(cause),
+            };
+            ev.event("IDENTITY_PROVIDER_RESPONSE");
+            ev.error(refusal.error);
+            let message = if decrypting {
+                Refusal::INVALID_RESPONSE.message
+            } else {
+                refusal.message
+            };
+            return Ok(crate::stack::debug_boxed(|| tab_error(message)).await);
         }
-    } else {
-        doc
-    };
-    let idp_entity_id = idp.config("idpEntityId");
-    if let Some(expected) = idp_entity_id
-        && doc.issuer.as_deref() != Some(expected)
-    {
-        log_error(&format!(
-            "Response Issuer validation failed: expected {expected}, actual {}",
-            doc.issuer.as_deref().unwrap_or("null")
-        ));
-        ev.event("IDENTITY_PROVIDER_RESPONSE");
-        ev.error("invalid_saml_response");
-        return Ok(crate::stack::debug_boxed(|| tab_error("invalidRequesterMessage")).await);
-    }
-    let assertion = doc.assertion.clone().unwrap_or_default();
-    let expected_id = tab
-        .note(super::broker::SAML_REQUEST_ID_BROKER)
-        .map(str::to_owned);
-    // An artifact's login response is embedded in the `ArtifactResponse`: its `InResponseTo` is not validated.
-    if !artifact && !in_response_to_valid(doc, &assertion, expected_id.as_deref()) {
-        ev.event("IDENTITY_PROVIDER_RESPONSE");
-        ev.error("invalid_saml_response");
-        return Ok(crate::stack::debug_boxed(|| tab_error("invalidRequesterMessage")).await);
-    }
-    let validate = idp_config_true(idp, "validateSignature");
-    let wanted = idp_config_true(idp, "wantAssertionsSigned");
-    let signed =
-        (validate || wanted) && super::signature::assertion_signed(&doc.xml, &assertion.at);
-    let required_missing = wanted && !signed;
-    let not_valid = signed
-        && validate
-        && !super::signature::assertion_signature_valid(
-            &doc.xml,
-            &assertion.at,
-            &idp_locator(&realm.id, idp)?,
-        );
-    let none_when_required = !signed && validate && !message_signed;
-    if required_missing || not_valid || none_when_required {
-        log_error("validation failed");
-        ev.event("IDENTITY_PROVIDER_RESPONSE");
-        ev.error("invalid_signature");
-        return Ok(crate::stack::debug_boxed(|| {
-            tab_error("identityProviderInvalidSignatureMessage")
-        })
-        .await);
-    }
-    let id_decrypted;
-    let (doc, assertion) = if assertion.encrypted_id {
-        match decrypt_id(realm, idp, doc, &assertion) {
-            Ok(d) => {
-                id_decrypted = d;
-                let a = id_decrypted.assertion.clone().unwrap_or_default();
-                (&id_decrypted, a)
-            }
-            Err(super::decrypt::Failure::Processing(_)) => {
-                log_warn(&format!(
-                    "Not possible to decrypt SAML encryptedId. Please check realm keys of usage ENC in the realm '{}' and make sure there is a key able to decrypt the encryptedId encrypted by identity provider '{}'",
-                    realm.name,
-                    idp.alias.as_deref().unwrap_or_default()
-                ));
-                return Ok(bad_request(realm));
-            }
-            Err(super::decrypt::Failure::Other(message)) => return Err(message),
-        }
-    } else {
-        (doc, assertion)
-    };
-    if let Some(expected) = idp_entity_id
-        && assertion.issuer.as_deref() != Some(expected)
-    {
-        log_error(&format!(
-            "Assertion Issuer validation failed: expected {expected}, actual {}",
-            assertion.issuer.as_deref().unwrap_or("null")
-        ));
-        ev.event("IDENTITY_PROVIDER_RESPONSE");
-        ev.error("invalid_saml_response");
-        return Ok(crate::stack::debug_boxed(|| tab_error("invalidRequesterMessage")).await);
-    }
-    if !assertion.has_subject {
-        return Err("java.lang.NullPointerException: the assertion has no subject".into());
-    }
-    let Some(principal) = principal(idp, &assertion) else {
-        log_error(&format!(
-            "no principal in assertion; expected: {}",
-            expected_principal_type(idp)
-        ));
-        ev.event("IDENTITY_PROVIDER_RESPONSE");
-        ev.error("invalid_saml_response");
-        return Ok(crate::stack::debug_boxed(|| tab_error("invalidRequesterMessage")).await);
     };
     let mut email = assertion
         .name_id
         .as_ref()
         .filter(|n| n.format.as_deref() == Some(NAMEID_FORMAT_EMAIL))
         .map(|n| n.value.clone());
-    // `ConditionsValidator` with the realm's entity id and the response's destination as audiences.
-    let mut allowed = vec![super::broker::entity_id(request, realm, idp)];
-    if let Some(d) = &doc.destination {
-        allowed.push(d.clone());
-    }
-    if !conditions_valid(
-        assertion.conditions.as_ref(),
-        1000 * idp.allowed_clock_skew(),
-        &allowed,
-    ) {
-        log_error("Assertion expired.");
-        ev.event("IDENTITY_PROVIDER_RESPONSE");
-        ev.error("invalid_saml_response");
-        return Ok(crate::stack::debug_boxed(|| tab_error("expiredCodeMessage")).await);
-    }
     if let Some(e) = assertion
         .attributes
         .iter()
@@ -1820,13 +1892,6 @@ fn decrypt_id(
     let plain = decrypt(realm, idp.config("encryptionAlgorithm"), enc)?;
     let xml = replace(&doc.xml, enc.range(), &plain, "NameID")?;
     parse(&xml).ok_or_else(|| Failure::Processing("SAML Parsing has failed".into()))
-}
-
-/// `new WebApplicationException(cause, BAD_REQUEST)`: the response with no entity and the REST security headers
-/// (without `X-Frame-Options`).
-fn bad_request(realm: &Realm) -> Response {
-    crate::realm::http::security_headers(Response::new(400), Some(realm), false)
-        .header("content-length", "0")
 }
 
 fn log_warn(message: &str) {

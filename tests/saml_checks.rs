@@ -548,6 +548,7 @@ async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     the_processed_assertion_is_the_signed_one(&mut server).await;
     a_certificate_without_use_turns_validation_on(&mut server).await;
     a_request_is_signed_as_a_whole(&mut server).await;
+    encrypted_assertions_are_refused_alike(&mut server).await;
     server.finish().await;
 }
 
@@ -891,4 +892,147 @@ fn encrypt(
         b64(&wrapped),
         b64(&sealed)
     )
+}
+
+/// Every refusal of a response whose assertion is encrypted is one answer, whether the assertion could not be decrypted
+/// or a later check refused what it holds; the reason is in the log and the event.
+async fn encrypted_assertions_are_refused_alike(server: &mut Server) {
+    let key = server.encryption_key().await;
+    let other = rsa::PublicKey::from(&rsa::PrivateKey::from_pkcs8_pem(KEY).unwrap());
+    let carrying = |server: &Server, encrypted: &str| {
+        xml::to_string(&response(
+            &server.endpoint("checked"),
+            vec![el("saml", "Advice")],
+        ))
+        .replace("<saml:Advice/>", encrypted)
+    };
+    let good = xml::to_string(&signed(Assertion::of("encrypted-user").element()));
+    let document = carrying(server, &encrypt(&key, &good, "Assertion", |c| c));
+    let answer = server.post_document("checked", &document).await;
+    server.expect(
+        "a signed and encrypted assertion",
+        answer.accepted(),
+        &answer,
+    );
+
+    let same = |c: Vec<u8>| c;
+    let mut expired = Assertion::of("encrypted-user");
+    expired.confirmations = vec![Confirmation::bearer(&[("NotOnOrAfter", at(-60))])];
+    let mut proxied = Assertion::of("encrypted-user");
+    proxied.conditions = vec![el("saml", "ProxyRestriction")];
+    // An `EncryptedID` in the subject that no key of the realm opens.
+    let mut hidden = Assertion::of("encrypted-user").element();
+    hidden.children[1].children[0] = el("saml", "BaseID");
+    let hidden = xml::to_string(&hidden).replace(
+        "<saml:BaseID/>",
+        &encrypt(&other, "<saml:NameID/>", "ID", same),
+    );
+    let mut anonymous = Assertion::of("encrypted-user").element();
+    anonymous.children.remove(1);
+    let cases = [
+        (
+            "changed after signing",
+            encrypt(
+                &key,
+                &good.replace("encrypted-user", "another-user"),
+                "Assertion",
+                same,
+            ),
+        ),
+        (
+            "not signed",
+            encrypt(
+                &key,
+                &xml::to_string(&Assertion::of("x").element()),
+                "Assertion",
+                same,
+            ),
+        ),
+        ("for another key", encrypt(&other, &good, "Assertion", same)),
+        (
+            "cut",
+            encrypt(&key, &good, "Assertion", |mut c| {
+                c.pop();
+                c
+            }),
+        ),
+        (
+            "changed padding",
+            encrypt(&key, &good, "Assertion", |mut c| {
+                let n = c.len();
+                c[n - 17] ^= 0x7f;
+                c
+            }),
+        ),
+        (
+            "changed content",
+            encrypt(&key, &good, "Assertion", |mut c| {
+                c[40] ^= 1;
+                c
+            }),
+        ),
+        ("not XML", encrypt(&key, "no element", "Assertion", same)),
+        ("another element", encrypt(&key, "<a/>", "Assertion", same)),
+        (
+            "two assertions",
+            encrypt(
+                &key,
+                &format!("{}{good}", xml::to_string(&Assertion::of("x").element())),
+                "Assertion",
+                same,
+            ),
+        ),
+        (
+            "expired",
+            encrypt(
+                &key,
+                &xml::to_string(&signed(expired.element())),
+                "Assertion",
+                same,
+            ),
+        ),
+        (
+            "a refused condition",
+            encrypt(
+                &key,
+                &xml::to_string(&signed(proxied.element())),
+                "Assertion",
+                same,
+            ),
+        ),
+        (
+            "no subject",
+            encrypt(&key, &xml::to_string(&signed(anonymous)), "Assertion", same),
+        ),
+        (
+            "an unreadable identifier",
+            encrypt(&key, &hidden, "Assertion", same),
+        ),
+        (
+            "no encrypted data",
+            format!(r#"<saml:EncryptedAssertion xmlns:saml="{ASSERTION_NS}"/>"#),
+        ),
+    ];
+    let mut first = None;
+    for (what, encrypted) in cases {
+        let document = carrying(server, &encrypted);
+        let answer = server.post_document("checked", &document).await;
+        server.expect(
+            &format!("encrypted assertion, {what}"),
+            answer.refused(INVALID_RESPONSE),
+            &answer,
+        );
+        let page = answer.comparable();
+        if *first.get_or_insert_with(|| page.clone()) != page {
+            server
+                .failures
+                .push(format!("encrypted assertion, {what}: not the same answer"));
+        }
+        let (kind, error, _) = server.last_event("consumer").await;
+        if kind != "IDENTITY_PROVIDER_RESPONSE_ERROR" || error.is_empty() {
+            server
+                .failures
+                .push(format!("encrypted assertion, {what}: event {kind} {error}"));
+        }
+    }
 }
