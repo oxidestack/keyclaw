@@ -2148,8 +2148,8 @@ pub(super) fn access_token_mtls(
     )
 }
 
-/// [`access_token`] for a session type (`on`, `of`, `tr`: `AccessTokenContext.SessionType`).
-fn access_token_of(
+/// [`access_token`] for a session type (`on`, `of`, `tr`, `nt`, `ft`: `AccessTokenContext.SessionType`).
+pub(super) fn access_token_of(
     ctx: &Context<'_>,
     issuer: &str,
     sid: &str,
@@ -2178,7 +2178,7 @@ fn access_token_of(
         exp: Some(exp),
         // `initToken`: a transient session's token names its user whatever the mappers say (a lightweight token
         // has no sub mapper output).
-        sub: (session_type == "tr").then(|| ctx.user.id.clone()),
+        sub: matches!(session_type, "tr" | "nt" | "ft").then(|| ctx.user.id.clone()),
         acr: step_up_off_acr(ctx),
         ..Claims::default()
     };
@@ -2190,6 +2190,16 @@ fn access_token_of(
     );
     if let Err(failure) = tokens::apply_mappers(ctx, &mut access, Target::Access) {
         return Err(failure.text().into());
+    }
+    // `TokenManager.restrictRequestedAudience`, after the mappers.
+    if let Some(requested) = &ctx.requested_audience
+        && !access.aud.is_empty()
+    {
+        access.aud.retain(|a| requested.contains(&a.as_str()));
+        if let Some(resources) = &mut access.resource_access {
+            let aud = &access.aud;
+            resources.retain(|client, _| aud.contains(client));
+        }
     }
     // `accessToken.setOtherClaims(AUTHORIZATION_DETAILS, ..)`, after the mappers.
     if let Some(details) = ctx
@@ -2256,6 +2266,17 @@ pub(super) fn id_token(
     now: i64,
     nonce: Option<&str>,
 ) -> Result<String, String> {
+    id_token_of(ctx, access, Some(access_token), now, nonce)
+}
+
+/// [`id_token`] with `at_hash` only for the access token given.
+pub(super) fn id_token_of(
+    ctx: &Context<'_>,
+    access: &Claims,
+    access_token: Option<&str>,
+    now: i64,
+    nonce: Option<&str>,
+) -> Result<String, String> {
     let mut id = Claims {
         jti: Some(crypto::secure_uuid()),
         typ: Some("ID".into()),
@@ -2275,7 +2296,7 @@ pub(super) fn id_token(
         return Err(failure.text().into());
     }
     let alg = signature_algorithm(ctx.realm, ctx.client, "id.token.signed.response.alg");
-    id.at_hash = Some(oidc_hash(ctx.realm, &alg, access_token));
+    id.at_hash = access_token.map(|t| oidc_hash(ctx.realm, &alg, t));
     let signed = sign(ctx.realm, &alg, "JWT", &id.to_json())?;
     // `session.tokens().encodeAndEncrypt(idToken)`.
     super::authorize::response_jwe::encrypt_by(

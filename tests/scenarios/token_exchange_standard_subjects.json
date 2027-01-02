@@ -1,0 +1,437 @@
+{
+ "note": "Each check of the exchange on the subject token by itself: issuer, expiry, realm not-before, revocation, the holding client enabled and its not-before, the user enabled and its not-before.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask_content_length": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(exp|iat|auth_time|nbf)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|at_hash|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate|createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\"",
+  "\"(expires_in|refresh_expires_in)\":(?<masked>[1-9][0-9]*)",
+  "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "jti\":\"[a-z]{6}:(?<masked>[A-Za-z0-9_-]{24,})\"",
+  "\"age_of_refresh_token\":\"(?<masked>[0-9]+)\"",
+  "^(?<masked>[0-9]{3,5})$"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "fixture": "upstream-it/testrealm-token-exchange-v2.json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/events/config",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"eventsEnabled\": true, \"enabledEventTypes\": [\"TOKEN_EXCHANGE\", \"TOKEN_EXCHANGE_ERROR\", \"REFRESH_TOKEN\", \"REFRESH_TOKEN_ERROR\", \"REVOKE_GRANT\", \"REVOKE_GRANT_ERROR\"]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Host": "other.localhost"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "iss_at": "\"access_token\":\"([^\"]+)\"",
+    "iss_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "iss_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{iss_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "a subject token issued under another host name"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"attributes\": {\"access.token.lifespan\": \"1\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "exp_at": "\"access_token\":\"([^\"]+)\"",
+    "exp_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "exp_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "sleep_ms": 2500
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{exp_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "an expired subject token"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"attributes\": {\"access.token.lifespan\": \"\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "rnb_at": "\"access_token\":\"([^\"]+)\"",
+    "rnb_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "rnb_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"notBefore\": 1}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"notBefore\": 2000000000}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{rnb_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "issued before the realm's not-before"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"notBefore\": 0}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"notBefore\": 0}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "rev_at": "\"access_token\":\"([^\"]+)\"",
+    "rev_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "rev_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/revoke",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=subject-client&client_secret=secret&token={{rev_at}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{rev_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "a revoked subject token"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "hen_at": "\"access_token\":\"([^\"]+)\"",
+    "hen_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "hen_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"enabled\": false}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{hen_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "the client that holds the subject token is disabled"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"enabled\": true}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "hnb_at": "\"access_token\":\"([^\"]+)\"",
+    "hnb_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "hnb_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"notBefore\": 2000000000}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{hnb_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "issued before that client's not-before"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/clients/202be39e-6622-4a07-aa7b-a4f3784f9a3d",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"subject-client\", \"notBefore\": 0}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=john&password=password",
+   "capture": {
+    "uen_at": "\"access_token\":\"([^\"]+)\"",
+    "uen_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "uen_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login john at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/users/38d2d491-6639-4de9-8de8-94c54373a672",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"enabled\": false, \"username\": \"john\", \"email\": \"john@email.cz\", \"firstName\": \"John\", \"lastName\": \"Bar\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{uen_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "the user is disabled"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/users/38d2d491-6639-4de9-8de8-94c54373a672",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"enabled\": true, \"username\": \"john\", \"email\": \"john@email.cz\", \"firstName\": \"John\", \"lastName\": \"Bar\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/test/partialImport",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"users\": [{\"username\": \"nb\", \"enabled\": true, \"email\": \"nb@email.cz\", \"firstName\": \"N\", \"lastName\": \"B\", \"notBefore\": 2000000000, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=nb&password=password",
+   "capture": {
+    "nb_at": "\"access_token\":\"([^\"]+)\"",
+    "nb_rt": "\"refresh_token\":\"([^\"]+)\"",
+    "nb_sid": "\"session_state\":\"([^\"]+)\""
+   },
+   "note": "login nb at subject-client"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{nb_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "issued before the user's not-before"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester-client&client_secret=secret&subject_token={{uen_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "note": "a good subject token once the user is enabled again"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/test/events?max=100",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "events: subject token"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/test/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}

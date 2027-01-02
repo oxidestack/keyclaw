@@ -257,6 +257,8 @@
 #[path = "oracle/ciba_device_checks.rs"]
 mod ciba_device_checks;
 mod common;
+#[path = "oracle/later_fixes.rs"]
+mod later_fixes;
 
 use common::capture::{Vars, capture, mail_text, substitute};
 use common::{BoundPorts, all_refused_ports, canonical, walk_strings};

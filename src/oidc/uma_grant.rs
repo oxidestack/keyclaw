@@ -30,6 +30,8 @@ pub(crate) struct Verified {
     pub token: verify::Token,
     pub session: session::StoredSession,
     pub user: users::User,
+    /// The token is of a transient client session (`nt`, `ft`).
+    pub transient_client: bool,
 }
 
 /// `Tokens.getAccessToken(String, session)`: signature, issuer, type, activity, revocation, client, user session and
@@ -94,6 +96,7 @@ pub(crate) async fn verified_access_token(
         token,
         session,
         user,
+        transient_client: lookup.transient_client,
     }))
 }
 
@@ -657,6 +660,7 @@ async fn id_token_identity(
             token,
             session: stored,
             user,
+            transient_client: false,
         },
         claims,
     )))
@@ -696,7 +700,11 @@ async fn rpt_response(
     let now = crate::clock::seconds(now_ms);
     let issuer = verify::realm_url(request, realm);
     let transient = subject_claims["sid"].as_str().is_none();
+    // A token of a transient client session (`nt`, `ft`) is verified into a transient copy of the user session:
+    // it has no client sessions, and is not offline even when the session it copies is.
+    let transient_client = verified.transient_client;
     let stored = &verified.session;
+    let offline = stored.offline && !transient_client;
     let user = &verified.user;
     let Some(client) = subject_claims["azp"]
         .as_str()
@@ -705,14 +713,14 @@ async fn rpt_response(
         return Err("java.lang.NullPointerException: client".into());
     };
     // The audience's client session, else a transient one on the user session.
-    let existing = if transient {
+    let existing = if transient || transient_client {
         None
     } else {
-        crate::stack::debug_boxed(|| session::load(&stored.id, stored.offline, &target.id))
+        crate::stack::debug_boxed(|| session::load(&stored.id, offline, &target.id))
             .await?
             .and_then(|s| s.client)
     };
-    let session_type = match (transient, existing.is_some(), stored.offline) {
+    let session_type = match (transient, existing.is_some(), offline) {
         (true, _, _) => "tr",
         (false, true, false) => "on",
         (false, true, true) => "of",
@@ -735,7 +743,6 @@ async fn rpt_response(
         .or_insert_with(|| issuer.clone());
     ctx.client_session_notes = client_notes;
     crate::stack::debug_boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
-    let offline = stored.offline;
     let client_started = existing.as_ref().map_or(now, |c| c.started());
     let exp = password::access_expiration(
         realm,

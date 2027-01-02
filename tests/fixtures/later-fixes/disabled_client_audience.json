@@ -1,0 +1,212 @@
+{
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"realm\": \"aud\", \"enabled\": true, \"roles\": {\"client\": {\"resolved\": [{\"name\": \"r1\"}], \"by-role\": [{\"name\": \"r2\"}], \"t1\": [{\"name\": \"t1-role\"}], \"t2\": [{\"name\": \"t2-role\"}]}}, \"users\": [{\"username\": \"john\", \"enabled\": true, \"email\": \"john@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"clientRoles\": {\"resolved\": [\"r1\"]}}, {\"username\": \"mike\", \"enabled\": true, \"email\": \"mike@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"clientRoles\": {\"t1\": [\"t1-role\"], \"t2\": [\"t2-role\"]}}], \"clients\": [{\"clientId\": \"resolved\", \"bearerOnly\": true}, {\"clientId\": \"hard\", \"bearerOnly\": true}, {\"clientId\": \"by-role\", \"bearerOnly\": true}, {\"clientId\": \"t1\", \"bearerOnly\": true}, {\"clientId\": \"t2\", \"bearerOnly\": true}, {\"clientId\": \"front\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"attributes\": {}, \"protocolMappers\": [{\"name\": \"hard\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-audience-mapper\", \"config\": {\"access.token.claim\": \"true\", \"included.client.audience\": \"hard\"}}, {\"name\": \"custom\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-audience-mapper\", \"config\": {\"access.token.claim\": \"true\", \"included.custom.audience\": \"custom-audience\"}}, {\"name\": \"ghost\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-audience-mapper\", \"config\": {\"access.token.claim\": \"true\", \"included.client.audience\": \"no-such-client\"}}, {\"name\": \"by-role\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-role-mapper\", \"config\": {\"role\": \"by-role.r2\", \"access.token.claim\": \"true\"}}, {\"name\": \"to-requester\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-audience-mapper\", \"config\": {\"access.token.claim\": \"true\", \"included.client.audience\": \"requester\"}}]}, {\"clientId\": \"requester\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"attributes\": {\"standard.token.exchange.enabled\": \"true\", \"standard.token.exchange.enableRefreshRequestedTokenType\": \"SAME_SESSION\"}}]}",
+   "label": "setup"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=front&client_secret=secret&username=john&password=password&scope=openid",
+   "label": "before",
+   "capture": {
+    "a": "\"access_token\":\"([^\"]+)\"",
+    "a_rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=front&client_secret=secret&username=mike&password=password&scope=openid",
+   "label": "mike",
+   "capture": {
+    "m": "\"access_token\":\"([^\"]+)\"",
+    "m_rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester&client_secret=secret&subject_token={{m}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&audience=t1&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Arefresh_token",
+   "label": "exchange-t1",
+   "capture": {
+    "x_rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&client_id=requester&client_secret=secret&refresh_token={{x_rt}}",
+   "label": "refresh-t1",
+   "capture": {
+    "x_rt2": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/aud/clients?clientId=resolved",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "resolved_id": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/aud/clients/{{resolved_id}}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"clientId\": \"resolved\", \"enabled\": false}",
+   "label": "disable-resolved"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/aud/clients?clientId=hard",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "hard_id": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/aud/clients/{{hard_id}}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"clientId\": \"hard\", \"enabled\": false}",
+   "label": "disable-hard"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/aud/clients?clientId=by-role",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "byrole_id": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/aud/clients/{{byrole_id}}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"clientId\": \"by-role\", \"enabled\": false}",
+   "label": "disable-by-role"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/aud/clients?clientId=t1",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "t1_id": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/aud/clients/{{t1_id}}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"clientId\": \"t1\", \"enabled\": false}",
+   "label": "disable-t1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=front&client_secret=secret&username=john&password=password&scope=openid",
+   "label": "after",
+   "capture": {
+    "b": "\"access_token\":\"([^\"]+)\"",
+    "b_rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&client_id=front&client_secret=secret&refresh_token={{a_rt}}",
+   "label": "refresh-after"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aud/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&client_id=requester&client_secret=secret&refresh_token={{x_rt2}}",
+   "label": "refresh-t1-disabled"
+  }
+ ]
+}

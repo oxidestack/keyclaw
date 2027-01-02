@@ -7,10 +7,10 @@
 //! and client sessions are removed as Keycloak removes them.
 //!
 //! Not implemented yet: consent re-checks (no consent-requiring clients can be created yet), offline token migration
-//! (`migrateOldOfflineToken`, tokens of Keycloak before 4.x), requested audiences (token exchange), backchannel logout
+//! (`migrateOldOfflineToken`, tokens of Keycloak before 4.x), backchannel logout
 //! requests to other clients, client policies, DPoP and mTLS binding, organization scopes, events.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::event::{EventBuilder, details};
 use super::jose;
@@ -52,6 +52,8 @@ pub struct RefreshClaims {
     pub has_cnf: bool,
     /// `authorization` (`getAuthorization()`): the RPT's permissions.
     pub authorization: Option<Value>,
+    /// `req-aud`: the audience a token exchange asked for, by client id.
+    pub requested_audience: Option<Vec<String>>,
 }
 
 /// `DefaultTokenManager.decode`: the signature algorithm from the header, the key by `kid` (the realm's active key of
@@ -90,6 +92,12 @@ pub fn decode(realm: &Realm, encoded: &str) -> Option<RefreshClaims> {
             .get("authorization")
             .filter(|a| !a.is_null())
             .cloned(),
+        requested_audience: payload.get("req-aud").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        }),
     })
 }
 
@@ -458,6 +466,16 @@ async fn process<'a>(
     // `createClientAccessToken` from the client session context of the old token's scope.
     ctx.user_session_notes = stored.note_strings();
     ctx.client_session_notes = client_session.note_strings();
+    // `req-aud` (Keycloak 26.8.0): the audience a token exchange asked for keeps restricting what is refreshed, without
+    // the clients that are gone or disabled by now. The client scopes stay as the consent check read them.
+    if let Some(requested) = &token.requested_audience {
+        let clients: Vec<&Client> = requested
+            .iter()
+            .filter_map(|id| realm.any_client_by_client_id(id))
+            .filter(|c| c.enabled)
+            .collect();
+        ctx.restrict_token_audience(&clients);
+    }
     crate::stack::debug_boxed(|| super::tokens::load_mapper_inputs(&mut ctx)).await?;
     let offline_requested = ctx.offline_requested();
     let issuer = client_session.note("iss").unwrap_or_default().to_owned();
@@ -536,6 +554,11 @@ async fn process<'a>(
             ..Claims::default()
         };
         super::mtls::bind_refresh(&mut refresh, &access);
+        if let Some(audience) = &ctx.requested_audience {
+            refresh
+                .other
+                .insert("req-aud".into(), JValue::Json(json!(audience)));
+        }
         if offline_token {
             // `generateRefreshToken(oldRefreshToken, clientSession)` rebuilds the client session context from the old
             // token's whole scope before `createOrUpdateOfflineSession` checks the roles, so a refresh that asks for

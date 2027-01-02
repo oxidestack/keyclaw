@@ -387,6 +387,40 @@ fn role_set<'a>(roles: Vec<&'a Role>) -> Vec<&'a Role> {
     distinct_by(roles, |r| r.id.clone())
 }
 
+/// `getRolesStream()`: what `client` may see of the user's roles through its allowed scopes.
+fn permitted_roles<'a>(
+    realm: &'a Realm,
+    client: &'a Client,
+    allowed: &[Scope<'a>],
+    user_roles: &[&'a Role],
+) -> Vec<&'a Role> {
+    if client.full_scope_allowed {
+        return user_roles.to_vec();
+    }
+    let mut scope_roles: Vec<&Role> = realm
+        .roles
+        .values()
+        .filter(|r| r.client.as_deref() == Some(client.id.as_str()))
+        .collect();
+    scope_roles.sort_by(|a, b| a.id.cmp(&b.id));
+    for s in allowed {
+        scope_roles.extend(
+            s.scope_mappings()
+                .iter()
+                .filter_map(|id| realm.roles.get(id)),
+        );
+    }
+    let permitted: StdSet<&str> = expand(realm, scope_roles)
+        .into_iter()
+        .map(|r| r.id.as_str())
+        .collect();
+    user_roles
+        .iter()
+        .copied()
+        .filter(|r| permitted.contains(r.id.as_str()))
+        .collect()
+}
+
 /// What a client session context knows for one grant.
 pub struct Context<'a> {
     pub realm: &'a Realm,
@@ -425,6 +459,8 @@ pub struct Context<'a> {
     /// The JSON array of `authorization_details` only the response carries (the authorization code grant's
     /// `addCustomTokenResponseClaims`; the access token has none).
     pub response_authorization_details: Option<String>,
+    /// `REQUESTED_AUDIENCE_CLIENTS`, by client id ([`Context::restrict_audience`]).
+    pub requested_audience: Option<Vec<&'a str>>,
 }
 
 /// One organization the user is a member of (`OrganizationProvider.getByMember`), as the organization membership
@@ -706,32 +742,7 @@ impl<'a> Context<'a> {
             })
             .copied()
             .collect();
-        let roles = if client.full_scope_allowed {
-            user_roles.clone()
-        } else {
-            let mut scope_roles: Vec<&Role> = realm
-                .roles
-                .values()
-                .filter(|r| r.client.as_deref() == Some(client.id.as_str()))
-                .collect();
-            scope_roles.sort_by(|a, b| a.id.cmp(&b.id));
-            for s in &allowed {
-                scope_roles.extend(
-                    s.scope_mappings()
-                        .iter()
-                        .filter_map(|id| realm.roles.get(id)),
-                );
-            }
-            let permitted: StdSet<&str> = expand(realm, scope_roles)
-                .into_iter()
-                .map(|r| r.id.as_str())
-                .collect();
-            user_roles
-                .iter()
-                .copied()
-                .filter(|r| permitted.contains(r.id.as_str()))
-                .collect()
-        };
+        let roles = permitted_roles(realm, client, &allowed, &user_roles);
         Context {
             realm,
             client,
@@ -750,7 +761,41 @@ impl<'a> Context<'a> {
             parser,
             authorization_details: None,
             response_authorization_details: None,
+            requested_audience: None,
         }
+    }
+
+    /// `REQUESTED_AUDIENCE_CLIENTS` (the token exchange's `audience`, and the refresh of what it issued): a scope's
+    /// mapped roles of other clients no longer permit it (`DefaultClientSessionContext.isClientScopePermittedForUser`),
+    /// and the access token's audiences are cut down to these clients.
+    pub fn restrict_audience(&mut self, clients: &[&'a Client]) {
+        self.restrict_token_audience(clients);
+        let realm = self.realm;
+        let user_role_ids: StdSet<&str> = self.user_roles.iter().map(|r| r.id.as_str()).collect();
+        self.allowed.retain(|s| match s {
+            Scope::Client(_) => true,
+            Scope::Scope(scope) | Scope::Dynamic(scope, _) => {
+                let mapped: Vec<&Role> = scope
+                    .scope_mappings
+                    .iter()
+                    .filter_map(|id| realm.roles.get(id))
+                    .collect();
+                mapped.is_empty()
+                    || expand(realm, mapped).iter().any(|r| {
+                        r.client
+                            .as_deref()
+                            .is_none_or(|c| clients.iter().any(|a| a.id == c))
+                            && user_role_ids.contains(r.id.as_str())
+                    })
+            }
+        });
+        self.roles = permitted_roles(realm, self.client, &self.allowed, &self.user_roles);
+    }
+
+    /// [`Context::restrict_audience`] once the allowed scopes have been read: upstream keeps them, and only the access
+    /// token's audiences are cut down.
+    pub fn restrict_token_audience(&mut self, clients: &[&'a Client]) {
+        self.requested_audience = Some(clients.iter().map(|c| c.client_id.as_str()).collect());
     }
 
     /// `getScopeString(ignoreIncludeInTokenScope)`.
@@ -840,6 +885,14 @@ impl<'a> Context<'a> {
         sorted
     }
 
+    /// `isDisabledClient` (Keycloak 26.8.0): such a client's roles stay out of the token. A name that is no client's
+    /// is not disabled.
+    fn is_disabled_client(&self, client_id: &str) -> bool {
+        self.realm
+            .any_client_by_client_id(client_id)
+            .is_some_and(|c| !c.enabled)
+    }
+
     /// `RoleResolveUtil`: realm role names and client role names per client id (`HashSet`s upstream).
     fn resolved_roles(&self) -> (BTreeSet<String>, BTreeMap<String, BTreeSet<String>>) {
         let mut realm_roles = BTreeSet::new();
@@ -850,7 +903,7 @@ impl<'a> Context<'a> {
                     realm_roles.insert(role.name.clone());
                 }
                 Some(cid) => {
-                    let Some(app) = self.realm.any_client_by_id(cid) else {
+                    let Some(app) = self.realm.any_client_by_id(cid).filter(|c| c.enabled) else {
                         continue;
                     };
                     clients
@@ -1508,10 +1561,16 @@ pub fn apply_mappers(
             }
             // `AudienceProtocolMapper.setClaim`: the included client, else the custom audience.
             "oidc-audience-mapper" => {
-                if let Some(aud) = mapper
-                    .config("included.client.audience")
-                    .or(mapper.config("included.custom.audience"))
-                {
+                // Keycloak 26.8.0: an included client that is gone or disabled adds nothing.
+                let audience = match mapper.config("included.client.audience") {
+                    Some(id) => ctx
+                        .realm
+                        .any_client_by_client_id(id)
+                        .is_some_and(|c| c.enabled)
+                        .then_some(id),
+                    None => mapper.config("included.custom.audience"),
+                };
+                if let Some(aud) = audience {
                     claims.add_audience(aud);
                 }
             }
@@ -1537,10 +1596,12 @@ pub fn apply_mappers(
                 };
                 match parse_role(role) {
                     (Some(app), name) => {
-                        client_roles
-                            .entry(app.to_owned())
-                            .or_default()
-                            .insert(name.to_owned());
+                        if !ctx.is_disabled_client(app) {
+                            client_roles
+                                .entry(app.to_owned())
+                                .or_default()
+                                .insert(name.to_owned());
+                        }
                     }
                     (None, _) => {
                         realm_roles.insert(role.to_owned());
@@ -1565,10 +1626,12 @@ pub fn apply_mappers(
                 }
                 match parse_role(new_name) {
                     (Some(app), name) => {
-                        client_roles
-                            .entry(app.to_owned())
-                            .or_default()
-                            .insert(name.to_owned());
+                        if !ctx.is_disabled_client(app) {
+                            client_roles
+                                .entry(app.to_owned())
+                                .or_default()
+                                .insert(name.to_owned());
+                        }
                     }
                     (None, name) => {
                         realm_roles.insert(name.to_owned());

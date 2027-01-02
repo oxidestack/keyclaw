@@ -654,7 +654,10 @@ async fn caller(
         }
         return transient_user(realm, &client, token).await;
     };
-    let offline = jti.starts_with("of");
+    // A transient client session (`ntrt`, `ftrt`: a token exchange for a client without one in the user session) is
+    // built for the request, so none has to be stored.
+    let transient_client = matches!(session_type, "nt" | "ft");
+    let offline = matches!(session_type, "of" | "ft");
     let flag = if offline { "1" } else { "0" };
     let Some(found) = caller::session(sid, flag, &realm.id, &client.id).await? else {
         return Ok(None);
@@ -678,16 +681,17 @@ async fn caller(
     if timed_out && !(callback.is_some() && cache_serves(realm, sid, offline).await?) {
         return Ok(None);
     }
-    let Some(client_session) = &found.client_session else {
+    let client_session = found.client_session.as_ref().filter(|_| !transient_client);
+    if client_session.is_none() && !transient_client {
         return Ok(None);
-    };
+    }
     // `findValidSession`'s refusals of a session the provider returned, which hand it to the callback: a token issued
     // before the client session started (`INVALID_TOKEN`); `isSessionValid` false past its timeouts (remember me
     // turned off, the session's identity provider removed: `SESSION_EXPIRED`); a token issued before the session
     // started (`INVALID_TOKEN`).
     let iat = token["iat"].as_i64().unwrap_or(0);
     if timed_out
-        || client_session.issued_before(iat)
+        || client_session.is_some_and(|c| c.issued_before(iat))
         || !session_valid_beyond_timeouts(realm, session)
         || iat + 1 < created
     {
