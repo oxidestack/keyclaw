@@ -28,6 +28,7 @@ pub mod idp_logout;
 pub mod login;
 pub mod logout;
 pub mod metadata_keys;
+pub mod one_time_use;
 pub mod request;
 pub mod response;
 pub mod signature;

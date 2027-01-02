@@ -150,6 +150,7 @@ pub struct Assertion {
     /// Where the element stands in [`SamlResponse::xml`]: what its signature is looked up by.
     pub at: std::ops::Range<usize>,
     pub id: Option<String>,
+    pub issue_instant: Option<String>,
     pub issuer: Option<String>,
     pub name_id: Option<NameId>,
     pub has_subject: bool,
@@ -454,6 +455,7 @@ fn assertion(n: Node) -> Assertion {
     Assertion {
         at: n.range(),
         id: attr(n, "ID"),
+        issue_instant: attr(n, "IssueInstant"),
         issuer: child(n, ASSERTION_NS, "Issuer").map(node_text),
         has_subject: subject.is_some(),
         name_id,
@@ -598,17 +600,20 @@ fn subject_confirmed(
 
 /// `ConditionsValidator.isValid`: the validity window widened by the clock skew, then each condition (an audience
 /// restriction must name one of the allowed audiences; an unknown condition is not valid). As in Keycloak 26.8.4 a
-/// `ProxyRestriction` is not valid where `reject_proxy_restriction`, nor beside another one. `Err` holds the event's
-/// `reason`, for the conditions 26.5.3 does not check.
-fn check_conditions(
+/// `ProxyRestriction` is not valid where `reject_proxy_restriction`, nor beside another one, and a `OneTimeUse` is valid
+/// alone and where `use_once` has not seen the assertion ([`super::one_time_use::register`]). `Ok(Err)` holds the
+/// event's `reason`, for the conditions 26.5.3 does not check; the first condition that is not valid ends the check.
+async fn check_conditions(
     conditions: Option<&Conditions>,
     now: i64,
     skew_millis: i64,
     allowed: &[String],
     reject_proxy_restriction: bool,
-) -> Result<(), Option<&'static str>> {
+    use_once: impl Future<Output = Result<Result<(), String>, String>>,
+) -> Result<Result<(), Option<String>>, String> {
+    let not_valid = || Ok(Err(Some(CONDITIONS_NOT_VALID.to_owned())));
     let Some(c) = conditions else {
-        return Ok(());
+        return Ok(Ok(()));
     };
     if !window_valid(
         c.not_before.as_deref(),
@@ -616,9 +621,10 @@ fn check_conditions(
         now,
         skew_millis,
     ) {
-        return Err(None);
+        return Ok(Err(None));
     }
     let mut proxy_restrictions = 0;
+    let mut use_once = Some(use_once);
     for condition in &c.list {
         match condition {
             Condition::Audience(audiences) => {
@@ -626,20 +632,27 @@ fn check_conditions(
                     .iter()
                     .any(|aud| allowed.iter().any(|a| destination_valid(aud, Some(a))))
                 {
-                    return Err(None);
+                    return Ok(Err(None));
                 }
             }
-            Condition::OneTimeUse => {}
+            Condition::OneTimeUse => {
+                let Some(use_once) = use_once.take() else {
+                    return not_valid();
+                };
+                if let Err(reason) = use_once.await? {
+                    return Ok(Err(Some(reason)));
+                }
+            }
             Condition::ProxyRestriction => {
                 proxy_restrictions += 1;
                 if proxy_restrictions > 1 || reject_proxy_restriction {
-                    return Err(Some(CONDITIONS_NOT_VALID));
+                    return not_valid();
                 }
             }
-            Condition::Unknown => return Err(None),
+            Condition::Unknown => return Ok(Err(None)),
         }
     }
-    Ok(())
+    Ok(Ok(()))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1551,7 +1564,10 @@ async fn checked_assertion(
         skew_millis,
         &allowed,
         reject_proxy_restriction,
-    ) {
+        super::one_time_use::register(realm, idp, &assertion, now),
+    )
+    .await?
+    {
         log_error(if reason.is_some() {
             "Assertion conditions are not valid."
         } else {
@@ -1560,7 +1576,7 @@ async fn checked_assertion(
         return Err(Refused::Page(Refusal {
             error: "invalid_saml_response",
             message: "expiredCodeMessage",
-            reason: reason.map(str::to_owned),
+            reason,
         }));
     }
     Ok((assertion, principal))
@@ -2147,8 +2163,8 @@ mod tests {
         assert!(subject_confirmed(&assertion, None, "", NOW, 0));
     }
 
-    #[test]
-    fn a_login_response_is_read() {
+    #[tokio::test]
+    async fn a_login_response_is_read() {
         let xml = r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="r" InResponseTo="req" Destination="http://sp/acs"><saml:Issuer>idp</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion ID="a"><saml:Issuer>idp</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">u@x</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="req"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="2020-01-01T00:00:00Z"><saml:AudienceRestriction><saml:Audience>sp</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement SessionIndex="s1"/><saml:AttributeStatement><saml:Attribute Name="urn:oid:1.2.840.113549.1.9.1"><saml:AttributeValue>m@x</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion></samlp:Response>"#;
         let r = parse(xml).unwrap();
         assert!(r.is_login_response && !r.has_signature);
@@ -2161,38 +2177,56 @@ mod tests {
         assert!(!in_response_to_valid(&r, Some("other")));
         assert!(subject_confirmed(&a, Some("req"), "http://sp/acs", 0, 0));
         assert!(!subject_confirmed(&a, Some("other"), "http://sp/acs", 0, 0));
-        let check = |audience: &str| {
+        let check = async |audience: &str| {
             check_conditions(
                 a.conditions.as_ref(),
                 1_800_000_000_000,
                 0,
                 &[audience.to_owned()],
                 true,
+                std::future::ready(Ok(Ok(()))),
             )
+            .await
+            .unwrap()
         };
-        assert_eq!(check("sp"), Ok(()));
-        assert_eq!(check("other"), Err(None));
+        assert_eq!(check("sp").await, Ok(()));
+        assert_eq!(check("other").await, Err(None));
         assert!(parse("<x/>").is_none());
     }
 
-    /// The proxy restriction cases of Keycloak 26.8.4's `ConditionsValidatorTest`.
-    #[test]
-    fn a_proxy_restriction_is_valid_only_alone_and_where_it_is_not_checked() {
-        let check = |list: &[Condition], reject: bool| {
+    /// The proxy restriction and one time use cases of Keycloak 26.8.4's `ConditionsValidatorTest`.
+    #[tokio::test]
+    async fn a_restriction_or_a_single_use_is_valid_only_alone() {
+        let check = async |list: &[Condition], reject: bool| {
             let conditions = Conditions {
                 list: list.to_vec(),
                 ..Conditions::default()
             };
-            check_conditions(Some(&conditions), 0, 0, &["sp".to_owned()], reject)
+            check_conditions(
+                Some(&conditions),
+                0,
+                0,
+                &["sp".to_owned()],
+                reject,
+                std::future::ready(Ok(Ok(()))),
+            )
+            .await
+            .unwrap()
         };
         let proxy = Condition::ProxyRestriction;
         let audience = Condition::Audience(vec!["sp".into()]);
-        let refused = Err(Some(CONDITIONS_NOT_VALID));
-        assert_eq!(check(&[], true), Ok(()));
-        assert_eq!(check(std::slice::from_ref(&proxy), true), refused);
-        assert_eq!(check(&[audience.clone(), proxy.clone()], true), refused);
-        assert_eq!(check(&[audience, proxy.clone()], false), Ok(()));
-        assert_eq!(check(&[proxy.clone(), proxy], false), refused);
-        assert_eq!(check(&[Condition::Unknown], false), Err(None));
+        let once = Condition::OneTimeUse;
+        let refused = Err(Some(CONDITIONS_NOT_VALID.to_owned()));
+        assert_eq!(check(&[], true).await, Ok(()));
+        assert_eq!(check(std::slice::from_ref(&proxy), true).await, refused);
+        assert_eq!(
+            check(&[audience.clone(), proxy.clone()], true).await,
+            refused
+        );
+        assert_eq!(check(&[audience, proxy.clone()], false).await, Ok(()));
+        assert_eq!(check(&[proxy.clone(), proxy], false).await, refused);
+        assert_eq!(check(&[Condition::Unknown], false).await, Err(None));
+        assert_eq!(check(std::slice::from_ref(&once), true).await, Ok(()));
+        assert_eq!(check(&[once.clone(), once], true).await, refused);
     }
 }

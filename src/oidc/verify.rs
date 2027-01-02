@@ -168,6 +168,54 @@ pub async fn revoke_and_persist(jti: &str, now: i64, lifespan: i64) -> Result<()
     crate::store::backend().execute(&[write]).await
 }
 
+/// `RevokedTokenProvider.put(key, lifespan)` of Keycloak 26.8.4: whether `key` is put for the first time. The node-local
+/// entry decides between the requests of this node, the `REVOKED_TOKEN` row's primary key between the nodes of a
+/// database.
+pub async fn use_once(key: &str, now: i64, lifespan: i64) -> Result<bool, String> {
+    let expire = now.saturating_add(lifespan);
+    {
+        let mut map = revoked().lock().expect("revoked tokens");
+        map.retain(|_, until| *until >= now);
+        if map.contains_key(key) {
+            return Ok(false);
+        }
+        map.insert(key.to_owned(), expire);
+    }
+    let stored = persist_first(key, now, expire).await;
+    if stored.is_err() {
+        revoked().lock().expect("revoked tokens").remove(key);
+    }
+    stored
+}
+
+/// The `REVOKED_TOKEN` row of [`use_once`]: `false` when another node holds one that is still valid. An expired one is
+/// replaced in the same transaction, and only as it was read.
+async fn persist_first(key: &str, now: i64, expire: i64) -> Result<bool, String> {
+    let rows = crate::store::backend()
+        .select("revoked_token", &[("id", Value::from(key))])
+        .await?;
+    let mut writes = Vec::new();
+    if let Some(row) = rows.iter().next() {
+        let until = row.value("expire").as_i64().unwrap_or(0);
+        if until >= now {
+            return Ok(false);
+        }
+        writes.push(crate::store::Write::Delete {
+            table: "revoked_token",
+            key: vec![("id", Value::from(key)), ("expire", Value::from(until))],
+        });
+    }
+    writes.push(crate::store::Write::Insert {
+        table: "revoked_token",
+        values: vec![("id", Value::from(key)), ("expire", Value::from(expire))],
+    });
+    match crate::store::backend().execute(&writes).await {
+        Ok(()) => Ok(true),
+        Err(e) if crate::store::unique_violation(&e) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// `InfinispanSingleUseObjectProviderFactory.initialize`: the persisted revoked tokens still valid
 /// (`getAllRevokedTokens`, `expire > now`) are loaded into the node-local store when the server starts.
 pub async fn load_persisted_revoked_tokens() -> Result<(), String> {
