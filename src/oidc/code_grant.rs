@@ -169,6 +169,17 @@ async fn process<'a>(
         event.detail(details::REASON, Some(description));
         return fail(event, "user_session_not_found", description);
     }
+    // `PkceUtils.checkPKCEParams` (Keycloak 26.8.4): the authorization request's checks of the client's PKCE setting,
+    // over what was stored with the code. A code may come from a login that had no authorization request.
+    if let Some(description) = super::authorize::pkce_refusal(
+        client,
+        &["code"],
+        data.code_challenge.as_deref(),
+        data.code_challenge_method.as_deref(),
+    ) {
+        event.detail(details::REASON, Some(description));
+        return fail(event, "pkce_verification_failed", description);
+    }
     // `PkceUtils.checkParamsForPkceEnforcedClient` / `checkParamsForPkceNotEnforcedClient`.
     {
         let verifier = params.first("code_verifier");
