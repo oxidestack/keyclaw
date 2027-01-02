@@ -44,9 +44,8 @@ fn a_named_trust_store_is_the_only_one() {
     let now = rustls::pki_types::UnixTime::now();
     let taken = |server: &CertificateDer<'_>, named: Option<TrustAnchors>| {
         let mut material = TlsMaterial::default();
-        material.tls = true;
         material.named = named;
-        (material.chain_check().unwrap().0)(server, &[], now).is_ok()
+        (material.chain_check().0)(server, &[], now).is_ok()
     };
     let named = || Some(TrustAnchors::new(certificates("trust.pem")));
     assert!(taken(&certificates("by_ca.pem")[0], named()));
@@ -350,4 +349,151 @@ fn expired_certificate_text() {
         "ORA-17002: I/O error: IO Error (certificate_expired) PKIX path validation failed"
     ));
     assert!(certificate_lines("invalid peer certificate: Other(NotValidForName)", 0).is_none());
+}
+
+/// A listener that keeps what came to it as the option table writes it.
+fn kept() -> (u16, Arc<Mutex<Option<&'static str>>>) {
+    let config = server_config("by_ca.pem", "by_ca.pem", rustls::ALL_VERSIONS);
+    let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let kept = Arc::new(Mutex::new(None));
+    let slot = Arc::clone(&kept);
+    std::thread::spawn(move || {
+        while let Ok((tcp, _)) = socket.accept() {
+            let mut first = [0];
+            match tcp.peek(&mut first) {
+                Ok(1) if first[0] == 0x16 => {
+                    *slot.lock().unwrap() = Some("refused");
+                    let seen = crate::trust_anchors::tests::verdict(tcp, &config);
+                    *slot.lock().unwrap() = Some(seen);
+                }
+                Ok(1) => *slot.lock().unwrap() = Some("plain"),
+                _ => {}
+            }
+        }
+    });
+    (port, kept)
+}
+
+/// The URLs of the table that are refused here before anything is sent, where the driver goes on: a trust store that
+/// cannot be read or opened while the driver asks another address first or trusts nothing, a trust store in an option the
+/// driver does not know, and a protocol that is not spoken here.
+fn refused_here(url: &str) -> bool {
+    let absent = url.contains("trustStore={absent}");
+    (absent && url.contains("TCPS") && url.contains("(PROTOCOL=TCP)"))
+        || [
+            "ssl.truststore={absent}",
+            "ssl.truststore={other}",
+            "TRUSTSTORE={absent}",
+            "PROTOCOL=WSS",
+        ]
+        .iter()
+        .any(|part| url.contains(part))
+        || url.ends_with("?javax.net.ssl.trustStore={trust}")
+}
+
+/// Every line of the table `ojdbc17` itself answered (`tests/oracle/tls-options/TlsOptions.java`): which listener was
+/// asked, with or without TLS, and whether the certificate was taken.
+#[test]
+fn an_address_and_its_options_are_read_as_ojdbc_does() {
+    use crate::trust_anchors::tests::{fill, option_table};
+    let mut wrong = Vec::new();
+    let table = option_table("oracle/tls-options/golden.jsonl");
+    for row in &table {
+        let given = row["url"].as_str().unwrap();
+        let (one, first) = kept();
+        let (two, second) = kept();
+        let url = fill(given)
+            .replace("{1}", &one.to_string())
+            .replace("{2}", &two.to_string());
+        let url = format!("jdbc:oracle:thin:@{url}");
+        let lines = match Datasource::parse(url, "u".into(), "p".into()) {
+            Ok(ds) => match open_blocking(&ds) {
+                Ok(_) => panic!("{given} is open"),
+                Err(Failure(lines)) => lines,
+            },
+            Err(line) => vec![line],
+        };
+        // The listener is done with the client before it takes another one.
+        for port in [one, two] {
+            drop(std::net::TcpStream::connect(("127.0.0.1", port)).unwrap());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let got = [*first.lock().unwrap(), *second.lock().unwrap()];
+        let want = [row["first"].as_str(), row["second"].as_str()];
+        let expected = if refused_here(given) {
+            [None, None]
+        } else {
+            want
+        };
+        // The driver does not know a protocol in quotes. Here it is TLS with all its checks.
+        let quoted = given.contains("\"TCPS\"") && want == [None, None] && got[0].is_some();
+        if got != expected && !quoted {
+            wrong.push(format!(
+                "{given}\n  {got:?}, the driver {want:?}: {}",
+                lines.join(" | ")
+            ));
+        }
+    }
+    assert!(table.len() > 140, "{}", table.len());
+    assert!(
+        wrong.is_empty(),
+        "{} differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// A server that answers the start of TLS with a packet of the protocol without it gets nothing else.
+#[test]
+fn a_server_without_tls_gets_nothing_but_the_start_of_it() {
+    let descriptor = "(DESCRIPTION = (ADDRESS = (PROTOCOL = TCPS)(HOST = localhost)(PORT = {port}))(CONNECT_DATA = (SERVICE_NAME = svc)))";
+    // `REFUSE` and `RESEND`, and nothing at all.
+    for reply in [
+        &[0, 12, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0][..],
+        &[0, 8, 0, 0, 11, 0, 0, 0],
+        &[],
+    ] {
+        for address in [EASY, descriptor] {
+            let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = socket.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (mut tcp, _) = socket.accept().unwrap();
+                let mut head = [0; 5];
+                tcp.read_exact(&mut head).unwrap();
+                let size = u16::from_be_bytes([head[3], head[4]]);
+                tcp.read_exact(&mut vec![0; size.into()]).unwrap();
+                let _ = tcp.write_all(reply);
+                let _ = tcp.shutdown(std::net::Shutdown::Write);
+                let mut rest = Vec::new();
+                let _ = tcp.read_to_end(&mut rest);
+                (head[0], rest)
+            });
+            assert!(open_blocking(&datasource(port, address, "by_ca.pem", "")).is_err());
+            let (first, rest) = server.join().unwrap();
+            assert_eq!(first, 0x16, "{address}");
+            // At most a TLS alert.
+            assert!(rest.is_empty() || rest[0] == 0x15, "{address}: {rest:?}");
+        }
+    }
+}
+
+/// The driver itself does not start TLS without a check of the chain.
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the driver without the opener's checks"
+)]
+fn no_tls_without_a_check_of_the_chain() {
+    let (port, asked) = listener("by_ca.pem", None);
+    let config = Config::default()
+        .set_credentials("u", "p")
+        .set_connect_string(&format!("tcps://localhost:{port}/svc"))
+        .unwrap();
+    let error = oracledb::connect(config).err().unwrap().to_string();
+    assert!(
+        error.contains("needs a check of the server's certificate chain"),
+        "{error}"
+    );
+    assert_eq!(*asked.lock().unwrap(), 0);
 }

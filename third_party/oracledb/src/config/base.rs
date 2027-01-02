@@ -82,6 +82,17 @@ pub struct ServerNames {
     pub allow_service: bool,
 }
 
+/// An address of the connect string (keyclaw).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerAddress {
+    /// The protocol in lower case, `None` when the address names none.
+    pub protocol: Option<String>,
+    /// The host.
+    pub host: String,
+    /// The port.
+    pub port: u16,
+}
+
 /// Represents configuration used to establish a standalone connection to the
 /// database using [connect()](`crate::connect`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -388,6 +399,31 @@ impl Config {
     /// Returns the user associated with the configuration.
     pub fn user(&self) -> Option<&str> {
         self.user.as_deref()
+    }
+
+    /// Returns the addresses of the connect string, in its order, as they are
+    /// connected to (keyclaw).
+    pub fn addresses(&self) -> Vec<ServerAddress> {
+        self.description_list
+            .iter()
+            .flat_map(|list| &list.descriptions)
+            .flat_map(|description| &description.address_lists)
+            .flat_map(|list| &list.addresses)
+            .map(|address| ServerAddress {
+                protocol: address.configured_protocol().map(str::to_lowercase),
+                host: address.host().to_owned(),
+                port: address.port(),
+            })
+            .collect()
+    }
+
+    /// Returns whether the SECURITY section of a descriptor names a wallet
+    /// (keyclaw).
+    pub fn descriptor_names_a_wallet(&self) -> bool {
+        self.description_list
+            .iter()
+            .flat_map(|list| &list.descriptions)
+            .any(|description| description.names_a_wallet())
     }
 
     /// Sets a check of the server's certificate chain, asked before webpki's,

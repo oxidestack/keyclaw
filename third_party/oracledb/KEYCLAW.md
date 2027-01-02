@@ -16,7 +16,10 @@ oracledb 26.0.0-beta.6 (UPL-1.0 OR Apache-2.0, used under Apache-2.0), the crate
 
 - `Config::set_server_chain_check` / `ChainCheck` (`src/config/base.rs`, `src/transport.rs`): the caller's check of the
   server's chain, asked before webpki, which does not ask whether a root certificate may issue (keyclaw:
-  `src/trust_anchors.rs`).
+  `src/trust_anchors.rs`). Without one TLS is not started (`ErrorKind::ServerChainUnchecked`).
+- `Config::addresses` / `ServerAddress`, `Config::descriptor_names_a_wallet` (`src/config/base.rs`): what the connect string
+  was read as, so that keyclaw asks the parser the connection is made by. `connect_options.rs` also reads an `ADDRESS_LIST`
+  within another and `MY_WALLET_DIRECTORY`.
 
 Wired in by `[patch.crates-io]` in the root `Cargo.toml`. Re-sync when a stable `oracledb` is published.
 

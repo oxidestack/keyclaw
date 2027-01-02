@@ -77,6 +77,7 @@ pub enum ErrorKind {
     InvalidOsonEncodedBytes,
     InvalidRedirect(String),
     RedirectRefused(u32, &'static str, String),
+    ServerChainUnchecked,
     InvalidServiceName(String, String, String, u16),
     InvalidSid(String, String, String, u16),
     ListenerRefusedConnection(String, String, u16, usize),
@@ -311,6 +312,9 @@ impl fmt::Display for Error {
             ErrorKind::InvalidRedirect(s) => {
                 write!(fmt, "invalid redirect: {}", s)?
             }
+            ErrorKind::ServerChainUnchecked => fmt.write_str(
+                "TLS needs a check of the server's certificate chain",
+            )?,
             ErrorKind::RedirectRefused(code, reason, id) => write!(
                 fmt,
                 "ORA-{code}: Redirect failure: {reason} (CONNECTION_ID={id})\n\
@@ -947,6 +951,10 @@ impl Error {
             ErrorKind::WalletPasswordMissingOrInvalid(name, message),
             None,
         )
+    }
+
+    pub(crate) fn server_chain_unchecked() -> Error {
+        Error::new(ErrorKind::ServerChainUnchecked, None)
     }
 
     pub(crate) fn redirect_refused(

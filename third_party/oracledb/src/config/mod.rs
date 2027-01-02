@@ -36,6 +36,7 @@ mod pool_config;
 mod tnsnames_file_parser;
 
 pub use base::ChainCheck;
+pub use base::ServerAddress;
 pub use base::ServerNames;
 pub use base::Config;
 pub(crate) use connect_options::Address;

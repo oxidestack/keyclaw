@@ -135,6 +135,11 @@ impl Address {
         self.port.unwrap_or(1521)
     }
 
+    /// Returns the protocol as the address names it (keyclaw).
+    pub(crate) fn configured_protocol(&self) -> Option<&str> {
+        self.protocol.as_deref()
+    }
+
     /// Returns the protocol to use. If a protocol is not specified, it
     /// defaults to "tcp".
     pub(crate) fn protocol(&self) -> &str {
@@ -200,6 +205,11 @@ impl AddressList {
         match node.key() {
             "address" => {
                 self.addresses.push(Address::new_from_node(node)?);
+            }
+            // keyclaw: ojdbc takes a list within a list
+            "address_list" => {
+                let inner = AddressList::new_from_node(node)?;
+                self.addresses.extend(inner.addresses);
             }
             "failover" => {
                 self.failover = Some(node.as_bool()?);
@@ -525,12 +535,18 @@ impl Description {
             "ssl_server_dn_match" => {
                 self.ssl_server_dn_match = Some(node.as_bool()?);
             }
-            "wallet_location" => {
+            // keyclaw: the first is the name ojdbc reads
+            "my_wallet_directory" | "wallet_location" => {
                 self.wallet_location = Some(node.as_str()?);
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Returns whether the SECURITY section names a wallet (keyclaw).
+    pub(crate) fn names_a_wallet(&self) -> bool {
+        self.wallet_location.is_some()
     }
 
     /// Returns the number of times to retry the connection with this

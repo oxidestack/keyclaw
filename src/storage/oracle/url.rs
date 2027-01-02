@@ -68,7 +68,7 @@ impl Datasource {
         let rest = url
             .strip_prefix("jdbc:oracle:thin:@")
             .ok_or_else(|| url.clone())?;
-        let (target, props) = if rest.starts_with('(') {
+        let (target, props) = if rest.trim_start().starts_with('(') {
             split_descriptor(rest)
         } else {
             rest.split_once('?').unwrap_or((rest, ""))
@@ -88,10 +88,11 @@ impl Datasource {
         })
     }
 
-    /// A connection property of the URL, by exact name.
+    /// A connection property of the URL, by exact name; of a repeated one the last value counts.
     pub(crate) fn prop(&self, name: &str) -> Option<&str> {
         self.props
             .iter()
+            .rev()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
     }
@@ -105,8 +106,8 @@ impl Datasource {
     }
 }
 
-/// The `name=value` pairs between `&`, where a value may hold either in double quotes, and `\\` and `\"` stand for the
-/// character (`EZConnectResolver.parseExtendedProperties`).
+/// The `name=value` pairs between `&`, without the spaces around names and values. A value may hold either character in
+/// double quotes, and `\\` and `\"` stand for the character (`EZConnectResolver.parseExtendedProperties`).
 fn properties(text: &str) -> Vec<(String, String)> {
     let mut pairs = vec![(String::new(), None::<String>)];
     let mut quoted = false;
@@ -133,7 +134,19 @@ fn properties(text: &str) -> Vec<(String, String)> {
     }
     pairs
         .into_iter()
-        .filter_map(|(name, value)| Some((name, value?)))
+        .map(|(name, value)| (name.trim().to_owned(), value.map(|v| v.trim().to_owned())))
+        .filter_map(|(name, value)| {
+            // A trust store without a name is one that cannot be read.
+            let store = property_name(name.clone(), true) == "javax.net.ssl.trustStore";
+            Some((
+                name,
+                if store {
+                    value.unwrap_or_default()
+                } else {
+                    value?
+                },
+            ))
+        })
         .collect()
 }
 
@@ -153,7 +166,8 @@ fn property_name(name: String, easy: bool) -> String {
 }
 
 /// A descriptor and the `?name=value&...` properties after its closing parenthesis (`ojdbc17` reads them there; the
-/// parentheses of the descriptor itself may hold `?` and `&` in values). An unbalanced descriptor is left whole.
+/// parentheses of the descriptor itself may hold `?` and `&` in values). An unbalanced descriptor is left whole, and so is
+/// one with anything else behind it ([`text_after`]).
 fn split_descriptor(rest: &str) -> (&str, &str) {
     let mut depth = 0usize;
     for (i, c) in rest.char_indices() {
@@ -163,7 +177,11 @@ fn split_descriptor(rest: &str) -> (&str, &str) {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
                     let (d, tail) = rest.split_at(i + 1);
-                    return (d, tail.trim_start().strip_prefix('?').unwrap_or(""));
+                    return match tail.trim_start().strip_prefix('?') {
+                        Some(options) => (d, options),
+                        None if tail.trim().is_empty() => (d, ""),
+                        None => (rest, ""),
+                    };
                 }
             }
             _ => {}
@@ -172,13 +190,34 @@ fn split_descriptor(rest: &str) -> (&str, &str) {
     (rest, "")
 }
 
+/// What stands behind the closing parenthesis of a descriptor, where the driver takes nothing but `?` and the options.
+pub(super) fn text_after(descriptor: &str) -> Option<&str> {
+    let mut depth = 0usize;
+    let end = descriptor.char_indices().find_map(|(i, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        (c == ')' && depth == 0).then_some(i + 1)
+    })?;
+    Some(descriptor[end..].trim()).filter(|text| !text.is_empty())
+}
+
 fn parse_address(target: &str) -> Address {
+    let target = target.trim_start();
     if target.starts_with('(') {
         return Address::Descriptor(target.to_owned());
     }
-    let (tcps, body) = match target.strip_prefix("tcps://") {
-        Some(b) => (true, b),
-        None => (false, target.strip_prefix("tcp://").unwrap_or(target)),
+    // The protocol in any letter case; the driver also takes it without the slashes.
+    let protocol = |name: &str| {
+        let (given, body) = target.split_once(':')?;
+        let host = body.starts_with("//") || body.starts_with(|c: char| c.is_alphabetic());
+        (given.eq_ignore_ascii_case(name) && host).then_some(body)
+    };
+    let (tcps, body) = match protocol("tcps") {
+        Some(body) => (true, body),
+        None => (false, protocol("tcp").unwrap_or(target)),
     };
     let body = body.strip_prefix("//").unwrap_or(body);
     let explicit = target.starts_with("//") || target.contains("://");
@@ -231,9 +270,27 @@ mod tests {
                 sid: "XE".into()
             }
         );
+        for address in [
+            "tcps://db:2484/svc",
+            "TCPS://db:2484/svc",
+            " tcps://db:2484/svc",
+            "tcps:db:2484/svc",
+        ] {
+            assert_eq!(
+                parse_address(address),
+                Address::Easy {
+                    tcps: true,
+                    host: "db".into(),
+                    port: "2484".into(),
+                    service: Some("svc".into())
+                },
+                "{address}"
+            );
+        }
+        // A host of that name.
         assert!(matches!(
-            parse_address("tcps://db:2484/svc"),
-            Address::Easy { tcps: true, .. }
+            parse_address("tcps:2484/svc"),
+            Address::Easy { tcps: false, host, .. } if host == "tcps"
         ));
     }
 

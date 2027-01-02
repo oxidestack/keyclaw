@@ -724,6 +724,9 @@ impl Transport {
         server_name: &str,
         config: &Config,
     ) -> Result<(), Error> {
+        if config.server_chain_check().is_none() {
+            return Err(Error::server_chain_unchecked());
+        }
         if self.print_packets {
             self.op_num += 1;
             let header = self.get_op_header("Negotiate TLS");

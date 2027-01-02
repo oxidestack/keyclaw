@@ -117,6 +117,39 @@ pub(crate) fn handshake(client: rustls::ClientConfig, server: Arc<rustls::Server
     !client.is_handshaking() && !server.is_handshaking()
 }
 
+/// Whether a client takes the certificate of `config`, as the option tables of the database drivers
+/// (`tests/*/tls-options`) write it: "taken" when something comes inside TLS, else "refused".
+pub(crate) fn verdict(
+    stream: impl Read + Write,
+    config: &Arc<rustls::ServerConfig>,
+) -> &'static str {
+    let session = rustls::ServerConnection::new(Arc::clone(config)).unwrap();
+    let mut stream = rustls::StreamOwned::new(session, stream);
+    match stream.read(&mut [0; 4096]) {
+        Ok(n) if n > 0 => "taken",
+        _ => "refused",
+    }
+}
+
+/// The lines of an option table, `name` under `tests/`, with its `{trust}`, `{other}` and `{absent}` files filled in by
+/// [`fill`].
+pub(crate) fn option_table(name: &str) -> Vec<serde_json::Value> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(name);
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+pub(crate) fn fill(text: &str) -> String {
+    let own = |name: &str| fixture(name).display().to_string();
+    text.replace("{trust}", &own("trust.p12"))
+        .replace("{other}", &own("../server-names/trust.p12"))
+        .replace("{absent}", &own("absent.p12"))
+}
+
 pub(crate) const TLS12: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS12];
 pub(crate) const TLS13: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
 
