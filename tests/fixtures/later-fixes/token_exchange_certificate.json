@@ -1,0 +1,129 @@
+{
+ "options": {
+  "args": [
+   "start-dev",
+   "--https-key-store-file=/opt/keycloak/conf/server.jks",
+   "--https-client-auth=request",
+   "--https-trust-store-file=/opt/keycloak/conf/x509-truststore.jks",
+   "--https-trust-store-password=password"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "files": {
+  "conf/server.jks": {
+   "fixture": "https/server.jks"
+  },
+  "conf/x509-truststore.jks": {
+   "fixture": "https/x509-truststore.jks"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"realm\": \"mtls\", \"enabled\": true, \"users\": [{\"username\": \"john\", \"enabled\": true, \"email\": \"john@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"source\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"attributes\": {}, \"protocolMappers\": [{\"name\": \"to-bound\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-audience-mapper\", \"config\": {\"access.token.claim\": \"true\", \"included.client.audience\": \"bound\"}}]}, {\"clientId\": \"bound\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"attributes\": {\"standard.token.exchange.enabled\": \"true\", \"standard.token.exchange.enableRefreshRequestedTokenType\": \"SAME_SESSION\", \"tls.client.certificate.bound.access.tokens\": \"true\"}}]}",
+   "label": "setup"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/mtls/events/config",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{cli}}"
+   },
+   "body": "{\"eventsEnabled\": true, \"enabledEventTypes\": [\"TOKEN_EXCHANGE\", \"TOKEN_EXCHANGE_ERROR\"]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/mtls/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=source&client_secret=secret&username=john&password=password&scope=openid",
+   "label": "subject-http",
+   "capture": {
+    "sub_http": "\"access_token\":\"([^\"]+)\"",
+    "sub_http_rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "method": "POST",
+   "path": "/realms/mtls/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=source&client_secret=secret&username=john&password=password&scope=openid",
+   "scheme": "https",
+   "label": "subject",
+   "capture": {
+    "sub": "\"access_token\":\"([^\"]+)\"",
+    "sub_rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/mtls/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=bound&client_secret=secret&subject_token={{sub_http}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "label": "plain-http"
+  },
+  {
+   "port": "https",
+   "method": "POST",
+   "path": "/realms/mtls/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=bound&client_secret=secret&subject_token={{sub}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token",
+   "scheme": "https",
+   "label": "no-certificate"
+  },
+  {
+   "port": "https",
+   "method": "POST",
+   "path": "/realms/mtls/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=bound&client_secret=secret&subject_token={{sub}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Arefresh_token",
+   "scheme": "https",
+   "label": "certificate",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/mtls/events?type=TOKEN_EXCHANGE_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "label": "events"
+  }
+ ]
+}

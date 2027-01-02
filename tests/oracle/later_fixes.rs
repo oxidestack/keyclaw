@@ -86,3 +86,21 @@ async fn exchanged_tokens_expire_with_the_subject_token() {
     assert!(exp(&allowed, "access_token") > subject);
     assert!(exp(&allowed, "id_token") > subject);
 }
+
+/// Keycloak 26.8.1: the standard exchange of a requester with certificate-bound tokens needs its certificate.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_certificate_bound_requester_exchanges_with_its_certificate() {
+    let a = answers("token_exchange_certificate").await;
+    let missing = "Client Certification missing for MTLS HoK Token Binding";
+    refused(&a, "plain-http", 400, "invalid_request", missing);
+    refused(&a, "no-certificate", 400, "invalid_request", missing);
+    let exchanged = ok(&a, "certificate");
+    let bound = claims(&exchanged, "access_token")["cnf"]["x5t#S256"].clone();
+    assert!(bound.is_string(), "{exchanged}");
+    assert_eq!(claims(&exchanged, "refresh_token")["cnf"]["x5t#S256"], bound);
+    let events = body(&a, "events");
+    assert_eq!(events.as_array().map(Vec::len), Some(2), "{events}");
+    assert_eq!(events[0]["error"], "invalid_request");
+    assert_eq!(events[0]["details"]["reason"], missing);
+    assert!(events[0].get("userId").is_none(), "{events}");
+}

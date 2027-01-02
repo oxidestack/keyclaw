@@ -90,6 +90,20 @@ pub(super) async fn exchange<'a>(
         )
         .into());
     };
+    // `checkMtlsHoKToken` (Keycloak 26.8.1): a requester with certificate-bound tokens presents its certificate.
+    if crate::oidc::mtls::bound_client(client) && crate::oidc::mtls::thumbprint().is_none() {
+        let reason = crate::oidc::mtls::BIND_MISSING_DESC;
+        return Err(refuse(
+            event,
+            Some(reason),
+            "invalid_request",
+            400,
+            "invalid_request",
+            reason,
+            client,
+        )
+        .into());
+    }
     event.user(Some(&subject.user.id));
     event.detail(details::USERNAME, Some(&subject.user.username));
     if subject.claims.get("sid").is_some() {
