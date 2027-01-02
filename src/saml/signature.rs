@@ -672,12 +672,15 @@ pub enum Covers {
     Message,
     /// Each assertion of a response, and nothing else of it.
     Assertions,
+    /// The one `Response` or `LogoutResponse` an `ArtifactResponse` carries, and nothing of the `ArtifactResponse`.
+    Payload,
 }
 
 /// `verifyDocumentSignature(session, client, document)` of the POST binding's decoded document. A signature covers the
 /// element it references (SAML 2.0 core 5.4.2), so a message is verified by the signature of its document element; only a
 /// response may instead carry assertions that are each signed (core 5.4.1), as Web Browser SSO allows (profiles 4.1.3.5),
-/// and the caller then uses those alone.
+/// and the caller then uses those alone. An `ArtifactResponse` may instead carry one message that is signed (Keycloak
+/// 26.8.4, `ARTIFACT_SIGNED_ELEMENTS`).
 pub fn verify_document(xml: &str, locator: &Locator) -> Result<Covers, Failure> {
     let doc = uppsala::parse(xml).map_err(|e| e.to_string())?;
     let signatures = elements(&doc, DSIG_NS, "Signature");
@@ -697,6 +700,20 @@ pub fn verify_document(xml: &str, locator: &Locator) -> Result<Covers, Failure> 
     let root = doc.document_element().ok_or("no document element")?;
     if signed.contains(&root) {
         return Ok(Covers::Message);
+    }
+    if is(&doc, root, PROTOCOL_NS, "ArtifactResponse") {
+        let payloads: Vec<NodeId> = child_elements(&doc, root)
+            .into_iter()
+            .filter(|&c| {
+                is(&doc, c, PROTOCOL_NS, "Response") || is(&doc, c, PROTOCOL_NS, "LogoutResponse")
+            })
+            .collect();
+        match payloads[..] {
+            // One payload only, so the one that is read is the one that was verified.
+            [payload] if signed.contains(&payload) => return Ok(Covers::Payload),
+            [] | [_] => {}
+            _ => return Err("Invalid signature on document".into()),
+        }
     }
     if has_response_assertion(&doc, root)
         && elements(&doc, ASSERTION_NS, "Assertion")
@@ -1315,9 +1332,137 @@ mod tests {
                 "{name}"
             );
         }
+        // nothing signed at all
+        let unsigned = format!("<samlp:Response>{plain}</samlp:Response>");
+        for text in [
+            message("Response", &plain),
+            message("ArtifactResponse", &unsigned),
+            message("ArtifactResponse", "<samlp:LogoutResponse/>"),
+        ] {
+            assert_eq!(covers(&text), None, "{text}");
+        }
         // an assertion that is not the response's own
         let extensions = format!("<samlp:Extensions>{good}</samlp:Extensions>");
         assert_eq!(covers(&message("Response", &extensions)), None);
+    }
+
+    /// The cases of Keycloak 26.8.4's `SAML2SignatureTest` for an `ArtifactResponse`, and what its payload may be.
+    #[test]
+    fn an_artifact_response_may_carry_one_signed_message() {
+        let (private, locator) = rsa_key();
+        let covers =
+            |content: &str| verify_document(&message("ArtifactResponse", content), &locator).ok();
+        let signed = |name: &'static str, id: &str| {
+            xml::to_string(&signed_element(
+                &private,
+                xml::el("samlp", name)
+                    .declare("samlp", PROTOCOL_NS)
+                    .declare("saml", ASSERTION_NS)
+                    .attr("ID", id),
+            ))
+        };
+        let response = signed("Response", "r");
+        let logout = signed("LogoutResponse", "l");
+        let assertion = signed_assertion(&private, "a");
+        let carrier = format!(r#"<samlp:Response ID="c">{assertion}</samlp:Response>"#);
+        for (what, content, expected) in [
+            ("a response", response.clone(), Some(Covers::Payload)),
+            ("a logout response", logout.clone(), Some(Covers::Payload)),
+            (
+                "a changed response",
+                response.replace(">idp<", ">other<"),
+                None,
+            ),
+            (
+                "an unsigned response before a signed logout response",
+                format!(r#"<samlp:Response ID="u"/>{logout}"#),
+                None,
+            ),
+            (
+                "an unsigned response after a signed one",
+                format!(r#"{response}<samlp:Response ID="u"/>"#),
+                None,
+            ),
+            ("two signed responses", format!("{response}{logout}"), None),
+            (
+                "a signed response that is not its own",
+                format!("<samlp:Extensions>{response}</samlp:Extensions>"),
+                None,
+            ),
+            (
+                "a signed response inside an unsigned one",
+                format!(r#"<samlp:Response ID="u">{response}</samlp:Response>"#),
+                None,
+            ),
+            ("another message", signed("AuthnRequest", "q"), None),
+            (
+                "a response with a signed assertion",
+                carrier.clone(),
+                Some(Covers::Assertions),
+            ),
+            (
+                "two responses with signed assertions",
+                format!("{carrier}{}", r#"<samlp:Response ID="u"/>"#),
+                None,
+            ),
+        ] {
+            assert_eq!(covers(&content), expected, "{what}");
+        }
+        let whole = signed_element(
+            &private,
+            xml::el("samlp", "ArtifactResponse")
+                .declare("samlp", PROTOCOL_NS)
+                .declare("saml", ASSERTION_NS)
+                .attr("ID", "m")
+                .child(xml::el("samlp", "Response").attr("ID", "u")),
+        );
+        assert_eq!(
+            verify_document(&xml::to_string(&whole), &locator).ok(),
+            Some(Covers::Message)
+        );
+        // no other message may carry one
+        assert_eq!(
+            verify_document(&message("Response", &response), &locator).ok(),
+            None
+        );
+    }
+
+    /// The numbers of a `KeyValue` are read before its signature is checked.
+    #[test]
+    fn every_key_value_is_a_key_or_none() {
+        use crate::crypto::damaged;
+        let point = "BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=";
+        let number = "9XzjXgH/g7IGrxmhhJAJVSHG6BZxGQ2yIyzsllhhRghBQD2/t3cxJZj+z2hJesBqNJ4T9006uXCUxhEqfo0iNw==";
+        let value = |content: &str| {
+            let xml = format!(
+                r#"<ds:KeyValue xmlns:ds="{DSIG_NS}" xmlns:dsig11="{DSIG11_NS}">{content}</ds:KeyValue>"#
+            );
+            let doc = uppsala::parse(&xml).expect("xml");
+            key_value_spki(&doc, doc.document_element().expect("element"))
+        };
+        for text in damaged::variants(number).into_iter().chain([String::new()]) {
+            base64_lenient(&text);
+            let rsa = |n: &str, e: &str| {
+                value(&format!(
+                    "<ds:RSAKeyValue><ds:Modulus>{n}</ds:Modulus><ds:Exponent>{e}</ds:Exponent></ds:RSAKeyValue>"
+                ))
+            };
+            rsa(&text, "AQAB");
+            rsa(number, &text);
+            value(&format!(
+                "<ds:DSAKeyValue><ds:P>{text}</ds:P><ds:Q>{text}</ds:Q><ds:G>{text}</ds:G><ds:Y>{text}</ds:Y></ds:DSAKeyValue>"
+            ));
+        }
+        for text in damaged::variants(point) {
+            value(&format!(
+                r#"<dsig11:ECKeyValue><dsig11:NamedCurve URI="urn:oid:1.2.840.10045.3.1.7"/><dsig11:PublicKey>{text}</dsig11:PublicKey></dsig11:ECKeyValue>"#
+            ));
+        }
+        for text in damaged::variants("urn:oid:1.2.840.10045.3.1.7") {
+            value(&format!(
+                r#"<dsig11:ECKeyValue><dsig11:NamedCurve URI="{text}"/><dsig11:PublicKey>{point}</dsig11:PublicKey></dsig11:ECKeyValue>"#
+            ));
+        }
     }
 
     #[test]
