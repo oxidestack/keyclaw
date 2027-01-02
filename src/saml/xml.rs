@@ -127,7 +127,7 @@ fn escape_text(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn escape_attr(s: &str) -> String {
+pub(super) fn escape_attr(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('"', "&quot;")
@@ -139,6 +139,73 @@ fn declaration(prefix: &str, ns: &str) -> String {
     } else {
         format!(" xmlns:{prefix}=\"{}\"", escape_attr(ns))
     }
+}
+
+/// `element` of the document `text` as a document of its own: its text as it stands, with the namespaces its ancestors
+/// declare written on its start tag. `None` unless the result reads as that same element and nothing beside it.
+pub(super) fn standalone(text: &str, element: roxmltree::Node) -> Option<String> {
+    use bergshamra_xml::uppsala;
+    let range = element.range();
+    let raw = text.get(range.clone())?;
+    // Only this parser tells the element's own declarations from the inherited ones. It is the one signatures are
+    // verified with, so both parsers find the element at the same place.
+    let parsed = uppsala::parse(text).ok()?;
+    let own = parsed
+        .descendants(parsed.root())
+        .into_iter()
+        .filter(|&n| parsed.node_range(n).as_ref() == Some(&range))
+        .find_map(|n| parsed.element(n))?;
+    let inherited: String = element
+        .parent_element()?
+        .namespaces()
+        .filter(|ns| {
+            let prefix = ns.name().unwrap_or_default();
+            prefix != "xml" && !own.namespace_declarations.iter().any(|(p, _)| *p == prefix)
+        })
+        .map(|ns| {
+            declaration(ns.name().unwrap_or_default(), ns.uri())
+                .replace('\t', "&#x9;")
+                .replace('\n', "&#xA;")
+                .replace('\r', "&#xD;")
+        })
+        .collect();
+    let name_end = raw.find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')?;
+    let alone = format!("{}{inherited}{}", &raw[..name_end], &raw[name_end..]);
+    roxmltree::Document::parse(&alone)
+        .is_ok_and(|read| same_element(element, read.root_element()))
+        .then_some(alone)
+}
+
+/// Whether two elements read alike: the namespaces in scope, and every node in them with its name, attributes and text.
+fn same_element(a: roxmltree::Node, b: roxmltree::Node) -> bool {
+    let scope = |n: roxmltree::Node| {
+        let mut all: Vec<(Option<String>, String)> = n
+            .namespaces()
+            .filter(|ns| ns.name() != Some("xml"))
+            .map(|ns| (ns.name().map(str::to_owned), ns.uri().to_owned()))
+            .collect();
+        all.sort();
+        all
+    };
+    // Node identifiers count in document order, so equal distances to the parent are an equal tree.
+    let depth = |n: roxmltree::Node, root: roxmltree::Node| {
+        n.parent()
+            .filter(|_| n != root)
+            .map(|p| n.id().get() - p.id().get())
+    };
+    scope(a) == scope(b)
+        && a.descendants().count() == b.descendants().count()
+        && a.descendants().zip(b.descendants()).all(|(x, y)| {
+            x.node_type() == y.node_type()
+                && depth(x, a) == depth(y, b)
+                && x.tag_name() == y.tag_name()
+                && x.pi() == y.pi()
+                && (x.is_element() || x.text() == y.text())
+                && x.attributes().len() == y.attributes().len()
+                && x.attributes().zip(y.attributes()).all(|(p, q)| {
+                    (p.namespace(), p.name(), p.value()) == (q.namespace(), q.name(), q.value())
+                })
+        })
 }
 
 /// The DOM transformer: the element's own prefix declared first, the other declarations and then the attributes by
@@ -349,4 +416,72 @@ pub fn to_string(e: &El) -> String {
     let mut out = String::new();
     write_dom(e, &mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alone(text: &str) -> Option<String> {
+        let doc = roxmltree::Document::parse(text).unwrap();
+        let element = doc.descendants().find(|n| n.has_tag_name("e")).unwrap();
+        standalone(text, element)
+    }
+
+    #[test]
+    fn an_element_alone_is_the_element_of_the_document() {
+        for (text, expected) in [
+            ("<d><e/></d>", "<e/>"),
+            (
+                "<d xmlns:p='urn:p'><e a='1'>t</e></d>",
+                r#"<e xmlns:p="urn:p" a='1'>t</e>"#,
+            ),
+            (
+                "<d xmlns:p='urn:p'><e\n\txmlns:p = 'urn:p'/></d>",
+                "<e\n\txmlns:p = 'urn:p'/>",
+            ),
+            (
+                "<d xmlns:p='&quot;/>&lt;f/>&#xD;'><e/></d>",
+                r#"<e xmlns:p="&quot;/>&lt;f/>&#xD;"/>"#,
+            ),
+            (
+                "\u{feff}<?xml version='1.0'?>\u{d}\n<!--\u{e9}--><d><e>\u{e9}</e></d>",
+                "<e>\u{e9}</e>",
+            ),
+        ] {
+            assert_eq!(alone(text).as_deref(), Some(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn two_elements_are_the_same_only_with_all_their_content() {
+        let same = |a: &str, b: &str| {
+            let (a, b) = (
+                roxmltree::Document::parse(a).unwrap(),
+                roxmltree::Document::parse(b).unwrap(),
+            );
+            same_element(a.root_element(), b.root_element())
+        };
+        let text = "<e xmlns:p='urn:p' a='1' p:b='2'><f>t<g/></f><!--c--><?i v?></e>";
+        assert!(same(text, text));
+        assert!(same(text, &text.replace('\'', "\"")));
+        for (from, to) in [
+            ("a='1'", "a='2'"),
+            ("a='1'", ""),
+            ("a='1'", "a='1' d='3'"),
+            ("p:b", "b"),
+            ("'urn:p'", "'urn:q'"),
+            ("xmlns:p='urn:p'", "xmlns:p='urn:p' xmlns:q='urn:q'"),
+            (">t<", ">u<"),
+            ("<g/></f>", "</f><g/>"),
+            ("<g/>", "<h/>"),
+            ("<g/>", ""),
+            ("<g/>", "<g/><g/>"),
+            ("--c--", "--d--"),
+            ("?i v?", "?i w?"),
+        ] {
+            let other = text.replacen(from, to, 1);
+            assert!(!same(text, &other), "{other}");
+        }
+    }
 }

@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use super::Params;
 use super::request::node_text;
 use super::signature::Covers;
-use super::xml::{ASSERTION_NS, DSIG_NS, PROTOCOL_NS};
+use super::xml::{ASSERTION_NS, DSIG_NS, PROTOCOL_NS, escape_attr};
 use crate::http1::{Request, Response};
 use crate::oidc::broker::{self as idb, SamlSession};
 use crate::oidc::event::EventBuilder;
@@ -310,12 +310,6 @@ fn write_inner(n: Node, defined: &mut Vec<Vec<String>>, out: &mut String) {
     }
     defined.pop();
     let _ = write!(out, "</{}>", qname(&element_prefix, tag.name()));
-}
-
-fn escape_attr(v: &str) -> String {
-    v.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('"', "&quot;")
 }
 
 fn attr(n: Node, name: &str) -> Option<String> {

@@ -102,68 +102,7 @@ fn body_element(text: &str) -> Option<String> {
         n.is_element() && n.tag_name().name() == "Body" && n.tag_name().namespace() == ns
     })?;
     let element = body.children().find(|n| n.is_element())?;
-    let raw = &text[element.range()];
-    let tag_end = start_tag_name_end(raw)?;
-    let declared = declared_namespaces(raw)?;
-    let mut inherited = String::new();
-    if let Some(parent) = element.parent() {
-        for ns in parent.namespaces() {
-            let name = match ns.name() {
-                Some(prefix) => format!("xmlns:{prefix}"),
-                None => "xmlns".to_owned(),
-            };
-            if !declared.contains(&name) {
-                inherited.push_str(&format!(
-                    " {name}=\"{}\"",
-                    ns.uri()
-                        .replace('&', "&amp;")
-                        .replace('"', "&quot;")
-                        .replace('<', "&lt;")
-                ));
-            }
-        }
-    }
-    Some(format!("{}{inherited}{}", &raw[..tag_end], &raw[tag_end..]))
-}
-
-/// The end of the start tag's name.
-fn start_tag_name_end(raw: &str) -> Option<usize> {
-    raw.char_indices()
-        .skip(1)
-        .find(|(_, c)| c.is_whitespace() || *c == '>' || *c == '/')
-        .map(|(i, _)| i)
-}
-
-/// The names of the `xmlns` attributes the start tag declares.
-fn declared_namespaces(raw: &str) -> Option<Vec<String>> {
-    let bytes = raw.as_bytes();
-    let mut i = start_tag_name_end(raw)?;
-    let mut names = Vec::new();
-    loop {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() || bytes[i] == b'>' || bytes[i] == b'/' {
-            return Some(names);
-        }
-        let start = i;
-        while i < bytes.len() && bytes[i] != b'=' && !bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        let name = &raw[start..i];
-        while i < bytes.len() && (bytes[i] == b'=' || bytes[i].is_ascii_whitespace()) {
-            i += 1;
-        }
-        let quote = *bytes.get(i)?;
-        i += 1;
-        while i < bytes.len() && bytes[i] != quote {
-            i += 1;
-        }
-        i += 1;
-        if name == "xmlns" || name.starts_with("xmlns:") {
-            names.push(name.to_owned());
-        }
-    }
+    xml::standalone(text, element)
 }
 
 /// `Soap.SoapMessageBuilder.build(status)`: the SOAP 1.1 envelope as SAAJ writes it (`text/xml`, `@NoCache`), the
@@ -583,6 +522,17 @@ mod tests {
         let soap = r#"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:p="urn:x"><s:Body><p:A xmlns:p="urn:y"/></s:Body></s:Envelope>"#;
         let element = body_element(soap).unwrap();
         assert!(roxmltree::Document::parse(&element).is_ok(), "{element}");
+    }
+
+    #[test]
+    fn the_body_element_keeps_a_namespace_of_any_text() {
+        let soap = "<s:Envelope xmlns:s='http://schemas.xmlsoap.org/soap/envelope/' xmlns='urn:d' xmlns:q='urn:x&#xA;&amp;&quot;&lt;&gt;'><s:Body><p:A\n\txmlns:p='urn:y'\txmlns=\"urn:d\"/></s:Body></s:Envelope>";
+        let element = body_element(soap).unwrap();
+        let doc = roxmltree::Document::parse(&element).unwrap();
+        let root = doc.root_element();
+        assert_eq!(root.lookup_namespace_uri(Some("q")), Some("urn:x\n&\"<>"));
+        assert_eq!(root.lookup_namespace_uri(None), Some("urn:d"));
+        assert_eq!(root.lookup_namespace_uri(Some("p")), Some("urn:y"));
     }
 
     #[test]
