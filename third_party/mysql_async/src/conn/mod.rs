@@ -629,7 +629,86 @@ impl Conn {
         }
     }
 
+    /// keyclaw: whether the server's certificate did not chain to the trusted ones and was let through for the login to
+    /// prove (`SslOpts::with_untrusted_leaf`).
+    fn server_unproven(&self) -> bool {
+        self.untrusted_leaf().is_some()
+    }
+
+    fn untrusted_leaf(&self) -> Option<Vec<u8>> {
+        let leaf = self.inner.opts.ssl_opts()?.untrusted_leaf()?;
+        leaf.0.lock().map_or(Some(Vec::new()), |slot| slot.clone())
+    }
+
+    /// keyclaw: once the login succeeded, whether it proved the certificate that was let through.
+    fn check_login_proof(&self) -> Result<()> {
+        let Some(leaf) = self.untrusted_leaf() else {
+            return Ok(());
+        };
+        let policy = self.inner.opts.ssl_opts().and_then(|opts| opts.cert_policy());
+        match policy.and_then(|policy| policy.login_proof.as_ref()) {
+            Some(proof) if proof(self, &leaf) => Ok(()),
+            _ => Err(DriverError::CertificateNotProven {
+                connection: self.id(),
+            }
+            .into()),
+        }
+    }
+
+    /// keyclaw: asked before any answer made from the password. While the certificate is unproven only the plugins whose
+    /// answer lets the server prove it are spoken, with a password to prove it by (MariaDB Connector/J's
+    /// `isMitMProof`, asked before the plugin's `process`).
+    fn check_plugin(&self, plugin: &AuthPlugin<'_>) -> Result<()> {
+        let proves = matches!(
+            plugin,
+            AuthPlugin::MysqlNativePassword | AuthPlugin::Ed25519 | AuthPlugin::Parsec
+        ) && !self.inner.opts.pass().unwrap_or_default().is_empty();
+        if proves || !self.server_unproven() {
+            return Ok(());
+        }
+        Err(DriverError::ServerNotProven {
+            name: String::from_utf8_lossy(plugin.as_bytes()).into_owned(),
+        }
+        .into())
+    }
+
+    /// keyclaw: the password itself, for `caching_sha2_password`'s full authentication and `sha256_password`: as it is
+    /// over TLS, else encrypted with the server's RSA key. The key is the caller's, or the server's own when the caller
+    /// allows asking for it with `request`.
+    async fn send_password(&mut self, request: u8) -> Result<()> {
+        self.check_plugin(&self.inner.auth_plugin)?;
+        let pass = self.inner.opts.pass().unwrap_or_default();
+        let mut pass = crate::buffer_pool().get_with(pass.as_bytes());
+        pass.as_mut().push(0);
+
+        if self.is_secure() || self.is_socket() {
+            return self.write_packet(pass).await;
+        }
+        if let Some(key) = self.inner.opts.server_public_key() {
+            self.inner.server_key = Some(key.to_vec());
+        } else if !self.inner.opts.public_key_retrieval() {
+            return Err(DriverError::PublicKeyRetrievalDisabled.into());
+        }
+        if self.inner.server_key.is_none() {
+            self.write_bytes(&[request]).await?;
+            let packet = self.read_packet().await?;
+            self.inner.server_key = Some(packet.get(1..).unwrap_or_default().to_vec());
+        }
+        let nonce = &self.inner.nonce;
+        for (byte, mask) in pass.as_mut().iter_mut().zip(nonce.iter().cycle()) {
+            *byte ^= mask;
+        }
+        let key = self.inner.server_key.as_deref().unwrap_or_default();
+        let encrypted = crypto::encrypt(&pass, key).map_err(|e| Error::Other(Box::new(e)))?;
+        self.write_bytes(&encrypted).await
+    }
+
     async fn do_handshake_response(&mut self) -> Result<()> {
+        // keyclaw: the first answer to an unproven server is `mysql_native_password`'s whatever the greeting names, as
+        // MariaDB Connector/J's always is; the server asks for another plugin with a switch.
+        if self.server_unproven() {
+            self.inner.auth_plugin = AuthPlugin::MysqlNativePassword;
+        }
         let auth_data = plugin_response(
             &self.inner.auth_plugin,
             self.inner.opts.pass(),
@@ -666,6 +745,7 @@ impl Conn {
     ) -> Result<()> {
         if !self.inner.auth_switched {
             self.inner.auth_switched = true;
+            self.check_plugin(&auth_switch_request.auth_plugin())?;
             self.inner.nonce = auth_switch_request.plugin_data().to_vec();
 
             if matches!(
@@ -722,7 +802,26 @@ impl Conn {
                 )?,
                 // For parsec at this point we need to send an empty packet first
                 AuthPlugin::Parsec => None,
-                AuthPlugin::Sha256Password | AuthPlugin::Other(_) => None,
+                // keyclaw: `sha256_password` as Connector/J speaks it, when the caller asks for it.
+                AuthPlugin::Sha256Password if self.inner.opts.sha256_password() => {
+                    if self.inner.opts.pass().unwrap_or_default().is_empty() {
+                        self.write_bytes(&[0]).await?;
+                    } else {
+                        self.send_password(1).await?;
+                    }
+                    let packet = self.read_packet().await?;
+                    return match packet.first() {
+                        Some(0x00) => Ok(()),
+                        _ => Err(DriverError::UnexpectedPacket {
+                            payload: packet.to_vec(),
+                        }
+                        .into()),
+                    };
+                }
+                // keyclaw: nothing is sent for a plugin that is not spoken; `continue_auth` names it.
+                AuthPlugin::Sha256Password | AuthPlugin::Other(_) => {
+                    return self.continue_auth().await;
+                }
             };
 
             if let Some(plugin_data) = plugin_data {
@@ -879,28 +978,7 @@ impl Conn {
                     self.drop_packet().await
                 }
                 Some(0x04) => {
-                    let pass = self.inner.opts.pass().unwrap_or_default();
-                    let mut pass = crate::buffer_pool().get_with(pass.as_bytes());
-                    pass.as_mut().push(0);
-
-                    if self.is_secure() || self.is_socket() {
-                        self.write_packet(pass).await?;
-                    } else {
-                        if self.inner.server_key.is_none() {
-                            self.write_bytes(&[0x02][..]).await?;
-                            let packet = self.read_packet().await?;
-                            self.inner.server_key = Some(packet[1..].to_vec());
-                        }
-                        for (i, byte) in pass.as_mut().iter_mut().enumerate() {
-                            *byte ^= self.inner.nonce[i % self.inner.nonce.len()];
-                        }
-                        let encrypted_pass = crypto::encrypt(
-                            &pass,
-                            self.inner.server_key.as_deref().expect("unreachable"),
-                        )
-                        .map_err(|e| Error::Other(Box::new(e)))?;
-                        self.write_bytes(&encrypted_pass).await?;
-                    };
+                    self.send_password(2).await?;
                     self.drop_packet().await?;
                     Ok(())
                 }
@@ -1119,6 +1197,7 @@ impl Conn {
             conn.switch_to_ssl_if_needed().await?;
             conn.do_handshake_response().await?;
             conn.continue_auth().await?;
+            conn.check_login_proof()?;
             conn.switch_to_compression()?;
             conn.read_settings().await?;
             conn.reconnect_via_socket_if_needed().await?;

@@ -45,6 +45,7 @@ pub async fn connect(port: u16, database: Option<&str>) -> mysql_async::Conn {
         .tcp_port(port)
         .user(Some("root"))
         .pass(Some(ROOT))
+        .public_key_retrieval(true)
         .db_name(database);
     mysql_async::Conn::new(opts).await.expect("connect")
 }

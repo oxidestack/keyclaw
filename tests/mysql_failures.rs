@@ -1160,6 +1160,39 @@ fn failures(vendor: &'static str) {
             validate: true,
         },
     ));
+    // Without TLS the password is sent encrypted with the server's key, which the URL has to allow asking for. A wrong
+    // password makes the server ask for it even when it has the user's login in its cache.
+    if vendor == "mysql" {
+        for (name, url, password) in [
+            (
+                "server_key_not_allowed",
+                "jdbc:{vendor}://{host}:{port}/test?sslMode=DISABLED",
+                "wrong",
+            ),
+            (
+                "server_key_allowed_wrong_password",
+                "jdbc:{vendor}://{host}:{port}/test?sslMode=DISABLED&allowPublicKeyRetrieval=true",
+                "wrong",
+            ),
+            (
+                "server_key_allowed",
+                "jdbc:{vendor}://{host}:{port}/test?sslMode=DISABLED&allowPublicKeyRetrieval=true",
+                "test",
+            ),
+        ] {
+            cases.push((
+                name.to_owned(),
+                Case {
+                    name,
+                    server: "plain",
+                    url,
+                    user: "test",
+                    password,
+                    validate: true,
+                },
+            ));
+        }
+    }
     cases.extend(
         verify_cases(vendor)
             .into_iter()

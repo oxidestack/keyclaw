@@ -14,8 +14,9 @@
 //! also `serverSslCert`, a PEM certificate), or else the system's trust roots (mysql_async's built-in web roots are
 //! patched out; the oracle uses the JVM's cacerts). MariaDB Connector/J accepts a server certificate
 //! that does not chain to those roots (the server's generated one) when the server proves it knows the password with
-//! the SHA-256 fingerprint of that certificate in the OK packet that ends the handshake (`mysql_native_password`
-//! only); without that proof the connection fails with the driver's "Self signed certificates" text.
+//! the SHA-256 fingerprint of that certificate in the OK packet that ends the handshake (`mysql_native_password`,
+//! `ed25519`); until then no other plugin is answered, and without that proof the connection fails with the driver's
+//! "Self signed certificates" text.
 //!
 //! On top: MariaDB's `ed25519` proof (the hash is the public key), `parsec` (the 11.8 server's iteration
 //! count is one Connector/J 3.5.6 refuses: `Wrong parsec authentication format`), a truststore entry that is the
@@ -26,8 +27,11 @@
 //! drivers' texts for its mismatch), `BCFKS` stores, no port in MariaDB's refusal text for port 3306, and a refused
 //! connection reported before a bad truststore (the truststore is read when TLS starts, after the TCP connect).
 //!
-//! Not ported: a login that succeeds through the `sha256_password` plugin (mysql_async cannot speak it); only the
-//! server's refusal through it is reproduced (`sha256_refusal`).
+//! A password that has to be sent itself (`caching_sha2_password`'s full authentication, `sha256_password`) goes over
+//! TLS, or encrypted with the server's RSA key: the one `serverRSAPublicKeyFile` names, or the server's own when
+//! `allowPublicKeyRetrieval` is set. Neither driver asks the server for its key by default.
+//!
+//! [`open`] is the only way to a connection: `clippy.toml` refuses `mysql_async::Conn::new` everywhere else.
 
 use std::io::ErrorKind;
 use std::sync::Arc;
@@ -125,7 +129,7 @@ fn system_roots() -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// What a verifying connection trusts, and where it leaves a certificate that did not chain to it.
+/// What a verifying connection trusts, and where it leaves the server's certificate.
 struct Trust {
     /// The certificates (DER) trusted; the system's when the URL names none.
     roots: Vec<Vec<u8>>,
@@ -144,21 +148,36 @@ fn policy(ds: &Datasource, tls: Tls, trust: &Trust) -> CertPolicy {
             .then(|| Arc::new(trust::validity) as _);
     let name_fallback: Option<Arc<dyn Fn(&[u8], &str) -> bool + Send + Sync>> =
         (tls == Tls::VerifyFull).then(|| Arc::new(trust::name_fallback) as _);
-    let chain: Option<mysql_async::ChainCheck> = matches!(tls, Tls::VerifyCa | Tls::VerifyFull)
-        .then(|| {
-            // Connector/J also checks the dates of the anchor it reached (`X509TrustManagerWrapper`).
-            let current = |root: &&Vec<u8>| {
-                ds.vendor != "mysql" || trust::validity(&[root.as_slice()]).is_none()
-            };
-            let roots = trust.roots.iter().filter(current).cloned();
-            let anchors = TrustAnchors::new(roots.map(Into::into).collect());
-            Arc::new(
-                move |server: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], now| {
-                    anchors.check_server(server, intermediates, now)
-                },
-            ) as _
+    let verifying = matches!(tls, Tls::VerifyCa | Tls::VerifyFull);
+    // MariaDB: a server certificate that is itself a trusted entry is an anchor to Java (webpki does not know it as
+    // one); the driver then checks the host name, before the login.
+    let trusted_itself: Option<Arc<dyn Fn(&[u8], &str) -> Option<bool> + Send + Sync>> =
+        (verifying && ds.vendor == "mariadb").then(|| {
+            let roots = trust.roots.clone();
+            Arc::new(move |leaf: &[u8], host: &str| {
+                let trusted = roots.iter().any(|root| root == leaf);
+                trusted.then(|| trust::valid_for_host(leaf, host))
+            }) as _
         });
-    CertPolicy::new(validity, name_fallback).with_chain_check(chain)
+    let chain: Option<mysql_async::ChainCheck> = verifying.then(|| {
+        // Connector/J also checks the dates of the anchor it reached (`X509TrustManagerWrapper`).
+        let current =
+            |root: &&Vec<u8>| ds.vendor != "mysql" || trust::validity(&[root.as_slice()]).is_none();
+        let roots = trust.roots.iter().filter(current).cloned();
+        let anchors = TrustAnchors::new(roots.map(Into::into).collect());
+        Arc::new(
+            move |server: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], now| {
+                anchors.check_server(server, intermediates, now)
+            },
+        ) as _
+    });
+    let password = ds.password.clone().unwrap_or_default();
+    CertPolicy::new(validity, name_fallback)
+        .with_chain_check(chain)
+        .with_trusted_itself(trusted_itself)
+        .with_login_proof(Some(Arc::new(
+            move |conn: &mysql_async::Conn, leaf: &[u8]| proves(conn, leaf, &password),
+        )))
 }
 
 fn ssl_opts(ds: &Datasource, tls: Tls, trust: &Trust) -> Option<SslOpts> {
@@ -216,39 +235,78 @@ pub(crate) async fn open(ds: &Datasource) -> Result<mysql_async::Conn, Failure> 
         leaf: (verifying && ds.vendor == "mariadb").then(UntrustedLeaf::default),
         seen: UntrustedLeaf::default(),
     };
-    let result = match connect_with(ds, tls, &trust).await {
+    // MySQL's driver reads the key before it connects, MariaDB's when it needs it, which is never over TLS.
+    let key = if ds.vendor == "mysql" || tls == Tls::Off {
+        server_key(ds)?
+    } else {
+        None
+    };
+    let key = key.as_deref();
+    let result = match connect_with(ds, tls, &trust, key).await {
         Err(Error::Driver(DriverError::NoClientSslFlagFromServer)) if tls == Tls::Preferred => {
-            connect_with(ds, Tls::Off, &trust).await
+            connect_with(ds, Tls::Off, &trust, key).await
         }
         other => other,
     };
-    // MariaDB: a server certificate that is itself a trusted entry is an anchor to Java (webpki does not know it
-    // as one); the driver then checks the host name, before the login.
-    if let Some(leaf) = anchored(&trust) {
-        if tls == Tls::VerifyFull && !trust::valid_for_host(&leaf, &ds.host) {
-            return Err(host_name_refusal(ds, &trust).await);
-        }
-        return match result {
-            Ok(conn) => Ok(conn),
-            Err(e) => Err(failure(ds, &e, &trust).await),
-        };
-    }
     match result {
-        Ok(conn) => match unproven_certificate(ds, &conn, &trust) {
-            Some(message) => Err(failed(vec![format!("(conn={}) {message}", conn.id())])),
-            None => Ok(conn),
-        },
+        Ok(conn) => Ok(conn),
         Err(e) => Err(failure(ds, &e, &trust).await),
     }
 }
 
+/// Whether a boolean parameter of the URL is set, as the vendor's driver reads one.
+fn flag(ds: &Datasource, name: &str) -> bool {
+    let values: &[&str] = if ds.vendor == "mysql" {
+        &["true", "yes"]
+    } else {
+        &["true", "1", ""]
+    };
+    ds.param(name)
+        .is_some_and(|given| values.iter().any(|v| given.eq_ignore_ascii_case(v)))
+}
+
+/// The server's RSA key (PEM) the URL gives for a password sent without TLS: a file, for MariaDB also the PEM text.
+fn server_key(ds: &Datasource) -> Result<Option<Vec<u8>>, Failure> {
+    let Some(given) = ds.param("serverRSAPublicKeyFile").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if ds.vendor == "mariadb" && given.contains("BEGIN PUBLIC KEY") {
+        return Ok(Some(given.into_bytes()));
+    }
+    std::fs::read(&given).map(Some).map_err(|_| {
+        failed(vec![if ds.vendor == "mysql" {
+            format!("Unable to read public key '{given}'")
+        } else {
+            format!(
+                "Could not read server RSA public key from file : serverRsaPublicKeyFile={given}"
+            )
+        }])
+    })
+}
+
+/// The one place a connection is made. What the URL says of TLS and of the password goes in here, so that no caller can
+/// leave it out.
+#[expect(clippy::disallowed_methods, reason = "the one opener")]
 async fn connect_with(
     ds: &Datasource,
     tls: Tls,
     trust: &Trust,
+    key: Option<&[u8]>,
 ) -> Result<mysql_async::Conn, Error> {
-    let builder = mysql_async::OptsBuilder::from_opts(ds.opts()).ssl_opts(ssl_opts(ds, tls, trust));
-    mysql_async::Conn::new(builder).await
+    let opts = mysql_async::OptsBuilder::default()
+        .ip_or_hostname(ds.host.clone())
+        .tcp_port(ds.port)
+        .user(Some(ds.user.clone()))
+        .pass(ds.password.clone())
+        .db_name(Some(ds.database.clone()))
+        // The drivers stay on the connection they checked; mysql_async would move to the socket the server names.
+        .prefer_socket(false)
+        // MariaDB's driver does not know this plugin.
+        .sha256_password(ds.vendor == "mysql")
+        .server_public_key(key.map(<[u8]>::to_vec))
+        .public_key_retrieval(flag(ds, "allowPublicKeyRetrieval"))
+        .ssl_opts(ssl_opts(ds, tls, trust));
+    mysql_async::Conn::new(opts).await
 }
 
 async fn refused(ds: &Datasource, refusal: trust::Refusal) -> Failure {
@@ -258,12 +316,6 @@ async fn refused(ds: &Datasource, refusal: trust::Refusal) -> Failure {
         lines[0] = format!("(conn={id}) {}", lines[0]);
     }
     failed(lines)
-}
-
-/// The server's certificate when it did not chain but is one of the trusted entries.
-fn anchored(trust: &Trust) -> Option<Vec<u8>> {
-    let leaf = trust.leaf.as_ref()?.0.lock().ok()?.clone()?;
-    trust.roots.contains(&leaf).then_some(leaf)
 }
 
 /// The hash of the password the plugin proves the certificate with: `SHA-1(SHA-1(password))` for
@@ -291,36 +343,27 @@ fn proof_hash(plugin: &[u8], password: &str) -> Option<Vec<u8>> {
 
 /// MariaDB Connector/J accepts a server certificate that did not chain to the trusted ones when the OK packet that
 /// ends the handshake carries `0x01` and the hex of `SHA-256(hash(password) || scramble || SHA-256(certificate))`,
-/// which only a server that knows the password's hash can send; `hash` is [`proof_hash`]. The driver's refusal text
-/// otherwise.
-fn unproven_certificate(
-    ds: &Datasource,
-    conn: &mysql_async::Conn,
-    trust: &Trust,
-) -> Option<&'static str> {
+/// which only a server that knows the password's hash can send; `hash` is [`proof_hash`].
+fn proves(conn: &mysql_async::Conn, leaf: &[u8], password: &str) -> bool {
     use sha2::{Digest, Sha256};
 
-    let leaf = trust.leaf.as_ref()?.0.lock().ok()?.clone()?;
-    const TEXT: &str = "Self signed certificates. Either set sslMode=trust, use password with a MitM-Proof authentication plugin or provide server certificate to client";
-    let password = ds.password.clone().unwrap_or_default();
-    let hash = match proof_hash(conn.auth_plugin_name(), &password) {
-        Some(hash) if !password.is_empty() => hash,
-        _ => return Some(TEXT),
+    let Some(hash) = proof_hash(conn.auth_plugin_name(), password).filter(|_| !password.is_empty())
+    else {
+        return false;
     };
     let mut proof = Sha256::new();
     proof.update(hash);
     proof.update(conn.greeting_nonce());
-    proof.update(Sha256::digest(&leaf));
+    proof.update(Sha256::digest(leaf));
     let expected: String = proof
         .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
     let sent = conn.handshake_ok_info().unwrap_or_default();
-    let matches = sent.split_first().is_some_and(|(first, hex)| {
+    sent.split_first().is_some_and(|(first, hex)| {
         *first == 1 && String::from_utf8_lossy(hex).eq_ignore_ascii_case(&expected)
-    });
-    (!matches).then_some(TEXT)
+    })
 }
 
 /// MySQL Connector/J's `CommunicationsException` text, as the handler prints it for each link of the cause chain.
@@ -358,14 +401,24 @@ async fn failure(ds: &Datasource, e: &Error, trust: &Trust) -> Failure {
         Error::Driver(DriverError::InvalidParsecSalt) if ds.vendor == "mariadb" => {
             failed(vec!["Wrong parsec authentication format".into()])
         }
-        Error::Driver(DriverError::UnknownAuthPlugin { name })
-            if ds.vendor == "mysql" && name == "sha256_password" =>
-        {
-            match sha256_refusal(ds).await {
-                Some(message) => failed(vec![message]),
-                None => failed(vec![e.to_string()]),
-            }
+        Error::Driver(DriverError::CertificateNotProven { connection }) => failed(vec![format!(
+            "(conn={connection}) Self signed certificates. Either set sslMode=trust, use password with a MitM-Proof authentication plugin or provide server certificate to client"
+        )]),
+        // The plugin the server switched to does not prove a certificate that is not trusted.
+        Error::Driver(DriverError::ServerNotProven { name }) => {
+            let id = connection_id_after(ds).await;
+            failed(vec![format!(
+                "(conn={id}) Cannot use authentication plugin {name} with a Self signed certificates. Either set sslMode=trust, use password with a MitM-Proof authentication plugin or provide server certificate to client"
+            )])
         }
+        Error::Driver(DriverError::PublicKeyRetrievalDisabled) => failed(if ds.vendor == "mysql" {
+            vec!["Public Key Retrieval is not allowed".into(); 2]
+        } else {
+            vec![
+                "RSA public key is not available client side (option serverRsaPublicKeyFile not set)"
+                    .into(),
+            ]
+        }),
         Error::Io(mysql_async::IoError::Io(io)) if io.kind() == ErrorKind::ConnectionRefused => {
             failed(unreachable_lines(ds, "Connection refused"))
         }
@@ -431,10 +484,8 @@ async fn host_name_refusal(ds: &Datasource, trust: &Trust) -> Failure {
             message,
         ]);
     }
-    let (common, names) = trust
-        .leaf
-        .as_ref()
-        .and_then(|sink| sink.0.lock().ok()?.clone())
+    let leaf = trust.seen.0.lock().ok().and_then(|slot| slot.clone());
+    let (common, names) = leaf
         .and_then(|leaf| trust::describe(&leaf))
         .unwrap_or_default();
     let names = if names.is_empty() {
@@ -476,171 +527,5 @@ async fn connection_id_after(ds: &Datasource) -> u32 {
     })
 }
 
-/// `sha256_password` is what a MySQL 8 server switches an unknown user to (which of its two default plugins it
-/// fakes is drawn once per server start), and what a known user of that plugin has. mysql_async cannot speak it, so
-/// the server's verdict is fetched with the exchange Connector/J makes over a plain connection: the caching_sha2
-/// first response, the switch, a request for the RSA public key, then the password encrypted with it (OAEP, SHA-1,
-/// XOR-ed with the nonce). Only a refusal is returned; `None` when the exchange does not end in one.
-async fn sha256_refusal(ds: &Datasource) -> Option<String> {
-    use rsa::pkcs8::DecodePublicKey;
-    use sha2::{Digest, Sha256};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    async fn read(s: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
-        let mut head = [0u8; 4];
-        s.read_exact(&mut head).await.ok()?;
-        let len = usize::from(head[0]) | usize::from(head[1]) << 8 | usize::from(head[2]) << 16;
-        let mut body = vec![0u8; len];
-        s.read_exact(&mut body).await.ok()?;
-        Some(body)
-    }
-    async fn write(s: &mut tokio::net::TcpStream, seq: u8, body: &[u8]) -> Option<()> {
-        let len = body.len();
-        let head = [len as u8, (len >> 8) as u8, (len >> 16) as u8, seq];
-        s.write_all(&head).await.ok()?;
-        s.write_all(body).await.ok()
-    }
-    fn refusal(packet: &[u8]) -> Option<String> {
-        if packet.first() != Some(&0xff) {
-            return None;
-        }
-        let rest = packet.get(3..)?;
-        let text = if rest.first() == Some(&b'#') {
-            rest.get(6..)?
-        } else {
-            rest
-        };
-        Some(String::from_utf8_lossy(text).into_owned())
-    }
-    fn cstr(bytes: &[u8]) -> &[u8] {
-        bytes.split(|b| *b == 0).next().unwrap_or_default()
-    }
-
-    let password = ds.password.clone().unwrap_or_default();
-    let mut socket = tokio::net::TcpStream::connect((ds.host.as_str(), ds.port))
-        .await
-        .ok()?;
-    let greeting = read(&mut socket).await?;
-    // Protocol version, server version, thread id, nonce part 1 (8), filler, capabilities (2), charset, status (2),
-    // capabilities (2), nonce length, reserved (10), nonce part 2.
-    let at = 1 + cstr(greeting.get(1..)?).len() + 1 + 4;
-    let mut nonce = greeting.get(at..at + 8)?.to_vec();
-    let more = greeting.get(at + 8 + 1 + 2 + 1 + 2 + 2..)?;
-    let total = usize::from(*more.first()?);
-    let part2 = more.get(11..11 + total.saturating_sub(9).max(12))?;
-    nonce.extend_from_slice(&part2[..12.min(part2.len())]);
-
-    // The caching_sha2_password scramble the driver sends first.
-    let scramble: Vec<u8> = if password.is_empty() {
-        Vec::new()
-    } else {
-        let one = Sha256::digest(password.as_bytes());
-        let two = Sha256::digest(one);
-        let mut mix = Sha256::new();
-        mix.update(two);
-        mix.update(&nonce);
-        let mix = mix.finalize();
-        one.iter().zip(mix.iter()).map(|(a, b)| a ^ b).collect()
-    };
-    // LONG_PASSWORD | LONG_FLAG | TRANSACTIONS | PROTOCOL_41 | SECURE_CONNECTION | PLUGIN_AUTH
-    let caps: u32 = 0x1 | 0x4 | 0x2000 | 0x200 | 0x8000 | 0x80000;
-    let mut response = caps.to_le_bytes().to_vec();
-    response.extend_from_slice(&(1u32 << 24).to_le_bytes());
-    response.push(45);
-    response.extend_from_slice(&[0u8; 23]);
-    response.extend_from_slice(ds.user.as_bytes());
-    response.push(0);
-    response.push(scramble.len() as u8);
-    response.extend_from_slice(&scramble);
-    response.extend_from_slice(b"caching_sha2_password\0");
-    write(&mut socket, 1, &response).await?;
-
-    let mut packet = read(&mut socket).await?;
-    if packet.first() == Some(&0xfe) {
-        let rest = packet.get(1..)?;
-        let plugin = cstr(rest);
-        if plugin != b"sha256_password" {
-            return None;
-        }
-        let data = rest.get(plugin.len() + 1..)?;
-        let nonce = &data[..data.len().min(20)];
-        write(&mut socket, 3, &[1]).await?;
-        let key = read(&mut socket).await?;
-        if let Some(text) = refusal(&key) {
-            return Some(text);
-        }
-        let pem = std::str::from_utf8(key.get(1..)?).ok()?;
-        let key = rsa::PublicKey::from_public_key_pem(pem).ok()?;
-        let mut clear = password.into_bytes();
-        clear.push(0);
-        for (i, b) in clear.iter_mut().enumerate() {
-            *b ^= nonce[i % nonce.len()];
-        }
-        let sealed = key
-            .encrypt(
-                &mut rand_0_10::rngs::SysRng,
-                rsa::Oaep::<sha1_0_11::Sha1>::new(),
-                &clear,
-            )
-            .ok()?;
-        write(&mut socket, 5, &sealed).await?;
-        packet = read(&mut socket).await?;
-    }
-    refusal(&packet)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::trust_anchors::tests::{fixture, tls_server};
-
-    /// A MySQL 8 server's first packet: protocol 10, TLS and the 4.1 protocol among its capabilities.
-    fn greeting() -> Vec<u8> {
-        let mut packet = vec![10];
-        packet.extend(b"8.0.36\0");
-        packet.extend([1, 0, 0, 0]); // connection id
-        packet.extend(b"12345678\0"); // the first part of the nonce
-        packet.extend([0x00, 0x8a]); // CLIENT_PROTOCOL_41, CLIENT_SSL, CLIENT_SECURE_CONNECTION
-        packet.extend([45, 2, 0]); // utf8mb4, autocommit
-        packet.extend([0x08, 0x00]); // CLIENT_PLUGIN_AUTH
-        packet.push(21);
-        packet.extend([0; 10]);
-        packet.extend(b"123456789012\0");
-        packet.extend(b"mysql_native_password\0");
-        let mut out = vec![u8::try_from(packet.len()).unwrap(), 0, 0, 0];
-        out.extend(packet);
-        out
-    }
-
-    /// Whether a `VERIFY_CA` session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
-    async fn takes(name: &str) -> bool {
-        // `SSLRequest` is 32 bytes behind a packet header.
-        let (port, server) = tls_server(name, greeting(), 36);
-        let query = format!(
-            "sslMode=VERIFY_CA&trustCertificateKeyStoreUrl=file:{}&trustCertificateKeyStorePassword=password",
-            fixture("trust.p12").display()
-        );
-        let ds = Datasource {
-            vendor: "mysql".into(),
-            url: format!("jdbc:mysql://localhost:{port}/keycloak?{query}"),
-            host: "localhost".into(),
-            port,
-            database: "keycloak".into(),
-            user: "u".into(),
-            password: Some("p".into()),
-            max_lifetime: None,
-            query,
-        };
-        // The server closes after the handshake.
-        assert!(open(&ds).await.is_err());
-        server.join().unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_server_is_checked_against_the_certificates_that_may_issue() {
-        assert!(takes("by_ca.pem").await);
-        assert!(!takes("by_notca.pem").await);
-        assert!(!takes("by_pinned.pem").await);
-        assert!(!takes("by_ca_expired.pem").await);
-    }
-}
+mod tests;

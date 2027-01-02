@@ -101,16 +101,6 @@ impl Datasource {
             .map(|(_, v)| decode(v))
     }
 
-    pub(crate) fn opts(&self) -> mysql_async::Opts {
-        mysql_async::OptsBuilder::default()
-            .ip_or_hostname(self.host.clone())
-            .tcp_port(self.port)
-            .user(Some(self.user.clone()))
-            .pass(self.password.clone())
-            .db_name(Some(self.database.clone()))
-            .into()
-    }
-
     /// `db-pool-max-lifetime` in seconds; unset is the vendor default `PT7H50M` (`transformPoolMaxLifetime`).
     pub(crate) fn pool_max_lifetime_secs(&self, _wait_timeout: i64) -> i64 {
         self.max_lifetime

@@ -141,6 +141,18 @@ impl DangerousVerifier {
     }
 }
 
+impl DangerousVerifier {
+    /// keyclaw: `CertPolicy::trusted_itself` for this server.
+    fn trusted_itself(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        server_name: &ServerName<'_>,
+    ) -> Option<bool> {
+        let check = self.cert_policy.as_ref()?.trusted_itself.as_ref()?;
+        check(end_entity.as_ref(), &server_name.to_str())
+    }
+}
+
 impl ServerCertVerifier for DangerousVerifier {
     // fn verify_server_cert(
     //     &self,
@@ -245,24 +257,42 @@ impl ServerCertVerifier for DangerousVerifier {
                 {
                     Ok(ServerCertVerified::assertion())
                 }
-                // keyclaw: with a sink a chain that does not validate (an expired certificate included, MariaDB
-                // Connector/J only rethrows its own `CertificateExpiredException`, which PKIX wraps) is let through;
-                // a host name that does not match a valid chain is not.
-                Err(e) if self.untrusted_leaf.is_some() => {
-                    if let Some(sink) = &self.untrusted_leaf {
-                        if let Ok(mut slot) = sink.0.lock() {
-                            *slot = Some(end_entity.as_ref().to_vec());
-                        }
-                    }
-                    match e {
-                        rustls::Error::InvalidCertificate(
-                            rustls::CertificateError::NotValidForName
-                            | rustls::CertificateError::NotValidForNameContext { .. },
-                        ) => Err(e),
-                        rustls::Error::InvalidCertificate(_) => Ok(ServerCertVerified::assertion()),
-                        e => Err(e),
+                // keyclaw: a certificate that is itself trusted needs no chain, only the host name.
+                Err(rustls::Error::InvalidCertificate(_))
+                    if self.trusted_itself(end_entity, server_name).is_some() =>
+                {
+                    if self.skip_domain_validation
+                        || self.trusted_itself(end_entity, server_name) == Some(true)
+                    {
+                        Ok(ServerCertVerified::assertion())
+                    } else {
+                        Err(rustls::Error::InvalidCertificate(
+                            rustls::CertificateError::NotValidForNameContext {
+                                expected: server_name.to_owned(),
+                                presented: Vec::new(),
+                            },
+                        ))
                     }
                 }
+                Err(
+                    e @ rustls::Error::InvalidCertificate(
+                        rustls::CertificateError::NotValidForName
+                        | rustls::CertificateError::NotValidForNameContext { .. },
+                    ),
+                ) => Err(e),
+                // keyclaw: with a sink a chain that does not validate (an expired certificate included, MariaDB
+                // Connector/J only rethrows its own `CertificateExpiredException`, which PKIX wraps) is let through,
+                // and the login has to prove the certificate.
+                Err(rustls::Error::InvalidCertificate(reason)) => match &self.untrusted_leaf {
+                    Some(sink) => {
+                        let mut slot = sink.0.lock().map_err(|_| {
+                            rustls::Error::General("the certificate sink is poisoned".to_owned())
+                        })?;
+                        *slot = Some(end_entity.as_ref().to_vec());
+                        Ok(ServerCertVerified::assertion())
+                    }
+                    None => Err(rustls::Error::InvalidCertificate(reason)),
+                },
                 Err(e) => Err(e),
             }
         }
