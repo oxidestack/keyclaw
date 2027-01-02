@@ -1,0 +1,1370 @@
+{
+ "note": "the UMA protection API's uma-policy endpoint (UserManagedPermissionService): create, read, list with filters and paging, change and delete of a user-managed permission, who may do it, and each error.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token|upgraded_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"(session_state|sid|jti)\":\"[^\"]*\"",
+  "\"scope\":\"[^\"]*\"",
+  "\"(createdTimestamp|time)\":[0-9]+",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"not-before-policy\":[0-9]+",
+  "^1[0-9]{3}$"
+ ],
+ "mask_content_length": true,
+ "files": {
+  "providers/keycloak-tests-custom-scripts-26.5.3.jar": {
+   "fixture": "providers/keycloak-tests-custom-scripts-26.5.3.jar"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "admin": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "body": "{\"realm\": \"u\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true, \"roles\": {\"realm\": [{\"name\": \"role_a\"}, {\"name\": \"role_b\"}]}, \"groups\": [{\"name\": \"g1\", \"subGroups\": [{\"name\": \"g1a\"}]}, {\"name\": \"g2\"}], \"users\": [{\"username\": \"alice\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"alice@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}, {\"username\": \"bob\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"bob@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}], \"realmRoles\": [\"role_a\"], \"groups\": [\"/g1\"]}, {\"username\": \"carol\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"carol@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}, {\"username\": \"dave\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"dave@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}], \"clients\": [{\"clientId\": \"rs\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true}, {\"clientId\": \"rs2\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true}, {\"clientId\": \"other\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true}]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=client_credentials&client_id=rs&client_secret=s",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "pat": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=client_credentials&client_id=rs2&client_secret=s",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "pat2": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=alice",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "alice": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=bob",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "bob": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=carol",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "carol": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=dave",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "dave": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=other&username=alice",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "uother": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs2&username=alice",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "alice2": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r1\", \"resource_scopes\": [\"view\", \"edit\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r1": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r2\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\"}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r2": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r3\", \"resource_scopes\": [\"view\"], \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r3": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r4\", \"resource_scopes\": [\"view\"], \"owner\": \"bob\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r4": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r5\", \"resource_scopes\": [], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r5": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"p1\", \"description\": \"d1\", \"scopes\": [\"view\"], \"roles\": [\"role_a\"], \"groups\": [\"/g1/g1a\"], \"clients\": [\"other\"], \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p1": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"p2\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p2": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"P3 two\", \"decisionStrategy\": \"AFFIRMATIVE\", \"logic\": \"NEGATIVE\", \"roles\": [\"role_a\", \"rs/uma_protection\"], \"groups\": [\"g2\", \"/g1\"], \"clients\": [\"rs\", \"other\"], \"users\": [\"bob\", \"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p3": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"p0\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p0": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"pe\", \"roles\": [], \"users\": [], \"scopes\": []}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "pe": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r5}}",
+   "body": "{\"name\": \"p5\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p5": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r3}}",
+   "body": "{\"name\": \"pat-own\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p3r": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r4}}",
+   "body": "{\"name\": \"bobs\", \"users\": [\"alice\"]}",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "p4": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"], \"id\": \"abc\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"p1\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"], \"scopes\": [\"nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"], \"scopes\": [\"view\", \"nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/nope",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r4}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r3}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{uother}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{nope}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x\", \"users\": [\"nobody\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x1\", \"roles\": [\"nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x2\", \"roles\": [\"rs/nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x3\", \"roles\": [\"nope/nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x4\", \"groups\": [\"/nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x5\", \"clients\": [\"nope\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x6\", \"condition\": \"$evaluation.grant()\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x7\", \"condition\": \"script-scripts/default-policy.js\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"x8\", \"nope\": 1}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "null",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "[]",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "name=x",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "body": "{\"name\": \"x\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{uother}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p3}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p0}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{pe}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p5}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p3r}}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/nope",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?name=p1",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?name=P",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?name=nope",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?name=",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource={{r1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource=r5",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource=R",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource=r3",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource=nope",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource={{r4}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?scope=edit",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?scope=vie",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?scope=nope",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?first=1&max=2",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?first=0&max=1",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?max=0",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?first=-1&max=-1",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?first=50",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?first=x",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?max=x",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy?resource=r1&scope=view&name=p&first=1&max=1",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{bob}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{pat}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{carol}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{uother}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{alice2}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/nope",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/nope",
+   "body": "{",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1\", \"nope\": 1}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"nope\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"], \"resources\": [\"{{r5}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"], \"resources\": [\"{{r1}}\", \"{{r5}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"nobody\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p2\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1b\", \"description\": \"d2\", \"scopes\": [\"edit\"], \"roles\": [\"role_b\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"id\": \"zzz\", \"name\": \"p1c\", \"resources\": [\"{{r1}}\"], \"groups\": [\"/g2\"], \"clients\": [\"rs\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "body": "{\"name\": \"p1d\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p0}}",
+   "body": "{\"name\": \"p0\", \"users\": [\"bob\"], \"scopes\": [\"view\"], \"decisionStrategy\": \"CONSENSUS\", \"logic\": \"NEGATIVE\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p0}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p3r}}",
+   "body": "{\"name\": \"pat-own2\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p3r}}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{bob}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/nope",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p1}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p3r}}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"owned\", \"users\": [\"bob\"], \"owner\": \"bob\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "po": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{po}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients?clientId=rs",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "rsid": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server",
+   "body": "{\"id\": \"{{rsid}}\", \"clientId\": \"{{rsid}}\", \"policyEnforcementMode\": \"ENFORCING\", \"allowRemoteResourceManagement\": false, \"decisionStrategy\": \"UNANIMOUS\"}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"late\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "body": "{\"name\": \"p2\", \"users\": [\"dave\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server",
+   "body": "{\"id\": \"{{rsid}}\", \"clientId\": \"{{rsid}}\", \"policyEnforcementMode\": \"ENFORCING\", \"allowRemoteResourceManagement\": true, \"decisionStrategy\": \"UNANIMOUS\"}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/resource_set/{{r1}}",
+   "body": "{\"name\": \"r1\", \"resource_scopes\": [\"view\", \"edit\"], \"ownerManagedAccess\": false}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"late\", \"users\": [\"bob\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "body": "{\"name\": \"p2\", \"users\": [\"dave\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/resource_set/{{r1}}",
+   "body": "{\"name\": \"r1\", \"resource_scopes\": [\"view\", \"edit\"], \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{p2}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  }
+ ]
+}

@@ -260,6 +260,13 @@ fn create_user_managed_permission(
     Ok(policy)
 }
 
+/// Whether a ticket holds `policy`: `FK_FRSRPO2901` keeps such a permission from being deleted.
+pub fn hold(st: &Staging, policy: &str) -> bool {
+    st.rows(TABLE)
+        .iter()
+        .any(|r| r.o("policy_id") == Some(policy))
+}
+
 /// `delete(id)` as the cache layer runs it: the row, then `UserManagedPermissionUtil.removePolicy`.
 pub fn delete(st: &mut Staging, id: &str) {
     let Some(row) = st.find(TABLE, &[("id", id)]) else {
@@ -283,12 +290,7 @@ pub fn delete(st: &mut Staging, id: &str) {
         ..Default::default()
     };
     if find(st, Some(&rs), &f, -1, -1).is_empty() {
-        let associated: Vec<String> = st
-            .rows("associated_policy")
-            .iter()
-            .filter(|r| r.s("policy_id") == policy)
-            .map(|r| r.s("associated_policy_id").to_owned())
-            .collect();
+        let associated = model::own_associated(st, &policy);
         // Tickets still pointing at the permission lose it first (the foreign key).
         let pointing: Vec<String> = st
             .rows(TABLE)

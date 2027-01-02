@@ -12,6 +12,7 @@ pub mod path_matcher;
 pub mod resource_server;
 pub mod stored;
 pub mod tickets;
+pub mod uma_permission;
 
 /// `Profile.isFeatureEnabled(AUTHORIZATION)`: on by default.
 pub fn enabled() -> bool {

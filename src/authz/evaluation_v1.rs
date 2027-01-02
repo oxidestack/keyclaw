@@ -55,11 +55,7 @@ impl V1<'_> {
         // `evaluateResourceTypePolicies`: typed permissions with associated policies. Resources here are owned by the
         // resource server, so the typed resources' own permissions are not added.
         if let Some(kind) = snapshot.resource_types.get(&resource.id) {
-            out.extend(
-                snapshot.policies.iter().filter(|p| {
-                    p.resource_type() == Some(kind.as_str()) && !p.associated.is_empty()
-                }),
-            );
+            out.extend(snapshot.policies_of_type(kind));
             if resource.owner != snapshot.server {
                 for (id, t) in &snapshot.resource_types {
                     if t == kind
@@ -394,6 +390,7 @@ mod tests {
 
     fn policy(id: &str, kind: &str, strategy: i64) -> Policy {
         Policy {
+            owner: None,
             id: id.into(),
             name: id.into(),
             kind: kind.into(),

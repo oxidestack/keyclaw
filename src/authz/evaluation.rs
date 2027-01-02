@@ -65,6 +65,8 @@ pub struct Policy {
     pub id: String,
     pub name: String,
     pub kind: String,
+    /// `Policy.getOwner()`: set for a user-managed permission and its associated policies.
+    pub owner: Option<String>,
     /// `DecisionStrategy` ordinal: 0 affirmative, 1 unanimous, 2 consensus.
     pub strategy: i64,
     pub negative: bool,
@@ -158,6 +160,7 @@ impl Snapshot {
                     id: id.to_owned(),
                     name: r.s("name").to_owned(),
                     kind: r.s("type").to_owned(),
+                    owner: r.o("owner").map(str::to_owned),
                     strategy: int(r.value("decision_strategy")),
                     negative: int(r.value("logic")) == 1,
                     config: tables
@@ -280,13 +283,33 @@ impl Snapshot {
         self.resource_by_name(resource_type)
     }
 
-    /// `PolicyStore.findByResource`.
+    /// `PolicyStore.findByResource`, less an owned `uma` policy on a resource its owner does not own.
     pub(crate) fn policies_of(&self, resource: &str) -> Vec<&Policy> {
         self.links
             .iter()
             .filter(|(r, _)| r == resource)
             .filter_map(|(_, p)| self.policy(p))
+            .filter(|p| {
+                p.kind != "uma"
+                    || p.owner.as_ref().is_none_or(|owner| {
+                        self.resource(resource).is_some_and(|r| r.owner == *owner)
+                    })
+            })
             .collect()
+    }
+
+    /// `PolicyStore.findByResourceType` as `DefaultPolicyEvaluator` reads it: the permissions of a resource type.
+    pub(crate) fn policies_of_type<'s>(&'s self, ty: &str) -> impl Iterator<Item = &'s Policy> {
+        self.policies.iter().filter(move |p| {
+            p.owner.is_none() && p.resource_type() == Some(ty) && !p.associated.is_empty()
+        })
+    }
+
+    /// `ResourceStore.findByType(server, type)`: the resource server's own typed resources.
+    pub(crate) fn resources_of_type<'s>(&'s self, ty: &str) -> impl Iterator<Item = &'s Resource> {
+        self.resources.iter().filter(move |r| {
+            r.owner == self.server && self.resource_types.get(&r.id).is_some_and(|t| t == ty)
+        })
     }
 
     /// `ModelToRepresentation.buildGroupPath`.
@@ -1511,6 +1534,7 @@ mod tests {
             }
             for (id, negative) in [("allow", false), ("deny", true)] {
                 snap.policies.push(Policy {
+                    owner: None,
                     id: id.into(),
                     name: id.into(),
                     kind: "user".into(),
@@ -1574,6 +1598,7 @@ mod tests {
                 self.snap.links.push((r.clone(), id.clone()));
             }
             self.snap.policies.push(Policy {
+                owner: None,
                 id,
                 name: format!("p{}", self.next),
                 kind: "scope".into(),
@@ -1875,4 +1900,84 @@ fn json_value(node: &Value, claim: &str) -> Option<String> {
         }
     }
     Some(current.to_string())
+}
+
+#[cfg(test)]
+mod owned_policy_tests {
+    use super::*;
+
+    fn snapshot() -> Snapshot {
+        let resource = |id: &str, owner: &str| Resource {
+            id: id.into(),
+            name: id.into(),
+            owner: owner.into(),
+            scopes: Vec::new(),
+        };
+        let policy = |id: &str, kind: &str, owner: Option<&str>, resources: &[&str]| Policy {
+            id: id.into(),
+            name: id.into(),
+            kind: kind.into(),
+            owner: owner.map(str::to_owned),
+            strategy: 1,
+            negative: false,
+            config: HashMap::from([("defaultResourceType".into(), "doc".into())]),
+            resources: resources.iter().map(|r| (*r).to_owned()).collect(),
+            scopes: Vec::new(),
+            associated: vec!["child".into()],
+        };
+        let policies = vec![
+            policy("admins", "resource", None, &["a1", "b1"]),
+            policy("one", "uma", Some("alice"), &["a1"]),
+            policy("wide", "uma", Some("alice"), &["a1", "a2", "b1"]),
+            policy("left", "uma", Some("alice"), &["b1"]),
+        ];
+        let links = policies
+            .iter()
+            .flat_map(|p| p.resources.iter().map(|r| (r.clone(), p.id.clone())))
+            .collect();
+        Snapshot {
+            server: "rs".into(),
+            resources: vec![
+                resource("a1", "alice"),
+                resource("a2", "alice"),
+                resource("b1", "bob"),
+            ],
+            policies,
+            links,
+            ..Default::default()
+        }
+    }
+
+    fn names<'p>(policies: impl IntoIterator<Item = &'p Policy>) -> Vec<&'p str> {
+        policies.into_iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_type_reaches_no_owned_policy() {
+        assert_eq!(names(snapshot().policies_of_type("doc")), ["admins"]);
+    }
+
+    #[test]
+    fn only_the_resource_servers_resources_lend_their_permissions_to_a_type() {
+        let mut s = snapshot();
+        s.resources.push(Resource {
+            id: "own".into(),
+            name: "own".into(),
+            owner: "rs".into(),
+            scopes: Vec::new(),
+        });
+        for id in ["a1", "own"] {
+            s.resource_types.insert(id.into(), "doc".into());
+        }
+        let ids: Vec<&str> = s.resources_of_type("doc").map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["own"]);
+    }
+
+    #[test]
+    fn an_owned_uma_policy_counts_only_on_its_owners_resources() {
+        let s = snapshot();
+        assert_eq!(names(s.policies_of("a1")), ["admins", "one", "wide"]);
+        assert_eq!(names(s.policies_of("a2")), ["wide"]);
+        assert_eq!(names(s.policies_of("b1")), ["admins"]);
+    }
 }

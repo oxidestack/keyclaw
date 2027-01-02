@@ -1,0 +1,1837 @@
+{
+ "note": "user-managed permissions an administrator added a policy to: what an update through uma-policy keeps linked and what the UMA grant decides before and after; the condition of a permission with each policy type.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token|upgraded_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"(session_state|sid|jti)\":\"[^\"]*\"",
+  "\"scope\":\"[^\"]*\"",
+  "\"(createdTimestamp|time)\":[0-9]+",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"not-before-policy\":[0-9]+",
+  "^1[0-9]{3}$"
+ ],
+ "mask_content_length": true,
+ "files": {
+  "providers/keycloak-tests-custom-scripts-26.5.3.jar": {
+   "fixture": "providers/keycloak-tests-custom-scripts-26.5.3.jar"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "admin": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "body": "{\"realm\": \"u\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true, \"roles\": {\"realm\": [{\"name\": \"role_a\"}, {\"name\": \"role_b\"}]}, \"groups\": [{\"name\": \"g1\", \"subGroups\": [{\"name\": \"g1a\"}]}, {\"name\": \"g2\"}], \"users\": [{\"username\": \"alice\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"alice@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}, {\"username\": \"bob\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"bob@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}], \"realmRoles\": [\"role_a\"], \"groups\": [\"/g1\"]}, {\"username\": \"carol\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"carol@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}, {\"username\": \"dave\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"dave@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}]}], \"clients\": [{\"clientId\": \"rs\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true}, {\"clientId\": \"rs2\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true}, {\"clientId\": \"other\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true}]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=client_credentials&client_id=rs&client_secret=s",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "pat": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=client_credentials&client_id=rs2&client_secret=s",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "pat2": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=alice",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "alice": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=bob",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "bob": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=carol",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "carol": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs&username=dave",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "dave": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=other&username=alice",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "uother": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=password&client_secret=s&password=p&client_id=rs2&username=alice",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "capture": {
+    "alice2": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients?clientId=rs",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "rsid": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r1\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r1": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"r2\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "r2": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"srv\", \"resource_scopes\": [\"view\"]}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "srv": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"ont\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "ont": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"onrx\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "onrx": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"oncs\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "oncs": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"onag\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "onag": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"onrp\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "onrp": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"onsp\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "onsp": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/resource_set",
+   "body": "{\"name\": \"ononly\", \"resource_scopes\": [\"view\"], \"owner\": \"alice\", \"ownerManagedAccess\": true}",
+   "headers": {
+    "Authorization": "Bearer {{pat}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "ononly": "\"_id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/time",
+   "body": "{\"name\": \"t\", \"notOnOrAfter\": \"2000-01-01 00:00:00\"}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "t": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/regex",
+   "body": "{\"name\": \"rx\", \"targetClaim\": \"preferred_username\", \"pattern\": \"^nobody$\"}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "rx": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/client-scope",
+   "body": "{\"name\": \"cs\", \"clientScopes\": [{\"id\": \"offline_access\", \"required\": true}]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "cs": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/aggregate",
+   "body": "{\"name\": \"ag\", \"policies\": [\"t\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "ag": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/permission/resource",
+   "body": "{\"name\": \"rp\", \"resources\": [\"{{srv}}\"], \"policies\": [\"t\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "rp": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/permission/scope",
+   "body": "{\"name\": \"sp\", \"resources\": [\"{{srv}}\"], \"scopes\": [\"view\"], \"policies\": [\"t\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "sp": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{ont}}",
+   "body": "{\"name\": \"pt\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "pt": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{ont}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pt}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "ownt": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pt}}",
+   "body": "{\"name\": \"pt\", \"type\": \"uma\", \"policies\": [\"{{ownt}}\", \"{{t}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{ont}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{pt}}",
+   "body": "{\"name\": \"pt\", \"description\": \"d\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{ont}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pt}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{pt}}",
+   "body": "{\"name\": \"pt\", \"roles\": [\"role_a\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{ont}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{pt}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pt}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{onrx}}",
+   "body": "{\"name\": \"prx\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "prx": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrx}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prx}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "ownrx": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prx}}",
+   "body": "{\"name\": \"prx\", \"type\": \"uma\", \"policies\": [\"{{ownrx}}\", \"{{rx}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrx}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{prx}}",
+   "body": "{\"name\": \"prx\", \"description\": \"d\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrx}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prx}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{prx}}",
+   "body": "{\"name\": \"prx\", \"roles\": [\"role_a\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrx}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{prx}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prx}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{oncs}}",
+   "body": "{\"name\": \"pcs\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "pcs": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{oncs}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pcs}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "owncs": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pcs}}",
+   "body": "{\"name\": \"pcs\", \"type\": \"uma\", \"policies\": [\"{{owncs}}\", \"{{cs}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{oncs}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{pcs}}",
+   "body": "{\"name\": \"pcs\", \"description\": \"d\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{oncs}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pcs}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{pcs}}",
+   "body": "{\"name\": \"pcs\", \"roles\": [\"role_a\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{oncs}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{pcs}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pcs}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{onag}}",
+   "body": "{\"name\": \"pag\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "pag": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onag}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pag}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "ownag": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pag}}",
+   "body": "{\"name\": \"pag\", \"type\": \"uma\", \"policies\": [\"{{ownag}}\", \"{{ag}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onag}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{pag}}",
+   "body": "{\"name\": \"pag\", \"description\": \"d\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onag}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pag}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{pag}}",
+   "body": "{\"name\": \"pag\", \"roles\": [\"role_a\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onag}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{pag}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{pag}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{onrp}}",
+   "body": "{\"name\": \"prp\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "prp": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prp}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "ownrp": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prp}}",
+   "body": "{\"name\": \"prp\", \"type\": \"uma\", \"policies\": [\"{{ownrp}}\", \"{{rp}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{prp}}",
+   "body": "{\"name\": \"prp\", \"description\": \"d\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prp}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{prp}}",
+   "body": "{\"name\": \"prp\", \"roles\": [\"role_a\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onrp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{prp}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{prp}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{onsp}}",
+   "body": "{\"name\": \"psp\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "psp": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onsp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{psp}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "capture": {
+    "ownsp": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{psp}}",
+   "body": "{\"name\": \"psp\", \"type\": \"uma\", \"policies\": [\"{{ownsp}}\", \"{{sp}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onsp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{psp}}",
+   "body": "{\"name\": \"psp\", \"description\": \"d\", \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onsp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{psp}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{psp}}",
+   "body": "{\"name\": \"psp\", \"roles\": [\"role_a\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{onsp}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{bob}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{psp}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{psp}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{ononly}}",
+   "body": "{\"name\": \"only\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "only": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{only}}",
+   "body": "{\"name\": \"only\", \"type\": \"uma\", \"policies\": [\"{{t}}\"]}",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{ononly}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{only}}",
+   "body": "{\"name\": \"only\", \"description\": \"d\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{ononly}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{only}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/u/clients/{{rsid}}/authz/resource-server/policy/{{only}}/associatedPolicies",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c0\", \"condition\": \"time\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c1\", \"condition\": \"aggregate\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c2\", \"condition\": \"regex\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c3\", \"condition\": \"client-scope\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c4\", \"condition\": \"role\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c5\", \"condition\": \"group\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c6\", \"condition\": \"client\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c7\", \"condition\": \"user\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c8\", \"condition\": \"resource\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c9\", \"condition\": \"scope\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c10\", \"condition\": \"uma\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c11\", \"condition\": \"js\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r2}}",
+   "body": "{\"name\": \"c12\", \"condition\": \"nope\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r2}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/authz/protection/uma-policy/{{r1}}",
+   "body": "{\"name\": \"cond\", \"scopes\": [\"view\"], \"users\": [\"carol\"]}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "cond": "\"id\":\"([0-9a-f]{8}-[0-9a-f-]{27})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"time\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"aggregate\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"regex\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"client-scope\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"role\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"group\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"client\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"user\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"resource\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"scope\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"uma\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"js\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "body": "{\"name\": \"cond\", \"users\": [\"carol\"], \"condition\": \"nope\"}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{carol}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission={{r1}}%23view",
+   "headers": {
+    "Authorization": "Bearer {{dave}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/u/authz/protection/uma-policy/{{cond}}",
+   "headers": {
+    "Authorization": "Bearer {{alice}}"
+   }
+  }
+ ]
+}

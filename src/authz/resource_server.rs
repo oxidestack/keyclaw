@@ -38,7 +38,7 @@ impl Error {
     }
 }
 
-type Result<T> = std::result::Result<T, Error>;
+pub(super) type Result<T> = std::result::Result<T, Error>;
 
 fn server(message: impl Into<String>) -> Error {
     Error::Server(message.into())
@@ -950,7 +950,7 @@ pub fn set_config(st: &mut Staging, policy: &str, config: &[(String, Option<Stri
     }
 }
 
-fn set_policy(st: &mut Staging, id: &str, column: &'static str, value: Value) {
+pub(super) fn set_policy(st: &mut Staging, id: &str, column: &'static str, value: Value) {
     if let Some(i) = st.position("resource_server_policy", |r| r.s("id") == id)
         && *st.rows("resource_server_policy")[i].value(column) != value
     {
@@ -1161,7 +1161,7 @@ pub enum Mode {
 }
 
 /// A `Set<String>` property of a typed representation (`null` when absent).
-fn rep_set(rep: &Value, name: &str) -> Option<Vec<String>> {
+pub fn rep_set(rep: &Value, name: &str) -> Option<Vec<String>> {
     match field(rep, name) {
         Some(Value::Array(_)) => Some(crate::realm::import::strings(field(rep, name))),
         _ => None,
@@ -1250,11 +1250,24 @@ pub fn policy_to_model_in(
     let schema = schema.then_some((realm_id, resource_type.as_deref()));
     update_resources(st, rs, id, resources, schema)?;
     update_scopes(st, rs, id, scopes)?;
+    // `validateSingleResourceForUmaPolicy`, on the stored type.
+    if kind == "uma"
+        && st
+            .rows("resource_policy")
+            .iter()
+            .filter(|r| r.s("policy_id") == id)
+            .count()
+            > 1
+    {
+        return Err(Error::Validation(
+            "A user-managed permission can only be associated with a single resource".into(),
+        ));
+    }
     update_associated_policies(st, rs, id, policies)?;
     // A deployed script policy (`DeployedScriptPolicyFactory`, from a provider JAR's `keycloak-scripts.json`) is a
     // policy type too; its `onImport` does not throw (`isDeployed`).
-    if !POLICY_TYPES.contains(&kind.as_str()) && crate::providers::scripts::policy(&kind).is_none()
-    {
+    // `uma` is an internal provider: it has no place among the types an import or `policy/providers` names.
+    if kind != "uma" && !POLICY_TYPES.contains(&kind.as_str()) && !is_deployed_script(&kind) {
         return Err(server(format!(
             "Couldn't find policy provider with type [{kind}]"
         )));
@@ -1266,6 +1279,11 @@ pub fn policy_to_model_in(
             on_change(st, realm_id, rs, id, &kind, &policy_name, rep, mode)
         }
     }
+}
+
+/// Whether `kind` is the type of a deployed script policy.
+pub(super) fn is_deployed_script(kind: &str) -> bool {
+    crate::providers::scripts::policy(kind).is_some()
 }
 
 /// `RepresentationToModel.updateResources` (without fine-grained admin permissions' typed resources).
@@ -1832,7 +1850,7 @@ fn on_import(
 fn on_change(
     st: &mut Staging,
     realm_id: &str,
-    _rs: &str,
+    rs: &str,
     id: &str,
     kind: &str,
     name: &str,
@@ -1953,6 +1971,10 @@ fn on_change(
             Ok(())
         }
         "aggregate" => verify_circular(st, id, &mut Vec::new()),
+        "uma" => match mode {
+            Mode::Create => super::uma_permission::on_create(st, realm_id, rs, id, rep),
+            _ => super::uma_permission::on_update(st, realm_id, rs, id, rep),
+        },
         "js" => {
             if mode == Mode::Create {
                 Err(Error::BadRequest("Script upload is disabled".into()))
@@ -1964,9 +1986,91 @@ fn on_change(
     }
 }
 
-/// `PolicyStore.delete` as the authorization provider's wrapper does it: owned (UMA) associated policies, then dependent
-/// policies lose the association (and are deleted when it was their last), then the policy and its links.
+/// `onUpdate` of one associated policy of a user-managed permission: its type's set from the representation.
+pub(super) fn set_members(
+    st: &mut Staging,
+    realm_id: &str,
+    id: &str,
+    kind: &str,
+    name: &str,
+    rep: &Value,
+) -> Result<()> {
+    match kind {
+        "role" => {
+            let roles = rep_set(rep, "roles").unwrap_or_default();
+            let roles = field(rep, "roles")
+                .and_then(Value::as_array)
+                .map_or(roles, |items| {
+                    items.iter().filter_map(|d| text(field(d, "id"))).collect()
+                });
+            let roles = roles.into_iter().map(|r| (r, false)).collect();
+            update_roles(st, realm_id, id, Some(roles))
+        }
+        "user" => update_users(st, realm_id, id, name, rep_set(rep, "users")),
+        "client" => update_clients(st, realm_id, id, name, rep_set(rep, "clients")),
+        "group" => update_groups(
+            st,
+            realm_id,
+            id,
+            None,
+            field(rep, "groups").and_then(Value::as_array).cloned(),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The rows of one policy and its links.
+fn remove_policy(st: &mut Staging, id: &str) {
+    remove_where(st, "associated_policy", |r| {
+        r.s("policy_id") == id || r.s("associated_policy_id") == id
+    });
+    remove_where(st, "policy_config", |r| r.s("policy_id") == id);
+    remove_where(st, "resource_policy", |r| r.s("policy_id") == id);
+    remove_where(st, "scope_policy", |r| r.s("policy_id") == id);
+    remove_where(st, "resource_server_policy", |r| r.s("id") == id);
+}
+
+/// The policies associated with `policy` that are its own, the ones its change or removal may touch: of the same
+/// owner, associated with no other policy, and no permission of a resource or scope themselves.
+pub fn own_associated(st: &Staging, policy: &str) -> Vec<String> {
+    let owner = |id: &str| {
+        st.find("resource_server_policy", &[("id", id)])
+            .map(|p| p.o("owner").map(str::to_owned))
+    };
+    let Some(wanted) = owner(policy) else {
+        return Vec::new();
+    };
+    let links = st.rows("associated_policy");
+    links
+        .iter()
+        .filter(|r| r.s("policy_id") == policy)
+        .map(|r| r.s("associated_policy_id"))
+        .filter(|child| {
+            owner(child).as_ref() == Some(&wanted)
+                && !links
+                    .iter()
+                    .any(|r| r.s("associated_policy_id") == *child && r.s("policy_id") != policy)
+                && st
+                    .find("resource_policy", &[("policy_id", child)])
+                    .is_none()
+                && st.find("scope_policy", &[("policy_id", child)]).is_none()
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `PolicyStore.delete` as the authorization provider's wrapper does it: an owned (UMA) policy takes its own associated
+/// policies along, then dependent policies lose the association (and are deleted when it was their last), then the
+/// policy and its links.
 pub fn delete_policy(st: &mut Staging, rs: &str, id: &str) {
+    let owned = st
+        .find("resource_server_policy", &[("id", id)])
+        .is_some_and(|p| p.o("owner").is_some());
+    if owned {
+        for child in own_associated(st, id) {
+            remove_policy(st, &child);
+        }
+    }
     let dependents: Vec<String> = st
         .rows("associated_policy")
         .iter()
@@ -1985,13 +2089,7 @@ pub fn delete_policy(st: &mut Staging, rs: &str, id: &str) {
             delete_policy(st, rs, &d);
         }
     }
-    remove_where(st, "associated_policy", |r| {
-        r.s("policy_id") == id || r.s("associated_policy_id") == id
-    });
-    remove_where(st, "policy_config", |r| r.s("policy_id") == id);
-    remove_where(st, "resource_policy", |r| r.s("policy_id") == id);
-    remove_where(st, "scope_policy", |r| r.s("policy_id") == id);
-    remove_where(st, "resource_server_policy", |r| r.s("id") == id);
+    remove_policy(st, id);
 }
 
 /// `ResourceStore.delete` as the authorization provider's wrapper does it: permission tickets, then each policy on the
@@ -2318,5 +2416,32 @@ mod tests {
         assert!(crate::realm::import::roles::client_role(&st, "c", "uma_protection").is_some());
         let bad = json!({"policies": [{"name": "p", "type": "aggregate", "config": {"applyPolicies": "[\"none\"]"}}]});
         assert!(to_model(&mut st, "r", "c", &bad).is_err());
+    }
+
+    #[test]
+    fn a_uma_policy_takes_one_resource() {
+        let mut st = realm();
+        to_model(
+            &mut st,
+            "r",
+            "c",
+            &json!({"resources": [{"name": "a"}, {"name": "b"}]}),
+        )
+        .unwrap();
+        let ids: Vec<String> = st
+            .rows("resource_server_resource")
+            .iter()
+            .map(|r| r.s("id").to_owned())
+            .collect();
+        let id = insert_policy(&mut st, "c", None, "uma", "p", None);
+        let one = json!({"name": "p", "resources": [ids[0]]});
+        policy_to_model(&mut st, "r", "c", &id, &one, Mode::Create).unwrap();
+        // The stored type counts, not the representation's.
+        let two = json!({"name": "p", "resources": ids});
+        let refused = policy_to_model(&mut st, "r", "c", &id, &two, Mode::Update).unwrap_err();
+        assert_eq!(
+            refused.message(),
+            "A user-managed permission can only be associated with a single resource"
+        );
     }
 }

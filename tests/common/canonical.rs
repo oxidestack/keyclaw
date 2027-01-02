@@ -169,7 +169,71 @@ fn props_page(body: &str) -> Option<String> {
     (federated > 0 && federated == users).then(|| format!("<{federated} federated users>"))
 }
 
+/// The scenarios of user-managed permissions (`uma-policy`): `tests/scenarios/authz_*uma_policy*`.
+pub const UMA_POLICY_CONTEXTS: &[&str] =
+    &["authz_protection_uma_policy", "authz_uma_policy_decisions"];
+
 pub const SET_VALUED: &[SetRule] = &[
+    SetRule {
+        path: "scopes",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "AbstractPolicyRepresentation.scopes: a Set<String> (core/.../idm/authorization/AbstractPolicyRepresentation.java:37)",
+    },
+    SetRule {
+        path: "[].scopes",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "AbstractPolicyRepresentation.scopes: a Set<String> (core/.../idm/authorization/AbstractPolicyRepresentation.java:37)",
+    },
+    SetRule {
+        path: "roles",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.roles: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "[].roles",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.roles: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "groups",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.groups: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "[].groups",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.groups: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "clients",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.clients: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "[].clients",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.clients: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "users",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.users: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
+    SetRule {
+        path: "[].users",
+        kind: SetKind::Array,
+        only_in: UMA_POLICY_CONTEXTS,
+        upstream: "UmaPermissionRepresentation.users: a Set<String> (core/.../idm/authorization/UmaPermissionRepresentation.java)",
+    },
     // Hash order is not contract (user decision 2026-10-03, collection-order-not-contract):.
     SetRule {
         path: "[].claims.*",
