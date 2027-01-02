@@ -460,6 +460,35 @@ fn clients_are_checked_against_the_certificates_that_may_issue() {
     }
 }
 
+/// A trusted certificate is the client's only with its private key.
+#[test]
+fn a_client_signs_the_handshake_with_the_key_of_its_certificate() {
+    use crate::trust_anchors::tests::{TLS12, TLS13, certificates, certified, handshake};
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    for versions in [TLS12, TLS13] {
+        for (key, taken) in [("pinned.pem", true), ("by_ca.pem", false)] {
+            let verifier =
+                JsseClientVerifier::new(certificates("trust.pem"), true, provider.clone());
+            let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(versions)
+                .unwrap()
+                .with_client_cert_verifier(Arc::new(verifier))
+                .with_cert_resolver(certified("by_ca.pem", "by_ca.pem"));
+            let client = rustls::ClientConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(versions)
+                .unwrap()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AnyServer(provider.clone())))
+                .with_client_cert_resolver(certified("pinned.pem", key));
+            assert_eq!(
+                handshake(client, Arc::new(server)),
+                taken,
+                "{versions:?}, {key}"
+            );
+        }
+    }
+}
+
 /// A bare handshake with a client limited to TLS 1.`version` and, when given, to the named suites: the negotiated
 /// suite's JSSE name, or `None` when the handshake fails.
 async fn handshake(acceptor: TlsAcceptor, version: u8, suites: Option<&[&str]>) -> Option<String> {

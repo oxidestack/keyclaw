@@ -61,6 +61,65 @@ pub(crate) fn tls_server(
     (port, server)
 }
 
+/// The certificates of the fixture `cert` with the private key of the fixture `key`, whether or not they belong together.
+pub(crate) fn certified(cert: &str, key: &str) -> Arc<rustls::sign::SingleCertAndKey> {
+    let key = PrivateKeyDer::from_pem_file(fixture(key)).unwrap();
+    let key = rustls::crypto::ring::sign::any_supported_type(&key).unwrap();
+    let certified = rustls::sign::CertifiedKey::new(certificates(cert), key);
+    Arc::new(certified.into())
+}
+
+/// A server that presents the fixture `cert` and signs with the key of the fixture `key`, to clients without a
+/// certificate.
+pub(crate) fn server_config(
+    cert: &str,
+    key: &str,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> Arc<rustls::ServerConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(certified(cert, key));
+    Arc::new(config)
+}
+
+/// Whether a handshake completes on both sides.
+pub(crate) fn handshake(client: rustls::ClientConfig, server: Arc<rustls::ServerConfig>) -> bool {
+    let host = "localhost".try_into().unwrap();
+    let mut client = rustls::ClientConnection::new(Arc::new(client), host).unwrap();
+    let mut server = rustls::ServerConnection::new(server).unwrap();
+    for _ in 0..8 {
+        let mut bytes = Vec::new();
+        while client.wants_write() {
+            client.write_tls(&mut bytes).unwrap();
+        }
+        let mut bytes = &bytes[..];
+        while !bytes.is_empty() {
+            server.read_tls(&mut bytes).unwrap();
+            if server.process_new_packets().is_err() {
+                return false;
+            }
+        }
+        let mut bytes = Vec::new();
+        while server.wants_write() {
+            server.write_tls(&mut bytes).unwrap();
+        }
+        let mut bytes = &bytes[..];
+        while !bytes.is_empty() {
+            client.read_tls(&mut bytes).unwrap();
+            if client.process_new_packets().is_err() {
+                return false;
+            }
+        }
+    }
+    !client.is_handshaking() && !server.is_handshaking()
+}
+
+pub(crate) const TLS12: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS12];
+pub(crate) const TLS13: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
+
 #[test]
 fn a_ca_that_may_sign_or_a_version_1_certificate_may_issue() {
     // The order of trust.pem.
