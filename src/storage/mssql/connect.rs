@@ -9,8 +9,9 @@
 //! must carry instead of the URL's host. The driver compares that name with the certificate's DNS alternative names
 //! and its common name only (an `IP` alternative name does not count, recorded in `tests/mssql/tls.golden.json`).
 //!
-//! `encrypt` is `true` (the driver's default since 10.2), `false` or `strict`; `trustServerCertificate` is `false` by
-//! default. With `encrypt=false` the server's certificate protects the login only and is never checked (a server
+//! `encrypt` is `true` or `mandatory` (the driver's default since 10.2), `false`, `no` or `optional`, or `strict`;
+//! `trustServerCertificate` is `false` by default and has no say under `strict`. What the driver does for each way to write
+//! them is recorded in `tests/mssql/tls-options/golden.jsonl`. With `encrypt=false` the server's certificate protects the login only and is never checked (a server
 //! that forces encryption is then reached as with `true`: not told apart here, see `docs/divergences.md`); with `true`
 //! the whole session is encrypted and the certificate is checked against the system's trust roots unless
 //! `trustServerCertificate=true`; `strict` starts TLS before the TDS pre-login (TDS 8.0).
@@ -54,16 +55,80 @@ impl Encrypt {
     }
 }
 
+/// The driver's `EncryptOption`, with its other names.
 fn encrypt(ds: &Datasource) -> Result<Encrypt, Failure> {
-    match ds.prop("encrypt").map(|v| v.to_ascii_lowercase()) {
-        None => Ok(Encrypt::True),
-        Some(v) if v == "true" => Ok(Encrypt::True),
-        Some(v) if v == "false" => Ok(Encrypt::False),
-        Some(v) if v == "strict" => Ok(Encrypt::Strict),
-        Some(_) => Err(failed(vec![format!(
-            "The EncryptOption value \"{}\" is not valid.",
-            ds.prop("encrypt").unwrap_or_default()
+    let Some(given) = ds.prop("encrypt") else {
+        return Ok(Encrypt::True);
+    };
+    match given.to_ascii_lowercase().as_str() {
+        "true" | "mandatory" => Ok(Encrypt::True),
+        "false" | "optional" | "no" => Ok(Encrypt::False),
+        "strict" => Ok(Encrypt::Strict),
+        _ => Err(failed(vec![format!(
+            "The EncryptOption value \"{given}\" is not valid."
         )])),
+    }
+}
+
+/// Whether the server's certificate is taken unchecked; `encrypt=strict` checks it whatever the URL says.
+fn trusts_any(ds: &Datasource, encrypt: Encrypt) -> Result<bool, Failure> {
+    let given = ds.prop("trustServerCertificate").unwrap_or("false");
+    let on = given.eq_ignore_ascii_case("true");
+    if !on && !given.eq_ignore_ascii_case("false") {
+        return Err(failed(vec![
+            "The property trustServerCertificate does not contain a valid boolean value. Only true or false can be used."
+                .to_owned(),
+        ]));
+    }
+    Ok(on && encrypt != Encrypt::Strict)
+}
+
+/// The one TLS version `sslProtocol` names, by its number; `None` for `TLS`, the default, which leaves the choice open.
+fn tls_version(ds: &Datasource) -> Result<Option<u16>, Failure> {
+    let given = ds.prop("sslProtocol").unwrap_or("TLS");
+    match given.to_ascii_uppercase().as_str() {
+        "TLS" => Ok(None),
+        "TLSV1.2" => Ok(Some(0x0303)),
+        "TLSV1.3" => Ok(Some(0x0304)),
+        "TLSV1" | "TLSV1.1" => Err(failed(vec![
+            "No appropriate protocol (protocol is disabled or cipher suites are inappropriate)"
+                .to_owned(),
+        ])),
+        _ => Err(failed(vec![format!(
+            "SSL Protocol {given} label is not valid. Only TLS, TLSv1, TLSv1.1, and TLSv1.2 are supported."
+        )])),
+    }
+}
+
+/// Refuses the properties that ask for TLS, or for another check of the server, and have no effect here: the Java classes
+/// the driver would load, and other drivers' names beside `encrypt=false`.
+fn unread(ds: &Datasource, encrypt: Encrypt) -> Result<(), Failure> {
+    for name in ["trustManagerClass", "socketFactoryClass"] {
+        if ds.prop(name).is_some_and(|class| !class.is_empty()) {
+            return Err(failed(vec![format!(
+                "The property {name} of the database URL names a Java class, which cannot be loaded."
+            )]));
+        }
+    }
+    let other = ds.props.iter().find(|(name, value)| {
+        [
+            "sslMode",
+            "useSSL",
+            "ssl",
+            "encryption",
+            "encrypt connection",
+        ]
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n))
+            && !["false", "no", "disable", "disabled", "optional", "0", ""]
+                .iter()
+                .any(|v| value.eq_ignore_ascii_case(v))
+    });
+    match other {
+        Some((name, _)) if encrypt == Encrypt::False => Err(failed(vec![format!(
+            "The database URL asks for TLS with '{name}', which is not a property of this driver, and switches it off with 'encrypt'."
+        )])),
+        _ => Ok(()),
     }
 }
 
@@ -190,7 +255,7 @@ fn trust_store(ds: &Datasource, word: &str) -> Result<Option<Vec<Vec<u8>>>, Fail
 
 /// The certificate's names rustls reports for a name that does not match (`certificate not valid for name "x";
 /// certificate is only valid for DnsName("a")`), as the driver prints the certificate's name.
-fn name_lines(host: &str, reason: &str) -> Vec<String> {
+fn name_lines(word: &str, host: &str, reason: &str) -> Vec<String> {
     let presented = reason
         .split("valid for ")
         .nth(1)
@@ -200,7 +265,7 @@ fn name_lines(host: &str, reason: &str) -> Vec<String> {
         "Failed to validate the server name \"{host}\"in a certificate during Secure Sockets Layer (SSL) initialization. Name in certificate \"{presented}\""
     );
     verify_lines(
-        "true",
+        word,
         &format!("(certificate_unknown) {detail}"),
         &[&format!("(certificate_unknown) {detail}"), &detail],
     )
@@ -230,7 +295,15 @@ pub(crate) async fn open_waiting(ds: &Datasource) -> Result<Client, Failure> {
 }
 
 async fn open_with(ds: &Datasource, wait: Option<std::time::Duration>) -> Result<Client, Failure> {
+    if ds.malformed {
+        return Err(failed(vec![
+            "The connection string contains a badly formed name or value.".to_owned(),
+        ]));
+    }
     let encrypt = encrypt(ds)?;
+    let trust = trusts_any(ds, encrypt)?;
+    let version = tls_version(ds)?;
+    unread(ds, encrypt)?;
     let port_text = ds.port.clone().unwrap_or_else(|| "1433".to_owned());
     let port: u16 = match port_text.parse::<u32>() {
         Ok(p) if p <= 65535 => p as u16,
@@ -247,11 +320,11 @@ async fn open_with(ds: &Datasource, wait: Option<std::time::Duration>) -> Result
             instance.to_ascii_lowercase()
         )]));
     }
-    let trust = ds
-        .prop("trustServerCertificate")
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
 
     let mut config = Config::new();
+    if let Some(version) = version {
+        config.tls_version(version);
+    }
     if let Some(wait) = wait {
         config.command_timeout(Some(wait));
     }
@@ -279,7 +352,8 @@ async fn open_with(ds: &Datasource, wait: Option<std::time::Duration>) -> Result
     if trust || level == Encrypt::False {
         config.trust_cert();
     } else {
-        if let Some(name) = ds.prop("hostNameInCertificate").filter(|n| !n.is_empty()) {
+        // No certificate has an empty name.
+        if let Some(name) = ds.prop("hostNameInCertificate") {
             config.hostname_in_certificate(name);
         }
         // The driver matches names against DNS alternative names and the CN only (an IP alternative name never
@@ -340,13 +414,8 @@ async fn open_with(ds: &Datasource, wait: Option<std::time::Duration>) -> Result
         Err(tiberius::error::Error::Tls(reason))
             if !trust && reason.contains("not valid for name") =>
         {
-            let name = ds
-                .prop("hostNameInCertificate")
-                .filter(|n| !n.is_empty())
-                .unwrap_or(&ds.host);
-            let mut lines = name_lines(name, &reason);
-            lines[0] = lines[0].replace("\"true\" and", &format!("\"{}\" and", encrypt.word()));
-            Err(failed(lines))
+            let name = ds.prop("hostNameInCertificate").unwrap_or(&ds.host);
+            Err(failed(name_lines(encrypt.word(), name, &reason)))
         }
         Err(tiberius::error::Error::Tls(_)) if !trust => {
             Err(failed(certificate_lines(encrypt.word())))
@@ -393,36 +462,4 @@ async fn server_forces_encryption(host: &str, port: u16) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The oracle's record for a refused login (`MssqlDistTest#testWrongUsername`, items/1179/evidence).
-    #[test]
-    fn login_failure_record_names_the_vendor_code_and_state() {
-        assert_eq!(
-            jdbc_error_message(18456),
-            "HHH000247: ErrorCode: 18456, SQLState: S0001"
-        );
-    }
-
-    /// Whether a strict session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
-    async fn takes(name: &str) -> bool {
-        use crate::trust_anchors::tests::{fixture, tls_server};
-        let (port, server) = tls_server(name, Vec::new(), 0);
-        let url = format!(
-            "jdbc:sqlserver://localhost:{port};encrypt=strict;trustStore={};trustStorePassword=password",
-            fixture("trust.p12").display()
-        );
-        let ds = Datasource::parse(url, Some("sa".into()), Some("x".into())).unwrap();
-        // The server closes after the handshake.
-        assert!(open(&ds).await.is_err());
-        server.join().unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_server_is_checked_against_the_certificates_that_may_issue() {
-        assert!(takes("by_ca.pem").await);
-        assert!(!takes("by_notca.pem").await);
-        assert!(!takes("by_pinned.pem").await);
-    }
-}
+mod tests;

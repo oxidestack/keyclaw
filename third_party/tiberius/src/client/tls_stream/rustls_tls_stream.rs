@@ -293,8 +293,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> TlsStream<S> {
 
         // Negotiate the best available protocol version (TLS 1.2 or 1.3), the
         // same policy as upstream's previous `with_safe_defaults()`.
+        // keyclaw: or the one version the caller allows.
+        let versions: Vec<_> = tokio_rustls::rustls::ALL_VERSIONS
+            .iter()
+            .copied()
+            .filter(|version| {
+                config
+                    .tls_version
+                    .map_or(true, |only| only == u16::from(version.version))
+            })
+            .collect();
         let builder = ClientConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
+            .with_protocol_versions(&versions)
             .map_err(|e| crate::Error::Tls(e.to_string()))?;
 
         // First select the server-certificate verification strategy, yielding a

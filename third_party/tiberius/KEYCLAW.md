@@ -13,3 +13,4 @@ enabling the aws-lc default.
 - `Config::verify_as_jdbc` / `ChainCheck` (`src/client/config.rs`, `JdbcNameVerifier` in `rustls_tls_stream.rs`): the name is
   matched as mssql-jdbc matches it, and the caller's check of the chain is asked before webpki, which does not ask whether a
   root certificate may issue (keyclaw: `src/trust_anchors.rs`).
+- `Config::tls_version` (`src/client/config.rs`, `rustls_tls_stream.rs`): the one TLS version `sslProtocol` names.

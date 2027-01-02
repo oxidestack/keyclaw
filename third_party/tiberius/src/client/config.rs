@@ -84,6 +84,7 @@ pub struct Config {
     /// keyclaw: check the server's certificate as mssql-jdbc does. See [`Config::verify_as_jdbc`].
     #[cfg(feature = "rustls")]
     pub(crate) jdbc_chain: Option<ChainCheck>,
+    pub(crate) tls_version: Option<u16>,
     pub(crate) client_name: Option<String>,
     pub(crate) multi_subnet_failover: bool,
     pub(crate) handshake_timeout: Option<Duration>,
@@ -284,6 +285,7 @@ impl Default for Config {
             hostname_in_certificate: None,
             #[cfg(feature = "rustls")]
             jdbc_chain: None,
+            tls_version: None,
             client_name: None,
             multi_subnet_failover: false,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
@@ -520,6 +522,14 @@ impl Config {
     #[cfg(feature = "rustls")]
     pub fn verify_as_jdbc(&mut self, chain: ChainCheck) {
         self.jdbc_chain = Some(chain);
+    }
+
+    /// Offer one TLS version only, by its number (`0x0303`, `0x0304`). rustls backend only.
+    ///
+    /// keyclaw addition.
+    #[cfg(feature = "rustls")]
+    pub fn tls_version(&mut self, version: u16) {
+        self.tls_version = Some(version);
     }
 
     /// Use a compiled-in snapshot of Mozilla's root CA store (via the
