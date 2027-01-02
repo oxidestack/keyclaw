@@ -254,6 +254,8 @@
 //!   so the 401 records the host's speed, not the oracle's answer. Re-record on a quieter host, or take a fresh token
 //!   before the late steps. A step that means to send an expired token says `"expired_token": true`.
 
+#[path = "oracle/ciba_device_checks.rs"]
+mod ciba_device_checks;
 mod common;
 
 use common::capture::{Vars, capture, mail_text, substitute};

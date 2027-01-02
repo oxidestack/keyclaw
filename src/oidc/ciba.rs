@@ -181,6 +181,22 @@ fn secret(key: &crate::realm::Key) -> Option<&[u8]> {
 }
 
 impl AuthRequest {
+    /// The claims the server writes. A request's additional parameters are written beside them, so none has such a
+    /// name ([`READ`], [`RESERVED`]).
+    const CLAIMS: &[&str] = &[
+        "jti",
+        "exp",
+        "iat",
+        "iss",
+        "aud",
+        "sub",
+        "azp",
+        "scope",
+        "auth_result_id",
+        "binding_message",
+        "acr_values",
+    ];
+
     /// `serialize`: `Constants.INTERNAL_SIGNATURE_ALGORITHM` (`HS512`) JWS, then `TokenUtil.jweDirectEncode` with the
     /// realm's active `AES` key and `HS512` key.
     async fn serialize(&self, realm: &Realm) -> Result<String, String> {
@@ -221,25 +237,12 @@ impl AuthRequest {
             .ok_or("Error decoding auth_req_id.")?;
         let token = super::verify::decode(realm, &jws).ok_or("Error decoding auth_req_id.")?;
         let text = |n: &str| token.text(n).map(str::to_owned);
-        let known = [
-            "jti",
-            "exp",
-            "iat",
-            "iss",
-            "aud",
-            "sub",
-            "azp",
-            "scope",
-            "auth_result_id",
-            "binding_message",
-            "acr_values",
-        ];
         let other = token
             .claims
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(k, _)| !known.contains(&k.as_str()))
+            .filter(|(k, _)| !Self::CLAIMS.contains(&k.as_str()))
             .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
             .collect();
         Ok(AuthRequest {
@@ -1124,13 +1127,13 @@ fn apply_claims(
     }
     int("max_age")?;
     // `keySet()` is a `HashSet` of the claim names, so the five that fit in the additional parameters are the first
-    // five in its iteration order, and `jti`, `iat`, `exp` and `aud` of the request object are among the candidates
-    // as any other claim.
+    // five in its iteration order. The request object's own `jti`, `iat`, `exp`, `aud` and the like are not among them.
     let names =
         crate::storage::model_upgrade::java_hash_order(claims.keys().collect(), |k| k.as_str());
     for name in names {
         let value = &claims[name];
         if READ.contains(&name.as_str())
+            || RESERVED.contains(&name.as_str())
             || matches!(
                 name.as_str(),
                 "request" | "request_uri" | "client_id" | "client_secret"
@@ -1471,8 +1474,23 @@ const READ: &[&str] = &[
     "claims",
 ];
 
+/// The names of claims only the server sets in an `auth_req_id` (`DISABLED_REQ_PARAMS` of Keycloak 26.8.2): the form
+/// carries no parameter of such a name, and a request object's claim of such a name is no additional parameter.
+const RESERVED: &[&str] = &[
+    "sub",
+    "aud",
+    "azp",
+    "iss",
+    "jti",
+    "exp",
+    "iat",
+    "nbf",
+    "typ",
+    "auth_result_id",
+];
+
 /// `BackchannelAuthenticationEndpointRequestBodyParser`: the first value of each parameter; a failing integer
-/// parameter stops the parse with `Integer.valueOf`'s message.
+/// parameter stops the parse with `Integer.valueOf`'s message, and then a [`RESERVED`] one with its own.
 fn parse(params: &Params) -> Result<Parsed, String> {
     let mut parsed = Parsed::default();
     for name in READ {
@@ -1499,6 +1517,23 @@ fn parse(params: &Params) -> Result<Parsed, String> {
             "requested_expiry" => parsed.requested_expiry = value.and_then(|v| v.parse().ok()),
             _ => {}
         }
+    }
+    if let Some((name, _)) = params
+        .0
+        .iter()
+        .find(|(name, _)| RESERVED.contains(&name.as_str()))
+    {
+        let message =
+            format!("Reserved protocol claim '{name}' is not allowed as a CIBA request parameter.");
+        crate::logging::log(&crate::logging::Record {
+            level: crate::logging::Level::Warn,
+            category: "org.keycloak.protocol.oidc.grants.ciba.endpoints.request.BackchannelAuthenticationEndpointRequestBodyParser",
+            logger_class: "org.jboss.logging.Logger",
+            thread: "executor-thread-1",
+            thread_id: 1,
+            message: &message,
+        });
+        return Err(message);
     }
     for (name, _) in &params.0 {
         if READ.contains(&name.as_str())
@@ -1556,6 +1591,13 @@ mod tests {
         assert!(java_int("30") && java_int("-5") && java_int("+7"));
         assert!(!java_int("") && !java_int("abc") && !java_int("1.5") && !java_int("99999999999"));
         assert!(!java_int(" 1") && !java_int("-"));
+    }
+
+    #[test]
+    fn no_additional_parameter_is_named_as_a_claim_of_the_server() {
+        for claim in AuthRequest::CLAIMS {
+            assert!(READ.contains(claim) != RESERVED.contains(claim), "{claim}");
+        }
     }
 
     #[test]
