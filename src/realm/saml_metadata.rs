@@ -174,6 +174,8 @@ pub fn parse_idp_config(
     if let Some(default) = default_certificate {
         if signing.is_empty() {
             signing.push(default.clone());
+            // Keycloak 26.8.0: the certificate of a descriptor without `use` is checked against as a signing one is.
+            set("validateSignature", bool_text(true));
         }
         encryption.get_or_insert(default);
     }
@@ -1390,11 +1392,11 @@ mod tests {
         let xml = r#"<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="e"><md:IDPSSODescriptor WantAuthnRequestsSigned="false" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:KeyDescriptor use="encryption"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>ENC</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:KeyDescriptor><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>DEF</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp/slo-r"/><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp/r"/><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp/p"/><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp/r2"/></md:IDPSSODescriptor></md:EntityDescriptor>"#;
         let c = parse_idp_config(xml, 0).unwrap();
         let text: Vec<String> = c.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        // The oracle's answer, in its order.
+        // The oracle's answer, in its order, but for `validateSignature` (Keycloak 26.8.0).
         assert_eq!(
             text,
             [
-                "validateSignature=false",
+                "validateSignature=true",
                 "signingCertificate=DEF",
                 "postBindingLogout=false",
                 "singleLogoutServiceUrl=https://idp/slo-r",
