@@ -352,3 +352,70 @@ pub(crate) async fn cache_container_start(clustered: bool) -> Result<(), PoolErr
     drop((ping, certificate));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use deadpool_postgres::Connect;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// What a client sends to a server that answers its request for TLS with `N`, or says nothing to anything else,
+    /// and the lines of its failure.
+    async fn without_tls(options: &str) -> (Vec<u8>, Option<Vec<String>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut sent = vec![0; 8];
+            stream.read_exact(&mut sent).await.unwrap();
+            if sent == SSL_REQUEST {
+                stream.write_all(b"N").await.unwrap();
+            }
+            let mut more = vec![0; 1024];
+            let read = stream.read(&mut more).await.unwrap_or(0);
+            sent.extend(&more[..read]);
+            sent
+        });
+        let ds = super::super::url::of(&format!("jdbc:postgresql://127.0.0.1:{port}/kc{options}"));
+        let connect = PgjdbcConnect {
+            tls: super::super::tls::connector(&ds),
+            ssl_mode: ds.ssl_mode.clone(),
+        };
+        let mut config = ds.tokio_config();
+        config.user("kc-user");
+        let error = connect.connect(&config).await.err().unwrap();
+        let lines = super::super::tls::failure_lines(&error);
+        (server.await.unwrap(), lines)
+    }
+
+    const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 4, 210, 22, 47];
+
+    #[tokio::test]
+    async fn a_server_without_tls_gets_the_login_only_where_the_mode_allows_it() {
+        let names_the_user = |sent: &[u8]| sent.windows(7).any(|part| part == b"kc-user");
+        for (options, asks) in [
+            ("?sslmode=disable", false),
+            ("?sslmode=allow", false),
+            ("?ssl=false", true),
+            ("?sslmode=prefer", true),
+            ("", true),
+        ] {
+            let (sent, _) = without_tls(options).await;
+            assert_eq!(sent.starts_with(&SSL_REQUEST), asks, "{options}");
+            assert!(names_the_user(&sent), "{options}");
+        }
+        for options in [
+            "?sslmode=require",
+            "?sslmode=verify-ca",
+            "?sslmode=verify-full",
+            "?ssl=true",
+            "?ssl",
+        ] {
+            let (sent, lines) = without_tls(options).await;
+            assert_eq!(sent, SSL_REQUEST, "{options}");
+            let text = "The server does not support SSL.".to_owned();
+            assert_eq!(lines, Some(vec![text]), "{options}");
+        }
+    }
+}
