@@ -469,3 +469,58 @@ async fn an_invalid_code_ends_only_the_senders_client_session() {
         .refused("Code not valid");
     assert_eq!(server.refresh("app", &tokens).await, 400);
 }
+
+/// Keycloak 26.8.4 (`PkceEnforcedClientTest`).
+#[tokio::test]
+async fn the_clients_pkce_method_is_required_at_the_token_endpoint() {
+    let method = "pkce.code.challenge.method";
+    let server = server(
+        "pkce",
+        json!([
+            client("pkce", json!({method: "S256"})),
+            client("app", json!({}))
+        ]),
+    )
+    .await;
+    let s256 = format!("&code_challenge={CHALLENGE}&code_challenge_method=S256");
+    let plain = format!("&code_challenge={VERIFIER}&code_challenge_method=plain");
+    let verifier = [("code_verifier", VERIFIER)];
+
+    let code = Browser::new(&server).login("pkce", &s256).await.code();
+    assert_eq!(server.redeem("pkce", &code, &verifier).await.status, 200);
+
+    // The reset-credentials link carries no challenge.
+    let missing = "Missing parameter: code_challenge_method";
+    for more in [&[][..], &verifier[..]] {
+        let code = Browser::new(&server)
+            .login_from_reset_link("pkce")
+            .await
+            .code();
+        server.redeem("pkce", &code, more).await.refused(missing);
+        assert_eq!(
+            server.refusal().await,
+            json!(["pkce", "pkce_verification_failed", missing])
+        );
+    }
+    let code = Browser::new(&server)
+        .login_from_reset_link("app")
+        .await
+        .code();
+    assert_eq!(server.redeem("app", &code, &[]).await.status, 200);
+
+    // The client's setting is the one of the time of the token request.
+    server.set_attribute("pkce", method, "plain").await;
+    let code = Browser::new(&server).login("pkce", &plain).await.code();
+    assert_eq!(server.redeem("pkce", &code, &verifier).await.status, 200);
+    let code = Browser::new(&server).login("pkce", &plain).await.code();
+    server.set_attribute("pkce", method, "S256").await;
+    let mismatch = "Invalid parameter: code challenge method is not matching the configured one";
+    server
+        .redeem("pkce", &code, &verifier)
+        .await
+        .refused(mismatch);
+    assert_eq!(
+        server.refusal().await,
+        json!(["pkce", "pkce_verification_failed", mismatch])
+    );
+}
