@@ -202,6 +202,24 @@ async fn process(
         .await);
     }
     let mut state = required_actions::state(&root.id, &tab.tab_id);
+    if state.note(crate::oidc::login_actions::reset_credentials::USER_CHOSEN) == Some("true") {
+        // The flow needs the user the provider named; the one chosen for a password reset is not: `restartFlow` at the
+        // browser flow (Keycloak 26.8.4).
+        event
+            .event("RESTART_AUTHENTICATION")
+            .detail("code_id", Some(&root.id));
+        session_checks::reset_flow(&root, &mut tab, session_checks::AUTHENTICATE_PATH);
+        let location = session_checks::flow_url(
+            request,
+            realm,
+            &tab,
+            session_checks::AUTHENTICATE_PATH,
+            None,
+        );
+        save_tab(&mut root, tab);
+        event.success();
+        return Ok(headers.redirect(realm, &location, false));
+    }
     // `initialVerify`: the transition from the flow the tab was on.
     if execution.is_none() && session_checks::flow_path(&state, &tab) != PATH {
         state.set_note(session_checks::CURRENT_FLOW_PATH, PATH);
@@ -356,8 +374,7 @@ pub(super) fn complete(
     headers: Headers,
     alias: &str,
 ) -> Response {
-    run.state
-        .set_note(&format!("{PBL_AUTH_STATE_PREFIX}{alias}"), "true");
+    super::set_finished(run.state, &format!("{PBL_AUTH_STATE_PREFIX}{alias}"), alias);
     // The executions' statuses stay (`authenticationComplete` clears none): an account linking's second post broker
     // login flow with the same executions finds them successful.
     required_actions::put_state(&run.root_id, &run.tab.tab_id, run.state.clone());
@@ -545,7 +562,7 @@ async fn after(
     };
     let was_first_broker_login = state.note(PBL_AFTER_FIRST_BROKER_LOGIN) == Some("true");
     let alias = context.alias();
-    if state.note(&format!("{PBL_AUTH_STATE_PREFIX}{alias}")) != Some("true") {
+    if !super::is_finished(&state, &format!("{PBL_AUTH_STATE_PREFIX}{alias}"), &alias) {
         return Ok(failure(
             event,
             "Invalid request. Not found the flag that post-broker-login flow was finished",

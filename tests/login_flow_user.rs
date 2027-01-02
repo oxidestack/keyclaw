@@ -392,6 +392,72 @@ async fn a_link_does_not_change_the_selected_user() {
     assert_eq!(browser.username("login", &done).await, "bruno");
 }
 
+/// A finished post broker login flow counts for the user it finished for: the tab keeps that user, and another one posted
+/// to the browser flow's form is not who finished it.
+#[tokio::test]
+async fn a_finished_post_broker_login_is_its_users() {
+    let server = Server::start("post-broker").await;
+    broker(
+        &server,
+        true,
+        json!({
+            "browserFlow": "names",
+            "authenticationFlows": [
+                flow("after", true, &[("REQUIRED", "auth-password-form")]),
+                flow("names", true, &[
+                    ("ALTERNATIVE", "identity-provider-redirector"),
+                    ("ALTERNATIVE", "flow:names forms"),
+                ]),
+                flow("names forms", false, &[
+                    ("REQUIRED", "auth-username-form"),
+                    ("REQUIRED", "auth-password-form"),
+                ]),
+            ],
+        }),
+        json!({"postBrokerLoginFlowAlias": "after"}),
+    )
+    .await;
+    let mut browser = Browser::new(&server);
+    let password = through_the_provider(&mut browser).await;
+    password.is(200, "login-login-password");
+    let finished = browser
+        .send(
+            "POST",
+            &password.action(),
+            &[("password", "alice-password")],
+        )
+        .await;
+    let after = finished.location.clone().unwrap();
+    assert!(
+        after.contains("/broker/after-post-broker-login"),
+        "{finished:#?}"
+    );
+
+    let names = browser
+        .open(&path(&password, "consumer", "authenticate"))
+        .await;
+    names.is(200, "login-login-username");
+    let other = browser.submit(&names, &[("username", "bruno")]).await;
+    let again = browser
+        .open(&path(&password, "consumer", "authenticate"))
+        .await;
+    let after = format!(
+        "{}&session_code={}",
+        path(&password, "consumer", "authenticate").replace(
+            "login-actions/authenticate",
+            "broker/after-post-broker-login"
+        ),
+        again.parameter("session_code")
+    );
+    let answer = browser.open(&after).await;
+    if answer.location.is_some() {
+        assert_eq!(browser.username("consumer", &answer).await, "alice");
+    }
+    other.is(400, "login-error").says(INVALID_USER);
+    let errors = server.events("consumer", "LOGIN_ERROR").await;
+    assert_eq!(errors[0]["error"], "invalid_user_credentials");
+}
+
 /// The `kc` links of a consumer user.
 async fn links(server: &Server, name: &str) -> usize {
     let id = server.user("consumer", name).await["id"]

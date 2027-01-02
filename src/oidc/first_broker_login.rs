@@ -60,7 +60,7 @@ const PATH: &str = "first-broker-login";
 /// The event type of `brokerLoginFlow`.
 const EVENT: &str = "IDENTITY_PROVIDER_FIRST_LOGIN";
 /// `AbstractIdpAuthenticator.FIRST_BROKER_LOGIN_SUCCESS`: the provider alias, once the flow has finished.
-const FIRST_BROKER_LOGIN_SUCCESS: &str = "FIRST_BROKER_LOGIN_SUCCESS";
+pub(crate) const FIRST_BROKER_LOGIN_SUCCESS: &str = "FIRST_BROKER_LOGIN_SUCCESS";
 /// `AbstractIdpAuthenticator.BROKER_REGISTERED_NEW_USER`.
 const BROKER_REGISTERED_NEW_USER: &str = "BROKER_REGISTERED_NEW_USER";
 /// `AbstractIdpAuthenticator.ENFORCE_UPDATE_PROFILE`.
@@ -464,6 +464,26 @@ impl FlowError {
             FlowError::CredentialSetupRequired => "CREDENTIAL_SETUP_REQUIRED",
         }
     }
+}
+
+/// The value of a note that says a broker's flow is finished: the user it finished for, then the provider.
+fn finished_value(user_id: &str, alias: &str) -> String {
+    format!("{user_id} {alias}")
+}
+
+/// Marks a broker's flow finished (`note`) with the provider `alias` for the flow's user.
+pub(crate) fn set_finished(state: &mut TabState, note: &str, alias: &str) {
+    let value = finished_value(state.user_id.as_deref().unwrap_or_default(), alias);
+    state.set_note(note, &value);
+}
+
+/// Whether the broker's flow `note` stands for is finished with the provider `alias` for the user the flow has now: a
+/// flow finished for one user says nothing of another (the selected user of Keycloak 26.8.4 stays the same).
+pub(crate) fn is_finished(state: &TabState, note: &str, alias: &str) -> bool {
+    state
+        .user_id
+        .as_deref()
+        .is_some_and(|id| state.note(note) == Some(finished_value(id, alias).as_str()))
 }
 
 /// `AuthenticationProcessor.setAuthenticatedUser`: the flow's user from here on; another than the one it selected
@@ -1153,7 +1173,7 @@ async fn drive(
         }
         Walked::Successful => {
             // `authenticationComplete`: the flag, then `redirectToAfterBrokerLoginEndpoint` with a new code.
-            run.state.set_note(FIRST_BROKER_LOGIN_SUCCESS, alias);
+            set_finished(run.state, FIRST_BROKER_LOGIN_SUCCESS, alias);
             run.state.remove_note(COMPLETED);
             run.state.remove_note(selection::ATTEMPTED);
             run.state.remove_note(CHALLENGED);
@@ -2682,7 +2702,7 @@ pub(crate) async fn resume_after_nested(
     let alias = read_context(&state).map(|c| c.alias()).ok_or(
         "java.lang.NullPointerException: the first broker login context of the tab is gone",
     )?;
-    state.set_note(FIRST_BROKER_LOGIN_SUCCESS, &alias);
+    set_finished(&mut state, FIRST_BROKER_LOGIN_SUCCESS, &alias);
     boxed(|| {
         after_with(
             request,
@@ -2737,7 +2757,7 @@ async fn after_with(
     event
         .detail("identity_provider", Some(&alias))
         .detail("identity_provider_identity", broker_username.as_deref());
-    if state.note(FIRST_BROKER_LOGIN_SUCCESS) != Some(alias.as_str()) {
+    if !is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, &alias) {
         return Ok(failure(
             event,
             "Invalid request. Not found the flag that first-broker-login flow was finished",
@@ -3228,4 +3248,41 @@ fn no_cache(mut r: Response) -> Response {
             .insert(at, ("Cache-Control", "no-cache".to_owned()));
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The selected user of a flow does not change (Keycloak 26.8.4), so what the flow finished is that user's.
+    #[test]
+    fn a_finished_broker_flow_is_its_users() {
+        let mut state = TabState::default();
+        state.user_id = Some("alice".into());
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+        set_finished(&mut state, FIRST_BROKER_LOGIN_SUCCESS, "acme");
+        assert!(is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "other"));
+        state.user_id = Some("bruno".into());
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+        state.user_id = None;
+        assert!(!is_finished(&state, FIRST_BROKER_LOGIN_SUCCESS, "acme"));
+    }
+
+    #[test]
+    fn a_reset_flow_keeps_the_brokered_identity_alone() {
+        let mut state = TabState::default();
+        state.user_id = Some("alice".into());
+        state.set_note(super::super::broker::BROKERED_CONTEXT_NOTE, "{}");
+        state.set_note(FIRST_BROKER_LOGIN_SUCCESS, "alice acme");
+        state.set_note(COMPLETED, "step");
+        reset_state(&mut state);
+        assert_eq!(state.user_id, None);
+        assert_eq!(
+            state.note(super::super::broker::BROKERED_CONTEXT_NOTE),
+            Some("{}")
+        );
+        assert_eq!(state.note(FIRST_BROKER_LOGIN_SUCCESS), None);
+        assert_eq!(state.note(COMPLETED), None);
+    }
 }

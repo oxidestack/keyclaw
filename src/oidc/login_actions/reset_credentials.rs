@@ -120,9 +120,8 @@ const REMOVE_ONE: &str = "Remove one";
 const REMOVE_ALL: &str = "Remove all";
 /// `JpaUserCredentialStore.PRIORITY_DIFFERENCE`.
 const PRIORITY_DIFFERENCE: i64 = 10;
-/// `AbstractIdpAuthenticator.EXISTING_USER_INFO`, `FIRST_BROKER_LOGIN_SUCCESS`.
+/// `AbstractIdpAuthenticator.EXISTING_USER_INFO`.
 const EXISTING_USER_INFO: &str = "EXISTING_USER_INFO";
-const FIRST_BROKER_LOGIN_SUCCESS: &str = "FIRST_BROKER_LOGIN_SUCCESS";
 /// `SystemClientUtil.SYSTEM_CLIENT_ID`.
 const SYSTEM_CLIENT: &str = "_system";
 /// `ResetCredentialChooseUser.RESET_CREDENTIAL_USER_CHOSEN`: the flow's user is the one a password reset was asked for,
@@ -4465,7 +4464,11 @@ impl Run<'_> {
                     .unwrap_or_default()
             })
         {
-            self.state.set_note(FIRST_BROKER_LOGIN_SUCCESS, &alias);
+            crate::oidc::first_broker_login::set_finished(
+                &mut self.state,
+                crate::oidc::first_broker_login::FIRST_BROKER_LOGIN_SUCCESS,
+                &alias,
+            );
             self.tab.execution = None;
             let code = auth_session::new_code();
             self.tab.active_code = Some(code.clone());
