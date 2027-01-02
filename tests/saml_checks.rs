@@ -552,6 +552,7 @@ async fn saml_messages_are_checked_as_the_later_keycloak_checks_them() {
     subject_confirmations(&mut server).await;
     resolved_artifacts(&mut server).await;
     proxy_restrictions(&mut server).await;
+    one_time_use(&mut server).await;
     server.finish().await;
 }
 
@@ -1287,5 +1288,108 @@ async fn proxy_restrictions(server: &mut Server) {
                 )
                 .await;
         }
+    }
+}
+
+/// Keycloak 26.8.4: an assertion with `OneTimeUse` is accepted once, within its maximum age
+/// (`SAMLEndpoint.registerOneTimeUse`).
+async fn one_time_use(server: &mut Server) {
+    let once = || el("saml", "OneTimeUse");
+    let assertion = |issued: Option<i64>, conditions: Vec<El>| {
+        let mut a = Assertion::of(&unique("once"));
+        a.issued = issued.map(at);
+        a.conditions = conditions;
+        a
+    };
+    let used = assertion(Some(0), vec![once()]).element();
+    let answer = server.post("open", vec![used.clone()]).await;
+    server.expect("one time use, the first", answer.accepted(), &answer);
+    let mut no_id = assertion(Some(0), vec![once()]).element();
+    no_id.attrs.retain(|a| a.name != "ID");
+    for (what, provider, element, reason) in [
+        (
+            "the second",
+            "open",
+            used.clone(),
+            "OneTimeUse assertion has already been used",
+        ),
+        (
+            "at another provider",
+            "proxied",
+            used,
+            "OneTimeUse assertion has already been used",
+        ),
+        (
+            "without an ID",
+            "open",
+            no_id,
+            "OneTimeUse assertion has no ID",
+        ),
+        (
+            "without an instant",
+            "open",
+            assertion(None, vec![once()]).element(),
+            "OneTimeUse assertion has no IssueInstant",
+        ),
+        (
+            "issued later",
+            "open",
+            assertion(Some(30), vec![once()]).element(),
+            "OneTimeUse assertion has an IssueInstant in the future",
+        ),
+        (
+            "an hour old",
+            "open",
+            assertion(Some(-3700), vec![once()]).element(),
+            "OneTimeUse assertion exceeds the maximum age",
+        ),
+        (
+            "past the configured age",
+            "aged",
+            assertion(Some(-40), vec![once()]).element(),
+            "OneTimeUse assertion exceeds the maximum age",
+        ),
+        (
+            "twice in the conditions",
+            "open",
+            assertion(Some(0), vec![once(), once()]).element(),
+            "Assertion conditions are not valid",
+        ),
+    ] {
+        let answer = server.post(provider, vec![element]).await;
+        server.expect(
+            &format!("one time use, {what}"),
+            answer.refused(EXPIRED),
+            &answer,
+        );
+        server
+            .expect_event(
+                what,
+                "consumer",
+                (
+                    "IDENTITY_PROVIDER_RESPONSE_ERROR",
+                    "invalid_saml_response",
+                    reason,
+                ),
+            )
+            .await;
+    }
+    let answer = server
+        .post("aged", vec![assertion(Some(-10), vec![once()]).element()])
+        .await;
+    server.expect(
+        "one time use, within the configured age",
+        answer.accepted(),
+        &answer,
+    );
+    // Without the condition an assertion may be used again.
+    let again = assertion(Some(0), Vec::new()).element();
+    for _ in 0..2 {
+        let answer = server.post("open", vec![again.clone()]).await;
+        server.expect(
+            "an assertion without the condition",
+            answer.accepted(),
+            &answer,
+        );
     }
 }

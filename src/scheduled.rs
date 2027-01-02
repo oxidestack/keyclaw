@@ -211,5 +211,33 @@ mod tests {
             Some("expired-before-start"),
             now
         ));
+
+        // `use_once` beside another node: a mark that node put after this one started is found in the database, one that
+        // has expired is replaced, and a mark of this node holds without it.
+        let marks = [
+            ("used-by-another-node", now + 300),
+            ("used-long-ago", now - 1),
+        ];
+        let writes = marks.map(|(id, expire)| crate::store::Write::Insert {
+            table: "revoked_token",
+            values: vec![("id", json!(id)), ("expire", json!(expire))],
+        });
+        crate::store::backend().execute(&writes).await.unwrap();
+        for (mark, first) in [
+            ("used-by-another-node", false),
+            ("used-long-ago", true),
+            ("used-long-ago", false),
+            ("never-used", true),
+            ("never-used", false),
+        ] {
+            let used = crate::oidc::verify::use_once(mark, now, 300).await;
+            assert_eq!(used, Ok(first), "{mark}");
+        }
+        let rows = crate::store::backend()
+            .select("revoked_token", &[("id", json!("used-long-ago"))])
+            .await
+            .unwrap();
+        let expiries: Vec<_> = rows.iter().map(|r| r.value("expire").as_i64()).collect();
+        assert_eq!(expiries, [Some(now + 300)]);
     }
 }
