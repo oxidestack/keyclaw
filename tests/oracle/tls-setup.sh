@@ -1,7 +1,7 @@
 #!/bin/sh
-# gives the running Oracle Database container (kc1274-oracledb) four TLS endpoints (see below) and writes the client trust material under $1 (default /tmp/kc1290-tls). RUN ON A dc-pool STAND.
+# gives the running Oracle Database container (kc1274-oracledb) four TLS endpoints (see below) and writes the client trust material under $1 (default /tmp/kc1290-tls). Runs on amd64 and arm64 alike, natively.
 #   2484 self-signed certificate (CN/SAN oracledb)        2485 certificate signed by the test CA
-#   2486 CA-signed, expired 2021-01-01                    2487 CA-signed for the name other.example
+#   2486 CA-signed, expired 2021-01-01                    2487 CA-signed for the name other.example only
 # Needs docker (a daemon the caller may use), openssl; keytool comes from the Keycloak image. Remove with: docker rm -f -v kc1290-tls-{ss,ca,exp,mm}
 set -eu
 exec 3>&2
@@ -14,16 +14,16 @@ cfg() { printf 'subjectAltName=%s\nbasicConstraints=CA:FALSE\n' "$1" > "$2.ext";
 SAN=DNS:oracledb,DNS:localhost,IP:127.0.0.1
 openssl req -x509 -newkey rsa:2048 -nodes -keyout rootca.key -out rootca.pem -subj "/CN=kc1290 test CA" -days 3650 \
   -addext basicConstraints=critical,CA:TRUE -addext keyUsage=keyCertSign,cRLSign
-mk() { # name, san, extra openssl-x509 args
-  n=$1; san=$2; shift 2
-  openssl req -newkey rsa:2048 -nodes -keyout $n.key -out $n.csr -subj "/CN=oracledb"
+mk() { # name, san, common name
+  n=$1; san=$2; cn=${3:-oracledb}
+  openssl req -newkey rsa:2048 -nodes -keyout $n.key -out $n.csr -subj "/CN=$cn"
   cfg "$san" $n
 }
 mk ss "$SAN"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ss.key -out ss.pem -subj "/CN=oracledb" -days 3650 -addext subjectAltName=$SAN
 mk ca "$SAN"
 openssl x509 -req -in ca.csr -CA rootca.pem -CAkey rootca.key -CAcreateserial -out ca-srv.pem -days 3650 -extfile ca.ext
-mk mm DNS:other.example
+mk mm DNS:other.example other.example
 openssl x509 -req -in mm.csr -CA rootca.pem -CAkey rootca.key -CAcreateserial -out mm-srv.pem -days 3650 -extfile mm.ext
 mk exp "$SAN"
 # an expired certificate: `openssl ca` takes explicit dates

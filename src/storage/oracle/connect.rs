@@ -2,6 +2,10 @@
 //! refused login, an unknown service and a TLS refusal, the lines of `ExecutionExceptionHandler`'s output under `Failed to obtain
 //! JDBC connection`, recorded from the oracle (`tests/oracle/failures.golden.json`). `oracledb` is blocking: every call runs
 //! on a `spawn_blocking` thread.
+//!
+//! [`open_blocking`] is the only way to a connection (`clippy.toml` refuses `oracledb::connect` everywhere else). Over TLS
+//! the server's chain must lead to a certificate of the trust store the URL names, or of the system's when it names none,
+//! and its certificate must name the host ([`server_names`]); both are checked before anything is sent.
 
 use std::sync::Arc;
 
@@ -130,6 +134,30 @@ fn precheck(ds: &Datasource) -> Result<(), Failure> {
     Ok(())
 }
 
+/// How `ojdbc17` checks the names of the server's certificate, from the connection properties: always for an Easy Connect
+/// URL unless `oracle.net.ssl_server_dn_match` is off, for a descriptor only when that property, its own
+/// `SSL_SERVER_DN_MATCH` or a distinguished name asks for it.
+fn server_names(ds: &Datasource) -> oracledb::ServerNames {
+    let on = |value: &str| {
+        ["true", "yes", "on"]
+            .iter()
+            .any(|v| value.eq_ignore_ascii_case(v))
+    };
+    let descriptor = matches!(ds.address, Address::Descriptor(_));
+    oracledb::ServerNames {
+        check: ds
+            .prop("oracle.net.ssl_server_dn_match")
+            .map(on)
+            .or((!descriptor).then_some(true)),
+        server_dn: ds.prop("oracle.net.ssl_server_cert_dn").map(str::to_owned),
+        allow_service: ds
+            .prop("oracle.net.ssl_allow_weak_dn_match")
+            .is_some_and(on),
+    }
+}
+
+/// The one place a connection is made.
+#[expect(clippy::disallowed_methods, reason = "the one opener")]
 pub(crate) fn open_blocking(ds: &Datasource) -> Result<Connection, Failure> {
     precheck(ds)?;
     let config = Config::default()
@@ -148,6 +176,7 @@ pub(crate) fn open_blocking(ds: &Datasource) -> Result<Connection, Failure> {
         Some(check) => config.set_server_chain_check(check),
         None => config,
     };
+    let config = config.set_server_names(server_names(ds));
     let config = match &material.wallet_dir {
         Some(dir) => config.set_wallet_location(dir.to_string_lossy()),
         None => config,
@@ -273,8 +302,7 @@ fn java_date(epoch: i64) -> String {
 
 /// The driver's text for a server certificate the TLS layer refused, as the JSSE `PKIX` messages come out of `ojdbc17`
 /// (`tcps_*` cases of `tests/oracle/failures.golden.json`): an unknown issuer and an expired certificate. `first` is
-/// rustls' message. The other refusals (a name the certificate does not carry, a CA certificate as the server's) are
-/// ones the oracle accepts (ojdbc checks neither), so there is no text for them.
+/// rustls' message. A name the certificate does not carry has its own text (`ORA-17965`, the vendored driver's).
 fn certificate_lines(first: &str, lapse: u128) -> Option<Vec<String>> {
     let (alert, tail): (&str, Vec<String>) = // A self-signed server certificate (a CA certificate used as the server's) is refused by rustls whether or not the
     // client trusts it, where the JVM accepts it once trusted (a verifier in the vendored driver would be needed).
@@ -354,19 +382,12 @@ impl TlsMaterial {
         if !self.tls {
             return None;
         }
-        let named = self.named.take();
-        let system = TrustAnchors::system();
+        let trusted = self
+            .named
+            .take()
+            .map_or_else(|| Arc::clone(TrustAnchors::system()), Arc::new);
         Some(oracledb::ChainCheck(Arc::new(
-            move |server, intermediates, now| {
-                let Some(named) = &named else {
-                    return system.check_server(server, intermediates, now);
-                };
-                named.check_server(server, intermediates, now).or_else(|e| {
-                    system
-                        .check_server(server, intermediates, now)
-                        .map_err(|_| e)
-                })
-            },
+            move |server, intermediates, now| trusted.check_server(server, intermediates, now),
         )))
     }
 }
@@ -490,52 +511,4 @@ pub(crate) async fn blocking<T: Send + 'static>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Whether a session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
-    fn takes(name: &str) -> bool {
-        use crate::trust_anchors::tests::{fixture, tls_server};
-        let (port, server) = tls_server(name, Vec::new(), 0);
-        let url = format!(
-            "jdbc:oracle:thin:@tcps://localhost:{port}/svc?javax.net.ssl.trustStore={}&javax.net.ssl.trustStorePassword=password",
-            fixture("trust.p12").display()
-        );
-        let ds = Datasource::parse(url, "u".into(), "p".into()).unwrap();
-        // The server closes after the handshake.
-        assert!(open_blocking(&ds).is_err());
-        server.join().unwrap()
-    }
-
-    #[test]
-    fn a_server_is_checked_against_the_certificates_that_may_issue() {
-        assert!(takes("by_ca.pem"));
-        assert!(!takes("by_notca.pem"));
-        assert!(!takes("by_pinned.pem"));
-    }
-
-    #[test]
-    fn java_date_is_dates_to_string() {
-        assert_eq!(java_date(1_609_459_200), "Fri Jan 01 00:00:00 GMT 2021");
-        assert_eq!(java_date(0), "Thu Jan 01 00:00:00 GMT 1970");
-        assert_eq!(java_date(1_795_265_465), "Sat Nov 21 12:51:05 GMT 2026");
-    }
-
-    #[test]
-    fn expired_certificate_text() {
-        let lines = certificate_lines(
-            "invalid peer certificate: certificate expired: verification time 1795265465 (UNIX), but certificate is not valid after 1609459200 (185806265 seconds ago)",
-            7,
-        )
-        .unwrap();
-        assert_eq!(lines.len(), 8);
-        assert_eq!(
-            lines.last().unwrap(),
-            "NotAfter: Fri Jan 01 00:00:00 GMT 2021"
-        );
-        assert!(lines[0].starts_with(
-            "ORA-17002: I/O error: IO Error (certificate_expired) PKIX path validation failed"
-        ));
-        assert!(certificate_lines("invalid peer certificate: Other(NotValidForName)", 0).is_none());
-    }
-}
+mod tests;

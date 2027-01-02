@@ -30,10 +30,12 @@
 //-----------------------------------------------------------------------------
 
 use super::Config;
+use super::ServerNames;
 use super::connect_string_parser::Node;
 
 use crate::client::Client;
 use crate::error::Error;
+use crate::transport::ServerNameCheck;
 
 use base64ct::Encoding;
 use rand::RngExt;
@@ -277,6 +279,7 @@ pub(crate) struct Description {
     use_tcp_fast_open: Option<bool>,
     use_sni: Option<bool>,
     ssl_server_cert_dn: Option<String>,
+    ssl_allow_weak_dn_match: Option<bool>,
     wallet_location: Option<String>,
     pub(crate) address_lists: Vec<AddressList>,
 }
@@ -516,6 +519,9 @@ impl Description {
             "ssl_server_cert_dn" => {
                 self.ssl_server_cert_dn = Some(node.as_str()?);
             }
+            "ssl_allow_weak_dn_match" => {
+                self.ssl_allow_weak_dn_match = Some(node.as_bool()?);
+            }
             "ssl_server_dn_match" => {
                 self.ssl_server_dn_match = Some(node.as_bool()?);
             }
@@ -559,14 +565,28 @@ impl Description {
         self.ssl_server_dn_match.unwrap_or(true)
     }
 
-    /// The distinguished name the server certificate's subject must equal
-    /// (`SSL_SERVER_DN_MATCH` with `SSL_SERVER_CERT_DN`, as ojdbc checks it).
-    pub(crate) fn expected_server_dn(&self) -> Option<&str> {
-        if self.ssl_server_dn_match.unwrap_or(true) {
-            self.ssl_server_cert_dn.as_deref()
-        } else {
-            None
-        }
+    /// The name check of the server at `address`, as ojdbc makes it: what the
+    /// SECURITY section says wins over the caller's properties, and a
+    /// distinguished name alone turns the check on.
+    pub(crate) fn server_name_check(
+        &self,
+        address: &Address,
+        names: &ServerNames,
+    ) -> Option<ServerNameCheck> {
+        let server_dn =
+            self.ssl_server_cert_dn.as_ref().or(names.server_dn.as_ref());
+        self.ssl_server_dn_match
+            .or(names.check)
+            .unwrap_or(server_dn.is_some())
+            .then(|| ServerNameCheck {
+                host: address.host().to_owned(),
+                server_dn: server_dn.cloned(),
+                allow_service: self
+                    .ssl_allow_weak_dn_match
+                    .unwrap_or(names.allow_service),
+                service: self.service_name.clone(),
+                connection_id: self.connection_id().to_owned(),
+            })
     }
 
     /// Returns whether special SNI processing should take place.
@@ -609,6 +629,7 @@ impl Description {
             use_tcp_fast_open: None,
             use_sni: None,
             ssl_server_cert_dn: None,
+            ssl_allow_weak_dn_match: None,
             wallet_location: None,
             address_lists: Vec::<AddressList>::new(),
         }

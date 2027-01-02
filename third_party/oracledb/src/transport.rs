@@ -58,6 +58,7 @@ use crate::config::ChainCheck;
 use crate::config::Config;
 use crate::constants;
 use crate::error::Error;
+use crate::error::ServerNameMismatch;
 use crate::packet::Packet;
 
 enum LowLevelTransport {
@@ -89,7 +90,7 @@ impl LowLevelTransport {
         self,
         server_name: &str,
         config: &Config,
-        dn_check: Option<&ServerDnCheck>,
+        name_check: Option<&ServerNameCheck>,
     ) -> Result<Self, Error> {
         let mut resolver = CustomClientCertResolver::new();
         if let Some(wallet_location) = config.wallet_location() {
@@ -101,7 +102,11 @@ impl LowLevelTransport {
         let tls_config =
             resolver.get_tls_config(config.server_chain_check().cloned())?;
         let tls_server_name: rustls::pki_types::ServerName =
-            server_name.to_string().try_into().unwrap();
+            server_name.to_string().try_into().map_err(|_| {
+                rustls::Error::General(format!(
+                    "invalid server name {server_name}"
+                ))
+            })?;
         let conn = rustls::ClientConnection::new(
             Arc::new(tls_config),
             tls_server_name,
@@ -114,13 +119,20 @@ impl LowLevelTransport {
             }
         };
         let mut tls_stream = rustls::StreamOwned::new(conn, stream);
-        if let Some(check) = dn_check {
+        if let Some(check) = name_check {
             // the handshake is otherwise driven by the first read or write;
             // the certificate is only known once it is complete
             while tls_stream.conn.is_handshaking() {
                 tls_stream.conn.complete_io(&mut tls_stream.sock)?;
             }
-            check.verify(tls_stream.conn.peer_certificates())?;
+            // where the service name may stand for the host, ojdbc asks once
+            // the listener has accepted (`Transport::check_names`)
+            if !check.allow_service {
+                check.verify(
+                    tls_stream.conn.peer_certificates(),
+                    server_name,
+                )?;
+            }
         }
         Ok(Self::Tls(Box::new(tls_stream)))
     }
@@ -181,41 +193,138 @@ pub(crate) struct Transport {
     full_packet_size: bool,
     print_packets: bool,
     op_num: usize,
-    dn_check: Option<ServerDnCheck>,
+    name_check: Option<ServerNameCheck>,
 }
 
-/// The check a descriptor's `SSL_SERVER_DN_MATCH` with `SSL_SERVER_CERT_DN`
-/// asks of the server certificate: its subject must be the
-/// configured distinguished name, else `ORA-17954`. The only name check ojdbc
-/// makes; it runs after the chain, validity and signature checks of
-/// `OjdbcServerVerifier`.
+/// The name check of ojdbc (`oracle.net.nt.DNVerifier`), made after the chain,
+/// validity and signature checks of `OjdbcServerVerifier`: the certificate's
+/// subject is the configured distinguished name, or the certificate names the
+/// host that was connected to or the one that was configured (they differ
+/// after a redirect), or the service where that is allowed.
 #[derive(Clone, Debug)]
-pub(crate) struct ServerDnCheck {
-    pub(crate) expected: String,
+pub(crate) struct ServerNameCheck {
+    /// The host of the configured address.
+    pub(crate) host: String,
+    pub(crate) server_dn: Option<String>,
+    pub(crate) allow_service: bool,
+    pub(crate) service: Option<String>,
     pub(crate) connection_id: String,
 }
 
-impl ServerDnCheck {
+impl ServerNameCheck {
     fn verify(
         &self,
         chain: Option<&[CertificateDer<'static>]>,
+        connected: &str,
     ) -> Result<(), Error> {
         use x509_cert::der::Decode;
-        let actual = chain
+        let cert = chain
             .and_then(|c| c.first())
-            .and_then(|c| x509_cert::Certificate::from_der(c).ok())
-            .map(|c| c.tbs_certificate.subject.to_string())
-            .unwrap_or_default();
-        if dn_equal(&self.expected, &actual) {
-            Ok(())
-        } else {
-            Err(Error::server_dn_mismatch(
-                &self.expected,
-                &actual,
-                &self.connection_id,
-            ))
+            .and_then(|c| x509_cert::Certificate::from_der(c).ok());
+        if let Some(expected) = &self.server_dn {
+            let rdns = cert
+                .map(|c| c.tbs_certificate.subject.0)
+                .unwrap_or_default();
+            let names: Vec<_> =
+                rdns.iter().rev().map(ToString::to_string).collect();
+            let actual = names.join(", ");
+            return if dn_equal(expected, &actual) {
+                Ok(())
+            } else {
+                Err(Error::server_dn_mismatch(
+                    expected,
+                    &actual,
+                    &self.connection_id,
+                ))
+            };
         }
+        let common_name = cert.as_ref().and_then(common_name);
+        let alt_names = cert.as_ref().and_then(alt_names);
+        let names = |wanted: &str| {
+            alt_names
+                .iter()
+                .flatten()
+                .chain(&common_name)
+                .any(|name| name_matches(name, wanted))
+        };
+        let service = self.service.as_ref().filter(|_| self.allow_service);
+        if names(connected)
+            || names(&self.host)
+            || service.is_some_and(|s| names(s))
+        {
+            return Ok(());
+        }
+        Err(Error::server_name_mismatch(ServerNameMismatch {
+            hosts: if self.host == connected {
+                self.host.clone()
+            } else {
+                format!("{}, {connected}", self.host)
+            },
+            service: service.cloned(),
+            common_name: common_name.unwrap_or_else(|| "null".to_owned()),
+            alt_names: alt_names.map_or_else(
+                || "null".to_owned(),
+                |names| format!("[{}]", names.join(", ")),
+            ),
+            connection_id: self.connection_id.clone(),
+        }))
     }
+}
+
+/// The first common name of the subject.
+fn common_name(cert: &x509_cert::Certificate) -> Option<String> {
+    let common_name =
+        x509_cert::der::asn1::ObjectIdentifier::new_unwrap("2.5.4.3");
+    cert.tbs_certificate
+        .subject
+        .0
+        .iter()
+        .flat_map(|rdn| rdn.0.iter())
+        .find(|a| a.oid == common_name)
+        .map(|a| String::from_utf8_lossy(a.value.value()).into_owned())
+}
+
+/// The DNS names and addresses among the subject alternative names; `None`
+/// when the certificate has no such extension.
+fn alt_names(cert: &x509_cert::Certificate) -> Option<Vec<String>> {
+    use x509_cert::ext::pkix::SubjectAltName;
+    use x509_cert::ext::pkix::name::GeneralName;
+    let (_, names) = cert.tbs_certificate.get::<SubjectAltName>().ok()??;
+    let text = |name: &GeneralName| match name {
+        GeneralName::DnsName(name) => Some(name.as_str().to_owned()),
+        GeneralName::IpAddress(ip) => {
+            let bytes = ip.as_bytes();
+            if let Ok(v4) = <[u8; 4]>::try_from(bytes) {
+                return Some(std::net::Ipv4Addr::from(v4).to_string());
+            }
+            // Java writes every group of an IPv6 address
+            let v6 = <[u8; 16]>::try_from(bytes).ok()?;
+            let groups = std::net::Ipv6Addr::from(v6).segments();
+            Some(groups.map(|g| format!("{g:x}")).join(":"))
+        }
+        _ => None,
+    };
+    Some(names.0.iter().filter_map(text).collect())
+}
+
+/// `DNVerifier.compare`: the same name whatever the case, or one that differs
+/// in the first label only, where the certificate's has a `*`.
+fn name_matches(certified: &str, wanted: &str) -> bool {
+    let (certified, wanted) = (certified.to_lowercase(), wanted.to_lowercase());
+    if certified == wanted {
+        return true;
+    }
+    let (Some((pattern, domain)), Some((label, wanted_domain))) =
+        (certified.split_once('.'), wanted.split_once('.'))
+    else {
+        return false;
+    };
+    if pattern.is_empty() || label.is_empty() || domain != wanted_domain {
+        return false;
+    }
+    pattern.split_once('*').is_some_and(|(start, end)| {
+        label.starts_with(start) && label.ends_with(end)
+    })
 }
 
 /// Whether two distinguished names are the same name: attribute types and
@@ -254,8 +363,9 @@ fn dn_equal(a: &str, b: &str) -> bool {
 }
 
 /// The server certificate check of ojdbc: the chain must lead to
-/// a trusted root, but the certificate's names are never compared with the
-/// host (a mismatch connects), and a trusted certificate that is itself a root
+/// a trusted root, the names are checked after it ([`ServerNameCheck`], by
+/// ojdbc's own rules and not webpki's), and a trusted certificate that is
+/// itself a root
 /// (self-signed, `CA:TRUE`) is accepted as the server's. `WebPkiServerVerifier`
 /// does the chain, validity and signature work; only the two errors the JVM
 /// does not raise are absorbed.
@@ -584,9 +694,9 @@ impl Transport {
         stream: TcpStream,
         address: &Address,
         config: &Config,
-        dn_check: Option<ServerDnCheck>,
+        name_check: Option<ServerNameCheck>,
     ) -> Result<(), Error> {
-        self.dn_check = dn_check;
+        self.name_check = name_check;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(None)?;
         stream.set_write_timeout(None)?;
@@ -624,9 +734,22 @@ impl Transport {
             Some(low_level_transport.negotiate_tls(
                 server_name,
                 config,
-                self.dn_check.as_ref(),
+                self.name_check.as_ref(),
             )?);
         Ok(())
+    }
+
+    /// The name check of a server whose certificate may name the service,
+    /// once `host` has accepted the connection and before the login.
+    pub(crate) fn check_names(&self, host: &str) -> Result<(), Error> {
+        match (&self.name_check, &self.low_level_transport) {
+            (Some(check), Some(LowLevelTransport::Tls(s)))
+                if check.allow_service =>
+            {
+                check.verify(s.conn.peer_certificates(), host)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Creates a new empty transport.
@@ -642,7 +765,7 @@ impl Transport {
             full_packet_size: false,
             print_packets: env::var_os("RSO_DEBUG_PACKETS").is_some(),
             op_num: 0,
-            dn_check: None,
+            name_check: None,
         }
     }
 
@@ -849,8 +972,9 @@ impl CustomClientCertResolver {
                 self.provider.key_provider.load_private_key(key)?;
             self.key = Some(Arc::new(CertifiedKey::new(certs, signing_key)));
         } else {
-            let root_store: &mut rustls::RootCertStore =
-                self.root_store.as_mut().unwrap();
+            // the named certificates are the only trusted ones
+            let root_store =
+                self.root_store.insert(rustls::RootCertStore::empty());
             for cert in &certs {
                 root_store.add(cert.clone())?;
             }

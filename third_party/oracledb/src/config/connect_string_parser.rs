@@ -342,7 +342,7 @@ pub(crate) fn parse_connect_string_or_lookup_alias(
 /// containing the address to which the client is to be redirected.
 pub(crate) fn parse_redirect_data(
     redirect_data: &str,
-) -> Result<Address, Error> {
+) -> Result<(Address, bool), Error> {
     let mut parser = Parser::new(redirect_data);
     if !parser.next_char_matches('(') {
         return Err(Error::invalid_redirect(redirect_data));
@@ -351,7 +351,12 @@ pub(crate) fn parse_redirect_data(
     if top_node.key != "address" {
         return Err(Error::invalid_redirect(redirect_data));
     }
-    Address::new_from_node(&top_node)
+    let mut security = false;
+    top_node.process_child_nodes(|n| {
+        security |= n.key == "security";
+        Ok(())
+    })?;
+    Ok((Address::new_from_node(&top_node)?, security))
 }
 
 /// Returns a string that has sanitized the input so that it fits the

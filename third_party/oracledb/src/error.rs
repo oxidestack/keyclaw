@@ -37,6 +37,16 @@ use crate::db_type::DbType;
 use crate::response::DbError;
 use crate::response::ResponseLocation;
 
+/// What [`ErrorKind::ServerNameMismatch`] reports (keyclaw).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerNameMismatch {
+    pub(crate) hosts: String,
+    pub(crate) service: Option<String>,
+    pub(crate) common_name: String,
+    pub(crate) alt_names: String,
+    pub(crate) connection_id: String,
+}
+
 /// Types of errors returned by the library.
 #[derive(Debug, PartialEq)]
 #[non_exhaustive]
@@ -66,6 +76,7 @@ pub enum ErrorKind {
     InvalidOracleNumber(String),
     InvalidOsonEncodedBytes,
     InvalidRedirect(String),
+    RedirectRefused(u32, &'static str, String),
     InvalidServiceName(String, String, String, u16),
     InvalidSid(String, String, String, u16),
     ListenerRefusedConnection(String, String, u16, usize),
@@ -89,6 +100,7 @@ pub enum ErrorKind {
     PoolMaxInvalid,
     PoolNotOpen,
     ServerDnMismatch(String, String, String),
+    ServerNameMismatch(Box<ServerNameMismatch>),
     ServerVersionNotSupported,
     StreamOperation,
     TlsOperation,
@@ -299,6 +311,11 @@ impl fmt::Display for Error {
             ErrorKind::InvalidRedirect(s) => {
                 write!(fmt, "invalid redirect: {}", s)?
             }
+            ErrorKind::RedirectRefused(code, reason, id) => write!(
+                fmt,
+                "ORA-{code}: Redirect failure: {reason} (CONNECTION_ID={id})\n\
+                 https://docs.oracle.com/error-help/db/ora-{code}/"
+            )?,
             ErrorKind::InvalidServiceName(
                 connection_id,
                 service_name,
@@ -471,6 +488,35 @@ impl fmt::Display for Error {
                  (CONNECTION_ID={id})\n\
                  https://docs.oracle.com/error-help/db/ora-17954/"
             )?,
+            ErrorKind::ServerNameMismatch(m) => {
+                let ServerNameMismatch {
+                    hosts,
+                    service,
+                    common_name,
+                    alt_names,
+                    connection_id,
+                } = &**m;
+                let (code, names) = match service {
+                    None => (
+                        17965,
+                        format!("Host name(s): \"{hosts}\" does not match"),
+                    ),
+                    Some(s) => (
+                        17966,
+                        format!(
+                            "Neither host name(s): \"{hosts}\" nor service \
+                             name: \"{s}\" matches"
+                        ),
+                    ),
+                };
+                write!(
+                    fmt,
+                    "ORA-{code}: {names} the CN: \
+                     \"{common_name}\" or SAN(s): \"{alt_names}\" of the \
+                     server's certificate (CONNECTION_ID={connection_id})\n\
+                     https://docs.oracle.com/error-help/db/ora-{code}/"
+                )?
+            }
             ErrorKind::WalletUnreadable(file_name) => {
                 write!(fmt, "wallet with name {file_name} unreadable")?
             }
@@ -903,21 +949,39 @@ impl Error {
         )
     }
 
+    pub(crate) fn redirect_refused(
+        code: u32,
+        reason: &'static str,
+        id: &str,
+    ) -> Error {
+        Error::repeated(|| {
+            ErrorKind::RedirectRefused(code, reason, id.to_owned())
+        })
+    }
+
+    pub(crate) fn server_name_mismatch(m: ServerNameMismatch) -> Error {
+        Error::repeated(|| ErrorKind::ServerNameMismatch(Box::new(m.clone())))
+    }
+
+    /// An error whose cause repeats its message, as ojdbc's wrapped exception
+    /// does.
+    fn repeated(make: impl Fn() -> ErrorKind) -> Error {
+        let text = Error::new(make(), None).to_string();
+        Error::new(make(), Some(Box::new(io::Error::other(text))))
+    }
+
     pub(crate) fn server_dn_mismatch(
         configured: &str,
         actual: &str,
         connection_id: &str,
     ) -> Error {
-        let make = || {
+        Error::repeated(|| {
             ErrorKind::ServerDnMismatch(
                 configured.to_owned(),
                 actual.to_owned(),
                 connection_id.to_owned(),
             )
-        };
-        // the cause repeats the message, as ojdbc's wrapped exception does
-        let text = Error::new(make(), None).to_string();
-        Error::new(make(), Some(Box::new(io::Error::other(text))))
+        })
     }
 
     pub(crate) fn wallet_missing(e: io::Error, file_name: String) -> Error {

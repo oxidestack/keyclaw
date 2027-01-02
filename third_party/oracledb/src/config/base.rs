@@ -69,6 +69,19 @@ impl PartialEq for ChainCheck {
 
 impl Eq for ChainCheck {}
 
+/// The name check of a TLS server as the caller configures it (keyclaw), for
+/// what the descriptor's SECURITY section leaves unsaid.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerNames {
+    /// Whether the names are checked. Unset, they are only when a
+    /// distinguished name is given.
+    pub check: Option<bool>,
+    /// The distinguished name the certificate must have, instead of the host.
+    pub server_dn: Option<String>,
+    /// Whether the certificate may name the service instead of the host.
+    pub allow_service: bool,
+}
+
 /// Represents configuration used to establish a standalone connection to the
 /// database using [connect()](`crate::connect`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +104,7 @@ pub struct Config {
     wallet_password: Option<SecretValue>,
     transport_connect_timeout: Option<Duration>,
     server_chain_check: Option<ChainCheck>,
+    server_names: ServerNames,
 }
 
 impl Config {
@@ -383,6 +397,18 @@ impl Config {
         self
     }
 
+    /// Sets how the names of a TLS server's certificate are checked
+    /// (keyclaw); by default they are, against the host.
+    pub fn set_server_names(mut self, names: ServerNames) -> Self {
+        self.server_names = names;
+        self
+    }
+
+    /// Returns how the names of a TLS server's certificate are checked.
+    pub(crate) fn server_names(&self) -> &ServerNames {
+        &self.server_names
+    }
+
     /// Returns the check of the server's certificate chain, if one is set.
     pub(crate) fn server_chain_check(&self) -> Option<&ChainCheck> {
         self.server_chain_check.as_ref()
@@ -415,6 +441,10 @@ impl Default for Config {
             wallet_password: None,
             transport_connect_timeout: None,
             server_chain_check: None,
+            server_names: ServerNames {
+                check: Some(true),
+                ..ServerNames::default()
+            },
         }
     }
 }

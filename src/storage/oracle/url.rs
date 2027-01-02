@@ -73,12 +73,12 @@ impl Datasource {
         } else {
             rest.split_once('?').unwrap_or((rest, ""))
         };
-        let props = props
-            .split('&')
-            .filter_map(|p| p.split_once('='))
-            .map(|(n, v)| (n.to_owned(), v.to_owned()))
-            .collect();
         let address = parse_address(target);
+        let easy = !matches!(address, Address::Descriptor(_));
+        let props = properties(props)
+            .into_iter()
+            .map(|(name, value)| (property_name(name, easy), value))
+            .collect();
         Ok(Datasource {
             url: url.clone(),
             user,
@@ -103,6 +103,53 @@ impl Datasource {
             Address::Descriptor(_) => None,
         }
     }
+}
+
+/// The `name=value` pairs between `&`, where a value may hold either in double quotes, and `\\` and `\"` stand for the
+/// character (`EZConnectResolver.parseExtendedProperties`).
+fn properties(text: &str) -> Vec<(String, String)> {
+    let mut pairs = vec![(String::new(), None::<String>)];
+    let mut quoted = false;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let (name, value) = pairs.last_mut().expect("starts with one");
+        let c = match c {
+            '"' => {
+                quoted = !quoted;
+                continue;
+            }
+            '\\' => chars.next().unwrap_or(c),
+            '&' if !quoted => {
+                pairs.push((String::new(), None));
+                continue;
+            }
+            '=' if !quoted && value.is_none() => {
+                *value = Some(String::new());
+                continue;
+            }
+            c => c,
+        };
+        value.as_mut().unwrap_or(name).push(c);
+    }
+    pairs
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect()
+}
+
+/// The connection property a short name of the URL stands for, of those that decide which server is trusted
+/// (`EZConnectResolver`'s alias tables; the last two belong to the address, so a descriptor says them itself).
+fn property_name(name: String, easy: bool) -> String {
+    match name.to_ascii_lowercase().as_str() {
+        "truststore" => "javax.net.ssl.trustStore",
+        "truststore_type" => "javax.net.ssl.trustStoreType",
+        "truststore_password" => "javax.net.ssl.trustStorePassword",
+        "ssl_server_dn_match" => "oracle.net.ssl_server_dn_match",
+        "ssl_server_cert_dn" if easy => "oracle.net.ssl_server_cert_dn",
+        "wallet_location" if easy => "oracle.net.wallet_location",
+        _ => return name,
+    }
+    .to_owned()
 }
 
 /// A descriptor and the `?name=value&...` properties after its closing parenthesis (`ojdbc17` reads them there; the
@@ -188,6 +235,22 @@ mod tests {
             parse_address("tcps://db:2484/svc"),
             Address::Easy { tcps: true, .. }
         ));
+    }
+
+    #[test]
+    fn a_property_has_a_short_name_and_a_quoted_value() {
+        let with = ds(
+            r#"jdbc:oracle:thin:@tcps://h/s?SSL_Server_DN_Match=no&ssl_server_cert_dn="CN=a,O=\"b&c\""&truststore=/t&x"#,
+        );
+        assert_eq!(with.prop("oracle.net.ssl_server_dn_match"), Some("no"));
+        assert_eq!(
+            with.prop("oracle.net.ssl_server_cert_dn"),
+            Some(r#"CN=a,O="b&c""#)
+        );
+        assert_eq!(with.prop("javax.net.ssl.trustStore"), Some("/t"));
+        assert_eq!(with.props.len(), 3);
+        let descriptor = ds("jdbc:oracle:thin:@(DESCRIPTION=)?ssl_server_cert_dn=x");
+        assert_eq!(descriptor.prop("oracle.net.ssl_server_cert_dn"), None);
     }
 
     fn ds(url: &str) -> Datasource {
