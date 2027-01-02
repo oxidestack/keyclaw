@@ -4369,7 +4369,8 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::Leaf("pin-ca-eku"),
         false,
     ),
-    // Back to a server without TLS after every TLS set-up above.
+    // Version 3 certificates without a dNSName, trusted server certificates that are expired or for clients only, and
+    // certificates of unusual shapes.
     (
         "shape_nosan_verify_full",
         "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
@@ -4657,6 +4658,119 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::Leaf("no-aki"),
         false,
     ),
+    (
+        "shape_nosan_constrained_anchor",
+        "?sslmode=verify-full&sslrootcert={certs}/ncmid.crt",
+        "name",
+        TlsServer::Leaf("nosan-ncanchor"),
+        false,
+    ),
+    (
+        "shape_nosan_constrained_anchor_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ncmid.crt",
+        "name",
+        TlsServer::Leaf("nosan-ncanchor"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_expired_prefer",
+        "?sslmode=prefer&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_expired_require",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_expired_verify_ca",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pin-expired.crt",
+        "name",
+        TlsServer::Leaf("pin-expired"),
+        false,
+    ),
+    (
+        "shape_pinned_client_eku_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/pin-eku.crt",
+        "name",
+        TlsServer::Leaf("pin-eku"),
+        false,
+    ),
+    (
+        "shape_pinned_not_yet_valid_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/pin-future.crt",
+        "name",
+        TlsServer::Leaf("pin-future"),
+        false,
+    ),
+    (
+        "shape_nosan_non_validating",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.NonValidatingFactory",
+        "name",
+        TlsServer::Leaf("nosan"),
+        false,
+    ),
+    (
+        "shape_factory_pinned_nosan",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/nosan.crt",
+        "name",
+        TlsServer::Leaf("nosan"),
+        false,
+    ),
+    (
+        "shape_two_cn_server_last",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("two-cn-last"),
+        false,
+    ),
+    (
+        "shape_two_cn_server_last_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("two-cn-last"),
+        false,
+    ),
+    (
+        "shape_two_cn_server_first",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("two-cn-first"),
+        false,
+    ),
+    (
+        "shape_two_cn_server_first_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("two-cn-first"),
+        false,
+    ),
+    (
+        "shape_san_uri_cn",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Leaf("san-uri"),
+        false,
+    ),
+    (
+        "shape_san_uri_cn_apache",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Leaf("san-uri"),
+        false,
+    ),
+    (
+        "shape_san_other_address_cn",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt",
+        "address",
+        TlsServer::Leaf("address-other-ip"),
+        false,
+    ),
+    // Back to a server without TLS after every TLS set-up above.
     ("plain_again_prefer", "", "name", TlsServer::Plain, false),
     (
         "plain_again_require",
@@ -4667,7 +4781,6 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
     ),
 ];
 
-/// Where the oracle's container gets the certificates (copied in before it starts).
 /// The cases keyclaw knowingly answers otherwise than the oracle (docs/divergences.md), so that the replay holds it
 /// to its own answer: `None`, it starts; `Some`, it refuses with a line containing this.
 const TLS_OTHERWISE: &[(&str, Option<&str>)] = &[
@@ -4676,6 +4789,10 @@ const TLS_OTHERWISE: &[(&str, Option<&str>)] = &[
         Some("could not be verified by hostnameverifier"),
     ),
     ("shape_nosan_constrained_intermediate_ca", None),
+    (
+        "shape_san_other_address_cn",
+        Some("could not be verified by hostnameverifier"),
+    ),
     (
         "shape_v1_intermediate_verify_ca",
         Some("unable to find valid certification path"),
@@ -4694,6 +4811,7 @@ const TLS_OTHERWISE: &[(&str, Option<&str>)] = &[
     ("shape_version_4_bare", Some("UnsupportedCertVersion")),
 ];
 
+/// Where the oracle's container gets the certificates (copied in before it starts).
 const ORACLE_CERTS: &str = "/opt/keycloak/conf/pg-tls";
 
 /// The oracle's `user.home` (pgjdbc's default `sslrootcert` and client files are under it).
@@ -5419,6 +5537,17 @@ fn tls_shape_certificates(dir: &Path, server: &str, address: &str) {
         tls_with_extensions(dir, &leaf, server, mid, PLAIN);
         tls_send_with(dir, &leaf, mid);
     }
+    // The same leaf without its issuer behind it: the issuer is then `sslrootcert` itself.
+    tls_with_extensions(dir, "nosan-ncanchor", server, "ncmid", PLAIN);
+    // Two common names, the server's last and first in the subject.
+    let last = format!("other.invalid/CN={server}");
+    let first = format!("{server}/CN=a");
+    tls_with_extensions(dir, "two-cn-last", &last, "ca", PLAIN);
+    tls_with_extensions(dir, "two-cn-first", &first, "ca", PLAIN);
+    let uri = format!("{PLAIN}subjectAltName=URI:https://db.example.invalid\n");
+    tls_with_extensions(dir, "san-uri", server, "ca", &uri);
+    let other_address = format!("{PLAIN}subjectAltName=IP:192.0.2.1\n");
+    tls_with_extensions(dir, "address-other-ip", address, "ca", &other_address);
     tls_self_signed(dir, "anchor-nc", "constrained anchor", CONSTRAINED);
     tls_with_extensions(dir, "nosan-ncroot", server, "anchor-nc", PLAIN);
     tls_ca(dir, "ca-twin", "keycloak-rs test CA");
