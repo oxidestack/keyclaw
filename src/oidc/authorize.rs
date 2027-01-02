@@ -717,7 +717,8 @@ fn merge_request_params(
 /// validator. A JWE (a header with `enc`) is checked against the client's `request.object.encryption.alg` and
 /// `request.object.encryption.enc`, decrypted with the realm's encryption key ([`request_jwe`]), and its
 /// content taken as a nested JWS when it parses as one (validated and verified as below; any exception there falls
-/// back to reading the content as JSON), else as the JSON claims. A JWS has an algorithm in the header, the client's
+/// back to reading the content as JSON), else as the JSON claims, which a client with a
+/// `request.object.signature.alg` other than `none` may not send. A JWS has an algorithm in the header, the client's
 /// `request.object.signature.alg` if set, the signature verified with the client's secret (HMAC) or keys (`none`
 /// taken unverified). No `request_uri` claim. The claims as parameters (`getParameter`: a value node's text, anything
 /// else its JSON), `Ok(None)` for an encryption not ported, or the exception's text.
@@ -767,6 +768,13 @@ fn request_object_claims(
             .and_then(|jws| validate_jws(client, &jws).ok().map(|()| jws));
         match as_jws {
             Some(jws) => verify_jws(&realm.id, client, &jws),
+            // `rejectUnsignedContentIfSignatureRequired` (Keycloak 26.8.4): `none` asks for no signature.
+            None if client
+                .attribute("request.object.signature.alg")
+                .is_some_and(|requested| requested != "none") =>
+            {
+                return Err("java.lang.RuntimeException: Request object signature algorithm is required but decrypted JWE content is not a signed JWS".into());
+            }
             None => match serde_json::from_slice::<Value>(&content) {
                 Ok(Value::Object(m)) => Some(m),
                 // `readValue(content, JsonNode.class)` of another node: no field is found in it.
