@@ -32,8 +32,8 @@ use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 use x509_cert::time::{Time, Validity};
 
 use super::{
-    CertsError, NameCheck, Trusting, Verifying, Version1, anchor, read_certificates, rustls_lines,
-    verifying,
+    APACHE_VERIFIER, CertsError, NameCheck, Trusting, Verifying, Version1, anchor, check_name,
+    read_certificates, rustls_lines, verifying,
 };
 
 const ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
@@ -511,8 +511,20 @@ fn verify_full(
     intermediates: &[CertificateDer<'static>],
     host: &'static str,
 ) -> Result<(), Error> {
+    verify_full_by("PgjdbcHostnameVerifier", root, leaf, intermediates, host)
+}
+
+/// [`verify_full`] with the host name verifier `verifier`.
+fn verify_full_by(
+    verifier: &'static str,
+    root: &CertificateDer<'static>,
+    leaf: &CertificateDer<'static>,
+    intermediates: &[CertificateDer<'static>],
+    host: &'static str,
+) -> Result<(), Error> {
     let name = ServerName::try_from(host).unwrap();
-    full(root)
+    let check = NameCheck::Matching(verifier);
+    verifying(vec![root.clone()], Some(check), &provider())
         .verify_server_cert(leaf, intermediates, &name, &[], UnixTime::now())
         .map(|_| ())
 }
@@ -624,6 +636,127 @@ fn the_common_name_counts_only_without_alternative_names_and_constraints() {
         &[constrained],
         "localhost"
     )));
+}
+
+/// Trust in a certificate as it stands is for the one the server proves to hold, not for one it sends behind it.
+#[test]
+fn a_trusted_certificate_sent_behind_the_servers_own_vouches_for_nothing() {
+    let (key, stranger) = (key(), key_of(Kind::Ec));
+    let root = authority("CN=ca", &key, &key, vec![]);
+    let pinned = issue(expired_for_localhost(&key, SERVER_AUTH), &key);
+    let own = issue(expired_for_localhost(&stranger, SERVER_AUTH), &stranger);
+    for anchor in [&root, &pinned] {
+        let sent = std::slice::from_ref(anchor);
+        assert!(verify_sent(anchor, &own, sent).is_err());
+        assert!(verify_full(anchor, &own, sent, "localhost").is_err());
+    }
+}
+
+/// A version 3 root `CN=ca`, its key, and a maker of the certificates without alternative names it signs.
+fn common_name_leaves() -> (
+    CertificateDer<'static>,
+    impl Fn(&str) -> CertificateDer<'static>,
+) {
+    let (root_key, leaf_key) = (key(), key());
+    let root = authority("CN=ca", &root_key, &root_key, vec![]);
+    let leaf = move |subject: &str| {
+        let tbs = body(subject, &leaf_key, "CN=ca", PAST);
+        issue(version_3(tbs, vec![]), &root_key)
+    };
+    (root, leaf)
+}
+
+fn name_refused(result: Result<(), Error>) -> bool {
+    refused_with(result, "could not be verified")
+}
+
+#[test]
+fn a_common_name_is_the_whole_host_name() {
+    let (root, leaf) = common_name_leaves();
+    for subject in ["CN=localhost.evil.example", "CN=local"] {
+        let leaf = leaf(subject);
+        assert!(
+            name_refused(verify_full(&root, &leaf, &[], "localhost")),
+            "{subject}"
+        );
+    }
+}
+
+/// pgjdbc's verifier takes the most specific common name, httpclient's the first of the last RDN: here they disagree.
+/// `Name::from_str` puts the last RDN of the text first in DER.
+#[test]
+fn each_verifier_picks_its_own_common_name_of_a_version_3_certificate() {
+    let (root, leaf) = common_name_leaves();
+    for (subject, pgjdbc, apache) in [
+        ("CN=localhost,CN=other.invalid", false, true),
+        ("CN=a,CN=localhost", true, false),
+    ] {
+        let leaf = leaf(subject);
+        for (verifier, accepted) in [
+            ("PgjdbcHostnameVerifier", pgjdbc),
+            (APACHE_VERIFIER, apache),
+        ] {
+            let result = verify_full_by(verifier, &root, &leaf, &[], "localhost");
+            assert_eq!(result.is_ok(), accepted, "{subject} {verifier}");
+        }
+    }
+}
+
+/// Every certificate sent is looked at for name constraints, wherever in the list it is.
+#[test]
+fn no_common_name_counts_with_a_sent_certificate_that_may_constrain_it() {
+    let (root, leaf) = common_name_leaves();
+    let leaf = leaf("CN=localhost");
+    let mid_key = key();
+    let mid = |more| authority("CN=mid", &mid_key, &mid_key, more);
+    let plain = mid(vec![]);
+    let permitted = NameConstraints {
+        permitted_subtrees: Some(vec![GeneralSubtree {
+            base: GeneralName::DnsName(Ia5String::new("other.invalid").unwrap()),
+            minimum: 0,
+            maximum: None,
+        }]),
+        excluded_subtrees: None,
+    };
+    let constrained = mid(vec![extension(
+        NAME_CONSTRAINTS,
+        permitted.to_der().unwrap(),
+    )]);
+    let undecodable = mid(vec![extension(NAME_CONSTRAINTS, vec![0x04, 0x01, 0x00])]);
+    let unreadable = CertificateDer::from(vec![0x30, 0x00]);
+    assert_eq!(
+        verify_full(&root, &leaf, std::slice::from_ref(&plain), "localhost"),
+        Ok(())
+    );
+    for (what, sent) in [
+        ("constrained, second", constrained),
+        ("constraints that do not decode", undecodable),
+        ("unreadable", unreadable),
+    ] {
+        let sent = [plain.clone(), sent];
+        assert!(
+            name_refused(verify_full(&root, &leaf, &sent, "localhost")),
+            "{what}"
+        );
+    }
+}
+
+/// An alternative name that does not decode may hold a DNS name. webpki takes no such certificate on a path, so only
+/// `NonValidatingFactory` gets here.
+#[test]
+fn an_alternative_name_that_does_not_decode_keeps_the_common_name_out() {
+    let key = key();
+    let name = ServerName::try_from("localhost").unwrap();
+    let check = NameCheck::Matching("PgjdbcHostnameVerifier");
+    let leaf = |more| {
+        let tbs = body("CN=localhost", &key, "CN=ca", PAST);
+        issue(version_3(tbs, more), &key)
+    };
+    assert_eq!(check_name(&check, &leaf(vec![]), &[], &name), Ok(()));
+    // A sequence, as webpki asks, of something that is no name.
+    let names = vec![0x30, 0x03, 0x04, 0x01, 0x00];
+    let broken = leaf(vec![extension(SUBJECT_ALT_NAME, names)]);
+    assert!(name_refused(check_name(&check, &broken, &[], &name)));
 }
 
 /// The JDK's two texts for a signature that does not verify, by whether the certificate names the anchor's key.

@@ -175,9 +175,10 @@ fn host_of(server_name: &ServerName<'_>) -> String {
 
 /// Whether the common name of the version 3 certificate `cert` names `server_name` for `verifier`: only when the
 /// certificate has no alternative name of the kinds that verifier reads (a DNS name for pgjdbc's, a DNS name or an
-/// address for httpclient's), and never by a wildcard. `intermediates` are the certificates the path may go through:
-/// the JDK holds such a common name against their name constraints, which webpki does not, so with any of them
-/// constrained no common name counts.
+/// address for httpclient's), and never by a wildcard. `intermediates` are the certificates the server sent. The JDK
+/// holds such a common name against the name constraints of the path's intermediates, which webpki does not, so when
+/// any of them is constrained or cannot be read no common name counts. The constraints of a trust anchor, a root or an
+/// intermediate, bind no common name, here as in the JDK.
 fn common_name_matches(
     verifier: &str,
     cert: &CertificateDer<'_>,
@@ -189,7 +190,8 @@ fn common_name_matches(
     };
     let tbs = cert.tbs_certificate;
     let apache = verifier == APACHE_VERIFIER;
-    // pgjdbc compares an address with the address entries too: with one that does not match, nothing is assumed.
+    // Stricter than pgjdbc, which only stops at a DNS name: when an address is asked for, an address entry keeps the
+    // common name out too (docs/divergences.md).
     let addresses_count = apache || matches!(server_name, ServerName::IpAddress(_));
     let named = match tbs.get::<SubjectAltName>() {
         Ok(None) => false,
