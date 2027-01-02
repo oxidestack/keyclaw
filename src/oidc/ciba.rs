@@ -271,6 +271,13 @@ pub async fn grant<'a>(
     event: &mut EventBuilder,
 ) -> Answer<'a> {
     let cors = CorsMode::Client(client);
+    // CIBA Core 1.0 is for clients that authenticate; Keycloak checks it from 26.8.3 on.
+    if client.public_client {
+        let message = "Public client not allowed to use OIDC CIBA Grant";
+        event.detail(details::REASON, Some(message));
+        event.error("invalid_client");
+        return Answer::error(401, "unauthorized_client", message, cors);
+    }
     if !grant_enabled(client) {
         let message = "Client not allowed OIDC CIBA Grant";
         event.detail(details::REASON, Some(message));
@@ -1429,6 +1436,10 @@ fn client_of<'a>(
     };
     if client.bearer_only {
         return fail("invalid_client", "Bearer-only not allowed");
+    }
+    if client.public_client {
+        event.error("invalid_client");
+        return fail("invalid_client", "Public client not allowed");
     }
     if !grant_enabled(client) {
         event.error("not_allowed");

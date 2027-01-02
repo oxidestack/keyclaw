@@ -65,6 +65,24 @@ impl Answers {
         assert_eq!(self.status(label), 204, "{label}: {}", self.0[label]);
     }
 
+    /// The error events of `kind`, the latest first: the client, the user, the error and its reason.
+    fn errors(&self, label: &str, kind: &str) -> Vec<[Value; 4]> {
+        self.ok(label)
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["type"] == kind)
+            .map(|e| {
+                [
+                    e["clientId"].clone(),
+                    e["userId"].clone(),
+                    e["error"].clone(),
+                    e["details"]["reason"].clone(),
+                ]
+            })
+            .collect()
+    }
+
     /// The `sub` of the access token in an answer.
     fn subject(&self, label: &str) -> Value {
         let answer = self.ok(label);
@@ -131,4 +149,42 @@ async fn ciba_signed_request_claims_stay_with_the_request_object() {
         })
     );
     assert_eq!(a.subject("signed-tokens"), USER);
+}
+
+/// Keycloak 26.8.3: CIBA is for clients that authenticate.
+#[tokio::test(flavor = "multi_thread")]
+async fn ciba_refuses_public_clients() {
+    let a = Answers::of("ciba_public_client").await;
+    a.ok("confidential");
+    assert_eq!(a.status("made-public"), 204);
+    let refusal = "Public client not allowed to use OIDC CIBA Grant";
+    a.refused("public-tokens", 401, "unauthorized_client", refusal);
+    for label in [
+        "public-request",
+        "always-public-request",
+        "public-without-grant-request",
+    ] {
+        a.refused(label, 401, "invalid_client", "Public client not allowed");
+    }
+    a.nothing_sent("public-channel");
+    assert_eq!(
+        a.errors("events", "AUTHREQID_TO_TOKEN_ERROR"),
+        [[
+            json!("app"),
+            Value::Null,
+            json!("invalid_client"),
+            json!(refusal)
+        ]]
+    );
+    let requests = a.errors("events", "LOGIN_ERROR");
+    assert_eq!(requests.len(), 3, "{requests:?}");
+    assert!(
+        requests
+            .iter()
+            .all(|[_, _, error, _]| error == "invalid_client"),
+        "{requests:?}"
+    );
+    // The request stays with its client, which redeems it once it authenticates again.
+    assert_eq!(a.status("made-confidential"), 204);
+    assert_eq!(a.subject("confidential-tokens"), USER);
 }
