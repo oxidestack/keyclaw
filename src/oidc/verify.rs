@@ -272,6 +272,9 @@ pub struct Lookup {
     pub offline: bool,
     /// `isAllowTransientUserSession`: a token without a session gets a transient one.
     pub transient: bool,
+    /// `isAllowTransientClientSession` (an exchanged access token of a client without a client session): the user
+    /// session needs none, and gets one for this request.
+    pub transient_client: bool,
 }
 
 /// `AccessTokenContext.SessionType` from the token id's prefix (`DefaultTokenContextEncoderProvider`): whether the
@@ -293,25 +296,27 @@ pub fn refresh_lookup(token: &Token) -> Lookup {
         online,
         offline,
         transient: false,
+        transient_client: false,
     }
 }
 
 fn session_lookup(jti: &str) -> Lookup {
-    let (online, offline, transient) = match jti.split_once(':') {
+    let kind = jti
+        .split_once(':')
+        .map(|(context, _)| context.get(..2).unwrap_or_default());
+    let (online, offline, transient) = match kind {
         // `UNKNOWN`: an id without a context (ID tokens, tokens of Keycloak before 26.2).
-        None => (true, true, true),
-        Some((context, _)) => match context.get(..2) {
-            Some("on") | Some("nt") => (true, false, false),
-            Some("of") | Some("ft") => (false, true, false),
-            Some("tr") => (false, false, true),
-            Some("un") => (true, true, true),
-            _ => (true, true, false),
-        },
+        None | Some("un") => (true, true, true),
+        Some("on" | "nt") => (true, false, false),
+        Some("of" | "ft") => (false, true, false),
+        Some("tr") => (false, false, true),
+        _ => (true, true, false),
     };
     Lookup {
         online,
         offline,
         transient,
+        transient_client: matches!(kind, Some("nt" | "ft")),
     }
 }
 
@@ -416,7 +421,10 @@ pub async fn find_valid_session_or_invalid(
         session: None,
     };
     let Lookup {
-        online, offline, ..
+        online,
+        offline,
+        transient_client,
+        ..
     } = lookup;
     let Some(sid) = token.text("sid") else {
         if lookup.transient {
@@ -434,9 +442,19 @@ pub async fn find_valid_session_or_invalid(
         if !allowed {
             continue;
         }
-        let Some(stored) = session::load(sid, flag, &client.id).await? else {
+        let Some(mut stored) = session::load(sid, flag, &client.id).await? else {
             continue;
         };
+        if transient_client {
+            // `createTransientSessionForClient(userSession, client)`: the stored client session, if any, is not read.
+            stored.client = Some(session::StoredClientSession {
+                client_id: client.id.clone(),
+                timestamp: stored.started,
+                version: 0,
+                notes: serde_json::Map::new(),
+                action: None,
+            });
+        }
         let Some(client_session) = &stored.client else {
             continue;
         };
@@ -590,7 +608,14 @@ mod tests {
             online,
             offline,
             transient,
+            transient_client: false,
         };
+        let exchanged = |online, offline| Lookup {
+            transient_client: true,
+            ..l(online, offline, false)
+        };
+        assert_eq!(session_lookup("ntrtte:1"), exchanged(true, false));
+        assert_eq!(session_lookup("ftrtte:1"), exchanged(false, true));
         assert_eq!(session_lookup("onrtro:1"), l(true, false, false));
         assert_eq!(session_lookup("ofltrt:1"), l(false, true, false));
         assert_eq!(session_lookup("trrtcc:1"), l(false, false, true));

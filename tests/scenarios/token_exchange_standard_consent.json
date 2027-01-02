@@ -1,0 +1,189 @@
+{
+  "note": "StandardTokenExchangeProvider.validateConsents (StandardTokenExchangeProvider.java:174-181, called at :249 after attachAuthenticationSession): TokenManager.verifyConsentStillAvailable for the requesting client on the client session context's scopes. requester requires consent and has standard.token.exchange.enabled; subject-client's tokens carry requester in aud (audience mapper). User plain has no grant: the exchange answers 400 invalid_scope 'Missing consents for Token Exchange in client requester' (TOKEN_EXCHANGE_ERROR, error consent_denied) and the user session lists only subject-client (an access-token exchange attaches a transient client session either way). User granted (imported consent: profile, email) exchanges with 200; with phone added as a displayed default scope of requester the exchange answers 400 again, with phone removed 200. Masks as consent_code_grant.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "\"(refresh_token_id|token_id|updated_refresh_token_id|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"age_of_refresh_token\":\"(?<masked>[0-9]+)\"",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cte\",\"enabled\":true,\"eventsEnabled\":true,\"enabledEventTypes\":[\"TOKEN_EXCHANGE\",\"TOKEN_EXCHANGE_ERROR\"],\"clientScopes\":[{\"name\":\"profile\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"gui.order\":\"2\"}},{\"name\":\"email\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"gui.order\":\"1\"}},{\"name\":\"hidden\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"false\"}},{\"id\":\"c0000000-0852-4000-8000-000000000003\",\"name\":\"phone\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"gui.order\":\"3\"}}],\"defaultDefaultClientScopes\":[\"profile\",\"email\",\"hidden\"],\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000000852\",\"username\":\"granted\",\"enabled\":true,\"email\":\"granted@localhost\",\"firstName\":\"G\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientConsents\":[{\"clientId\":\"requester\",\"grantedClientScopes\":[\"profile\",\"email\"]}]},{\"id\":\"5f0e0e7a-2222-4a2b-9c3d-000000000852\",\"username\":\"plain\",\"enabled\":true,\"email\":\"plain@localhost\",\"firstName\":\"P\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"id\":\"c0000000-0852-4000-8000-000000000001\",\"clientId\":\"subject-client\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"defaultClientScopes\":[\"profile\",\"email\",\"hidden\"],\"optionalClientScopes\":[],\"protocolMappers\":[{\"name\":\"requester-audience\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-audience-mapper\",\"config\":{\"included.client.audience\":\"requester\",\"access.token.claim\":\"true\",\"id.token.claim\":\"false\"}}]},{\"id\":\"c0000000-0852-4000-8000-000000000002\",\"clientId\":\"requester\",\"secret\":\"secret\",\"publicClient\":false,\"consentRequired\":true,\"attributes\":{\"standard.token.exchange.enabled\":\"true\"},\"defaultClientScopes\":[\"profile\",\"email\",\"hidden\"],\"optionalClientScopes\":[]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=plain&password=password",
+      "capture": {
+        "plain_at": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester&client_secret=secret&subject_token={{plain_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cte/users/5f0e0e7a-2222-4a2b-9c3d-000000000852/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=granted&password=password",
+      "capture": {
+        "granted_at": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester&client_secret=secret&subject_token={{granted_at}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cte/users/5f0e0e7a-1111-4a2b-9c3d-000000000852/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cte/clients/c0000000-0852-4000-8000-000000000002/default-client-scopes/c0000000-0852-4000-8000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=subject-client&client_secret=secret&username=granted&password=password",
+      "capture": {
+        "granted_at2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester&client_secret=secret&subject_token={{granted_at2}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cte/clients/c0000000-0852-4000-8000-000000000002/default-client-scopes/c0000000-0852-4000-8000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cte/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=requester&client_secret=secret&subject_token={{granted_at2}}&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cte/users/5f0e0e7a-1111-4a2b-9c3d-000000000852/consents",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cte/events?type=TOKEN_EXCHANGE_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cte/events?type=TOKEN_EXCHANGE",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -372,6 +372,8 @@ pub struct Trigger<'a> {
     /// `Urls.realmIssuer` of the request.
     pub issuer: Option<&'a str>,
     pub jwt: Option<&'a JwtGrant<'a>>,
+    /// The token exchange's `subject_token_type`; its subject token's payload is in [`Trigger::jwt`].
+    pub subject_token_type: Option<&'a str>,
     /// `ClientCRUDContext.getToken()` on the registration events.
     pub updater: Option<Updater>,
     /// The token's user, when it has a subject that names one.
@@ -427,6 +429,7 @@ impl<'a> Trigger<'a> {
             client_assertion_type: None,
             issuer: None,
             jwt: None,
+            subject_token_type: None,
             updater: None,
             updater_user: None,
             realm: None,
@@ -1120,6 +1123,19 @@ fn payload_map(payload: &[u8]) -> Option<Vec<(String, Json)>> {
     }
 }
 
+/// The executors over a token exchange's subject token read an access token only.
+fn check_subject_type(event: Event, subject_token_type: Option<&str>) -> Result<(), Refusal> {
+    if event == Event::TokenExchangeRequest
+        && subject_token_type != Some("urn:ietf:params:oauth:token-type:access_token")
+    {
+        return Err(refuse(
+            "invalid_request",
+            "Parameter 'subject_token' should be access_token for the executor",
+        ));
+    }
+    Ok(())
+}
+
 /// `JWTClaimEnforcerExecutor.checkClaims`.
 fn check_claims(e: &Model, payload: &[u8]) -> Result<(), Refusal> {
     const INVALID: &str = "invalid_request";
@@ -1322,13 +1338,25 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 return Err(refuse(event.name(), "Exception thrown intentionally"));
             }
         }
-        "jwt-claim-enforcer" if event == Event::JwtAuthorizationGrant => {
+        "jwt-claim-enforcer"
+            if matches!(
+                event,
+                Event::JwtAuthorizationGrant | Event::TokenExchangeRequest
+            ) =>
+        {
             if let Some(jwt) = t.jwt {
+                check_subject_type(event, t.subject_token_type)?;
                 check_claims(e, jwt.payload)?;
             }
         }
-        "downscope-assertion-grant-enforcer" if event == Event::JwtAuthorizationGrant => {
+        "downscope-assertion-grant-enforcer"
+            if matches!(
+                event,
+                Event::JwtAuthorizationGrant | Event::TokenExchangeRequest
+            ) =>
+        {
             if let Some(jwt) = t.jwt {
+                check_subject_type(event, t.subject_token_type)?;
                 outcome.restricted_scopes = Some(check_downscope(jwt, t.scope_param)?);
             }
         }

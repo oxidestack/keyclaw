@@ -12,6 +12,19 @@ use crate::users;
 
 const EXPOSED: &[&str] = &["Access-Control-Allow-Methods"];
 
+/// `revokeTokenExchangeSession` of the revoking client's tokens.
+async fn exchanged(
+    realm: &Realm,
+    sid: &str,
+    client_id: &str,
+    event: &mut EventBuilder,
+) -> Result<(), String> {
+    crate::stack::debug_boxed(|| {
+        super::token_exchange::standard::revoke_exchanged(realm, sid, client_id, event)
+    })
+    .await
+}
+
 pub async fn handle(request: &Request, realm: &Realm) -> Result<Response, String> {
     let mut event = EventBuilder::new(realm, request);
     event.event("REVOKE_GRANT");
@@ -160,7 +173,9 @@ async fn revoke(
             session::detach_client_session(&sid, true, &client.id).await?;
         }
         // The online session too, so that its access tokens stop working.
-        session::detach_client_session(&sid, false, &client.id).await?;
+        if session::detach_client_session(&sid, false, &client.id).await? {
+            exchanged(realm, &sid, &client.client_id, event).await?;
+        }
         event
             .detail(details::REVOKED_CLIENT, Some(&client.client_id))
             .session(token.text("sid"))
@@ -171,6 +186,9 @@ async fn revoke(
         let exp = token.num("exp").unwrap_or(0);
         verify::revoke_and_persist(token.jti().unwrap_or(""), now, (exp - now + 1).max(10)).await?;
         event.detail(details::TOKEN_ID, token.jti());
+        if !sid.is_empty() {
+            exchanged(realm, &sid, &client.client_id, event).await?;
+        }
     }
     event.success();
     Ok(reply::empty(request, realm, 200, cors, EXPOSED, &[]))

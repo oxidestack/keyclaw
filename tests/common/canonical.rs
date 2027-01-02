@@ -405,6 +405,14 @@ pub const SET_VALUED: &[SetRule] = &[
                    details_json_long_value column is a document of its own, covered by `scope`.",
     },
     SetRule {
+        path: "[].details.token_exchange_revoked_clients",
+        kind: SetKind::Commas,
+        only_in: &[],
+        upstream: "TokenRevocationEndpoint.revokeTokenExchangeSession joins the client ids in the order of \
+                   UserSessionModel.getAuthenticatedClientSessions(), a Map keyed by the clients' ids \
+                   (services/.../protocol/oidc/endpoints/TokenRevocationEndpoint.java).",
+    },
+    SetRule {
         path: "[].details.fields_to_update",
         kind: SetKind::Commas,
         only_in: &[],
@@ -1133,6 +1141,7 @@ pub const SET_VALUED: &[SetRule] = &[
             "saml_idp_artifact_logout",
             "saml_idp_artifact_ext",
             "saml_idp_artifact_sp",
+            "token_exchange_standard",
         ],
         upstream: "UserSessionRepresentation.clients: a HashMap<String, String> of client id to clientId \
                    (core/.../representations/idm/UserSessionRepresentation.java:35), filled per client session \

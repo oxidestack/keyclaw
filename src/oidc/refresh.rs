@@ -7,10 +7,10 @@
 //! and client sessions are removed as Keycloak removes them.
 //!
 //! Not implemented yet: consent re-checks (no consent-requiring clients can be created yet), offline token migration
-//! (`migrateOldOfflineToken`, tokens of Keycloak before 4.x), requested audiences (token exchange), backchannel logout
+//! (`migrateOldOfflineToken`, tokens of Keycloak before 4.x), backchannel logout
 //! requests to other clients, client policies, DPoP and mTLS binding, organization scopes, events.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::event::{EventBuilder, details};
 use super::jose;
@@ -52,6 +52,8 @@ pub struct RefreshClaims {
     pub has_cnf: bool,
     /// `authorization` (`getAuthorization()`): the RPT's permissions.
     pub authorization: Option<Value>,
+    /// `req-aud`: the audience a token exchange asked for, by client id.
+    pub requested_audience: Option<Vec<String>>,
 }
 
 /// `DefaultTokenManager.decode`: the signature algorithm from the header, the key by `kid` (the realm's active key of
@@ -90,6 +92,12 @@ pub fn decode(realm: &Realm, encoded: &str) -> Option<RefreshClaims> {
             .get("authorization")
             .filter(|a| !a.is_null())
             .cloned(),
+        requested_audience: payload.get("req-aud").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        }),
     })
 }
 
@@ -536,6 +544,17 @@ async fn process<'a>(
             ..Claims::default()
         };
         super::mtls::bind_refresh(&mut refresh, &access);
+        // `REQUESTED_AUDIENCE_CLIENTS` is set after `validateToken` built the access token, so a refresh does not
+        // restrict its audience; the claim is only carried on (scenario `token_exchange_standard`).
+        if let Some(audience) = &token.requested_audience {
+            let known: Vec<&String> = audience
+                .iter()
+                .filter(|id| realm.any_client_by_client_id(id).is_some())
+                .collect();
+            refresh
+                .other
+                .insert("req-aud".into(), JValue::Json(json!(known)));
+        }
         if offline_token {
             // `generateRefreshToken(oldRefreshToken, clientSession)` rebuilds the client session context from the old
             // token's whole scope before `createOrUpdateOfflineSession` checks the roles, so a refresh that asks for

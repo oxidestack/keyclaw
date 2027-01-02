@@ -7,10 +7,13 @@
 //! the requesting client or of an audience client, the latter gated on `ClientPermissions.canExchangeTo` (the FGAP v1
 //! `token-exchange.permission.client.<id>` scope permission over the realm's permissions client).
 //!
-//! Not ported (answered `unsupported_grant_type`, `docs/divergences.md`): the standard (v2) exchange itself,
-//! impersonation (`requested_subject`), exchange to an identity provider (`requested_issuer`), the SAML 2.0 requested token type, and the `TOKEN_EXCHANGE_REQUEST` client-policy event.
+//! The standard (v2) provider is [`standard`].
+//!
+//! Not ported (answered `unsupported_grant_type`, `docs/divergences.md`): v1's impersonation (`requested_subject`),
+//! exchange to an identity provider (`requested_issuer`) and the SAML 2.0 requested token type.
 
 mod external;
+pub mod standard;
 
 use serde_json::{Value, json};
 
@@ -104,13 +107,14 @@ pub async fn grant<'a>(
         .client(Some(&client.client_id));
     // The providers by `order()`: `standard` (10) before `default` (0).
     if standard_enabled() {
-        match standard_supports(client.attribute("standard.token.exchange.enabled"), params) {
+        match standard::supports(client.attribute("standard.token.exchange.enabled"), params) {
             Ok(()) => {
-                if let Err(answer) = trigger_policy(realm, client, params, event) {
-                    return answer;
-                }
+                let policies = match trigger_policy(realm, client, params, event) {
+                    Ok(outcome) => outcome,
+                    Err(answer) => return answer,
+                };
                 return match crate::stack::debug_boxed(|| {
-                    standard_exchange(request, realm, client, params, event)
+                    standard::exchange(request, realm, client, params, event, &policies)
                 })
                 .await
                 {
@@ -149,14 +153,30 @@ fn trigger_policy<'a>(
     client: &'a Client,
     params: &Params,
     event: &mut EventBuilder,
-) -> Result<(), Answer<'a>> {
+) -> Result<crate::realm::client_policies::Outcome, Answer<'a>> {
     use crate::realm::client_policies as cp;
     let facts = cp::ClientFacts::of(realm, client);
+    // The executors that read the subject token: its payload, unverified (`JWSInput`), empty when it has none.
+    let payload = params
+        .first("subject_token")
+        .and_then(jws_payload)
+        .unwrap_or_default();
+    let subject = cp::JwtGrant {
+        payload: &payload,
+        identity_provider: None,
+        default_scopes_outside_token: tokens::client_scopes(realm, client, true)
+            .into_values()
+            .filter(|s| !s.include_in_token_scope())
+            .map(|s| s.name.clone())
+            .collect(),
+    };
     let mut trigger = cp::Trigger::new(cp::Event::TokenExchangeRequest);
     trigger.client = Some(&facts);
     trigger.scope_param = params.first("scope");
+    trigger.jwt = Some(&subject);
+    trigger.subject_token_type = params.first("subject_token_type");
     match cp::run(realm, &mut trigger) {
-        Ok(_) => Ok(()),
+        Ok(outcome) => Ok(outcome),
         Err(cp::Refusal::Runtime(message)) => match server_error(&message) {
             Stop::Answer(answer) => Err(answer),
             Stop::Unsupported => unreachable!("server_error answers"),
@@ -170,157 +190,12 @@ fn trigger_policy<'a>(
     }
 }
 
-/// `StandardTokenExchangeProvider.tokenExchange`: the subject token is an access token of the realm, exchanged for a
-/// token issued to the requesting client. An audience client other than the requester, an ID token or SAML 2.0
-/// requested token type, and a client that requires consent are not ported (`unsupported_grant_type`).
-async fn standard_exchange<'a>(
-    request: &Request,
-    realm: &'a Realm,
-    client: &'a Client,
-    params: &Params,
-    event: &mut EventBuilder,
-) -> Result<Answer<'a>, Stop<'a>> {
-    event.detail("requested_token_type", params.first("requested_token_type"));
-    let subject_token = params.first("subject_token").unwrap_or_default();
-    let Some(subject) =
-        crate::stack::debug_boxed(|| verify_identity_token(request, realm, subject_token))
-            .await
-            .map_err(|e| server_error(&e))?
-    else {
-        return Err(refuse(
-            event,
-            Some("subject_token validation failure"),
-            "invalid_token",
-            400,
-            "invalid_request",
-            "Invalid token",
-            client,
-        )
-        .into());
-    };
-    event.user(Some(&subject.user.id));
-    event.detail(details::USERNAME, Some(&subject.user.username));
-    if subject.claims.get("sid").is_some() {
-        event.session(Some(&subject.session.id));
-    }
-    event.detail("subject_token_client_id", subject.claims["azp"].as_str());
-    // `getRequestedTokenType`.
-    let requested_token_type = match params.first("requested_token_type") {
-        None => ACCESS_TOKEN_TYPE,
-        Some(t) if t == ACCESS_TOKEN_TYPE => t,
-        Some(t) if t == REFRESH_TOKEN_TYPE => {
-            // `isUseRefreshToken` and `standard.token.exchange.enableRefreshRequestedTokenType` other than `NO`.
-            if client.attribute("use.refresh.tokens") != Some("false")
-                && client.attribute("standard.token.exchange.enableRefreshRequestedTokenType")
-                    == Some("SAME_SESSION")
-            {
-                t
-            } else {
-                return Err(unsupported_type(event, client).into());
-            }
-        }
-        Some(t) if t == SAML2_TOKEN_TYPE => return Err(unsupported_type(event, client).into()),
-        Some(_) => return Err(unsupported_type(event, client).into()),
-    };
-    event.detail("requested_token_type", Some(requested_token_type));
-    // `getTargetAudienceClients`: the requester itself without an `audience` parameter.
-    for (name, audience) in &params.0 {
-        if name == "audience" && *audience != client.client_id {
-            return Err(Stop::Unsupported);
-        }
-    }
-    // `validateAudience`.
-    if client.public_client {
-        return Err(refuse(
-            event,
-            Some("Public client is not allowed to exchange token"),
-            "invalid_client",
-            400,
-            "invalid_client",
-            "Public client is not allowed to exchange token",
-            client,
-        )
-        .into());
-    }
-    if !client.enabled {
-        return Err(Stop::Unsupported);
-    }
-    let holder = subject.claims["azp"]
-        .as_str()
-        .and_then(|azp| realm.any_client_by_client_id(azp));
-    if !holder.is_some_and(|h| h.id == client.id)
-        && !has_audience(&subject.claims, &client.client_id)
-    {
-        return Err(refuse(
-            event,
-            Some("client is not within the token audience"),
-            "not_allowed",
-            403,
-            "access_denied",
-            "Client is not within the token audience",
-            client,
-        )
-        .into());
-    }
-    if client.consent_required {
-        return Err(Stop::Unsupported);
-    }
-    // `getRequestedScope`: the `scope` parameter as is.
-    let scope = params.first("scope").unwrap_or_default().to_owned();
-    crate::stack::debug_boxed(|| {
-        issue(
-            request,
-            realm,
-            client,
-            client,
-            event,
-            subject,
-            requested_token_type,
-            &scope,
-        )
-    })
-    .await
-    .map_err(|e| server_error(&e))
-}
-
-/// `requested_token_type unsupported` of the standard provider.
-fn unsupported_type<'a>(event: &mut EventBuilder, client: &'a Client) -> Answer<'a> {
-    refuse(
-        event,
-        Some("requested_token_type unsupported"),
-        "invalid_request",
-        400,
-        "invalid_request",
-        "requested_token_type unsupported",
-        client,
-    )
-}
-
-/// `StandardTokenExchangeProvider.supports` for a client whose `standard.token.exchange.enabled` attribute is
-/// `enabled`: `Err` carries `context.getUnsupportedReason()`.
-fn standard_supports(enabled: Option<&str>, params: &Params) -> Result<(), &'static str> {
-    if params.first("requested_subject").is_some() {
-        return Err("Parameter 'requested_subject' is not supported for standard token exchange");
-    }
-    if params.first("requested_issuer").is_some() {
-        return Err("Parameter 'requested_issuer' is not supported for standard token exchange");
-    }
-    if params.first("subject_issuer").is_some() {
-        return Err("Parameter 'subject_issuer' is not supported for standard token exchange");
-    }
-    if !enabled.is_some_and(|v| v.eq_ignore_ascii_case("true")) {
-        return Err("Standard token exchange is not enabled for the requested client");
-    }
-    if params.first("subject_token").is_none() {
-        return Err("Parameter 'subject_token' required for standard token exchange");
-    }
-    match params.first("subject_token_type") {
-        None => Err("Parameter 'subject_token_type' required for standard token exchange"),
-        Some(t) if t != ACCESS_TOKEN_TYPE => {
-            Err("Parameter 'subject_token' supports access tokens only")
-        }
-        Some(_) => Ok(()),
-    }
+/// `new JWSInput(token).getContent()`.
+fn jws_payload(token: &str) -> Option<Vec<u8>> {
+    let mut parts = token.split('.');
+    let header = crypto::b64url_decode(parts.next()?)?;
+    serde_json::from_slice::<Value>(&header).ok()?;
+    crypto::b64url_decode(parts.next()?)
 }
 
 /// The uncaught-exception answer (`KeycloakErrorHandler`).
@@ -516,6 +391,39 @@ async fn verify_identity_token(
     }))
 }
 
+/// `getTargetAudienceClients`: the clients the `audience` parameters name, the requester itself without one.
+fn audience_clients<'a>(
+    realm: &'a Realm,
+    client: &'a Client,
+    params: &Params,
+    event: &mut EventBuilder,
+) -> Result<Vec<&'a Client>, Stop<'a>> {
+    let mut targets: Vec<&'a Client> = Vec::new();
+    for (name, audience) in &params.0 {
+        if name != "audience" {
+            continue;
+        }
+        let Some(target) = realm.any_client_by_client_id(audience) else {
+            event
+                .detail(details::REASON, Some("audience not found"))
+                .detail("audience", Some(audience));
+            event.error("client_not_found");
+            return Err(Answer::error(
+                400,
+                "invalid_client",
+                "Audience not found",
+                CorsMode::Client(client),
+            )
+            .into());
+        };
+        targets.push(target);
+    }
+    if targets.is_empty() {
+        targets.push(client);
+    }
+    Ok(targets)
+}
+
 /// `AbstractTokenExchangeProvider.exchangeClientToClient` with v1's overrides.
 async fn exchange_client_to_client<'a>(
     request: &Request,
@@ -543,32 +451,7 @@ async fn exchange_client_to_client<'a>(
         }
     };
     event.detail("requested_token_type", Some(requested_token_type));
-    // `getTargetAudienceClients`.
-    let mut targets: Vec<&'a Client> = Vec::new();
-    for (name, audience) in &params.0 {
-        if name != "audience" {
-            continue;
-        }
-        match realm.any_client_by_client_id(audience) {
-            Some(c) => targets.push(c),
-            None => {
-                event
-                    .detail(details::REASON, Some("audience not found"))
-                    .detail("audience", Some(audience));
-                event.error("client_not_found");
-                return Err(Answer::error(
-                    400,
-                    "invalid_client",
-                    "Audience not found",
-                    CorsMode::Client(client),
-                )
-                .into());
-            }
-        }
-    }
-    if targets.is_empty() {
-        targets.push(client);
-    }
+    let targets = audience_clients(realm, client, params, event)?;
     // An external subject has no token: no holder to match (`disallowOnHolderOfTokenMismatch` false) or audience.
     let external = subject.as_ref().is_some_and(|s| s.external);
     let token = subject.as_ref().filter(|s| !s.external).map(|s| &s.claims);
@@ -1086,7 +969,18 @@ async fn issue<'a>(
         id_token.as_deref(),
         now,
     )?;
-    // `res.setOtherClaims(ISSUED_TOKEN_TYPE, ...)`: `@JsonAnyGetter` after the declared properties.
+    add_issued_token_type(&mut body, issued_token_type);
+    Ok(Answer {
+        status: 200,
+        body,
+        cors: CorsMode::Client(client),
+        cookies: Vec::new(),
+        page: None,
+    })
+}
+
+/// `res.setOtherClaims(ISSUED_TOKEN_TYPE, ...)`: `@JsonAnyGetter` after the response's declared properties.
+fn add_issued_token_type(body: &mut String, issued_token_type: &str) {
     if body.ends_with('}') {
         body.pop();
         if !body.ends_with('{') {
@@ -1097,69 +991,11 @@ async fn issue<'a>(
             crate::json::json_string(issued_token_type)
         ));
     }
-    Ok(Answer {
-        status: 200,
-        body,
-        cors: CorsMode::Client(client),
-        cookies: Vec::new(),
-        page: None,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn params(pairs: &[(&str, &str)]) -> Params {
-        Params(
-            pairs
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
-        )
-    }
-
-    #[test]
-    fn standard_provider_refusal_reasons_follow_its_check_order() {
-        let p = params(&[("requested_issuer", "x"), ("requested_subject", "u")]);
-        assert_eq!(
-            standard_supports(None, &p),
-            Err("Parameter 'requested_subject' is not supported for standard token exchange")
-        );
-        assert_eq!(
-            standard_supports(Some("false"), &params(&[("subject_token", "t")])),
-            Err("Standard token exchange is not enabled for the requested client")
-        );
-        let on = Some("true");
-        assert_eq!(
-            standard_supports(on, &params(&[])),
-            Err("Parameter 'subject_token' required for standard token exchange")
-        );
-        assert_eq!(
-            standard_supports(on, &params(&[("subject_token", "t")])),
-            Err("Parameter 'subject_token_type' required for standard token exchange")
-        );
-        assert_eq!(
-            standard_supports(
-                on,
-                &params(&[
-                    ("subject_token", "t"),
-                    ("subject_token_type", REFRESH_TOKEN_TYPE)
-                ])
-            ),
-            Err("Parameter 'subject_token' supports access tokens only")
-        );
-        assert_eq!(
-            standard_supports(
-                on,
-                &params(&[
-                    ("subject_token", "t"),
-                    ("subject_token_type", ACCESS_TOKEN_TYPE)
-                ])
-            ),
-            Ok(())
-        );
-    }
 
     #[test]
     fn audiences_are_a_string_or_a_list() {
