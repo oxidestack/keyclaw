@@ -1272,9 +1272,13 @@ async fn subject_confirmations(server: &mut Server) {
 impl Server {
     /// The browser comes back with an artifact that the provider's service resolves to `message`.
     async fn artifact(&self, message: &El, relay_state: &str, cookie: &str) -> Answer {
+        self.artifact_text(&xml::to_string(message), relay_state, cookie)
+            .await
+    }
+
+    async fn artifact_text(&self, message: &str, relay_state: &str, cookie: &str) -> Answer {
         *self.resolved.lock().unwrap() = format!(
-            r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>{}</soap:Body></soap:Envelope>"#,
-            xml::to_string(message)
+            r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>{message}</soap:Body></soap:Envelope>"#
         );
         let path = format!(
             "/realms/consumer/broker/artifact/endpoint?SAMLart=AAQAAFNTU1NTU1NTU1NTU1NTU1NTU1NTSEhISEhISEhISEhISEhISEhISEg%3D&RelayState={relay_state}"
@@ -1381,6 +1385,56 @@ async fn resolved_artifacts(server: &mut Server) {
             },
             &answer,
         );
+    }
+
+    // The namespaces of a resolved message are its own, whatever their text and wherever they are declared. A declaration
+    // that nothing uses is no part of what is signed.
+    for (what, start, rewritten) in [
+        (
+            "a namespace of any text",
+            "<samlp:ArtifactResponse",
+            r#"<samlp:ArtifactResponse xmlns:any="urn:a&quot;b&lt;c&gt;d&amp;e'f&#xA;g""#,
+        ),
+        (
+            "declarations on lines of their own",
+            "<samlp:Response xmlns:samlp=",
+            "<samlp:Response\n\t\txmlns:samlp=",
+        ),
+    ] {
+        for (signature, whole, response_signed) in [
+            ("as a whole", true, false),
+            ("in its response", false, true),
+            ("in its assertion", false, false),
+        ] {
+            let (request, relay_state, cookie) = server.started_login().await;
+            let mut assertion = Assertion::of(&unique("artifact"));
+            assertion.confirmations = vec![Confirmation::bearer(&[
+                ("NotOnOrAfter", at(60)),
+                ("InResponseTo", request.clone()),
+                ("Recipient", here.clone()),
+            ])];
+            let mut inner =
+                response(&here, vec![signed(assertion.element())]).attr("InResponseTo", request);
+            if response_signed {
+                inner = signed(inner);
+            }
+            let mut outer = response(&here, vec![inner]);
+            outer.name = "ArtifactResponse";
+            outer.attrs.retain(|a| a.name != "Destination");
+            if whole {
+                outer = signed(outer);
+            }
+            let text = xml::to_string(&outer);
+            assert_eq!(text.matches(start).count(), 1, "{text}");
+            let answer = server
+                .artifact_text(&text.replace(start, rewritten), &relay_state, &cookie)
+                .await;
+            server.expect(
+                &format!("an artifact response signed {signature}, {what}"),
+                answer.accepted(),
+                &answer,
+            );
+        }
     }
 
     // What is signed when the `ArtifactResponse` is not: its one response, its assertion, both or nothing. The

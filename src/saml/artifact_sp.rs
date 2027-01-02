@@ -304,6 +304,12 @@ pub(super) fn parts_of(body: &str) -> Result<Option<Parts>, String> {
             "Message received from ArtifactResolveService is not an ArtifactResponseMessage".into(),
         );
     }
+    let standalone = |element: &roxmltree::Node| {
+        xml::standalone(body, *element).ok_or_else(|| {
+            "org.keycloak.saml.common.exceptions.ParsingException: the message cannot be read on its own"
+                .to_owned()
+        })
+    };
     // `ArtifactResponseType.getAny()`: the element after `Issuer`, `Signature` and `Status`.
     let Some(any) = message.children().find(|n| {
         n.is_element()
@@ -314,7 +320,7 @@ pub(super) fn parts_of(body: &str) -> Result<Option<Parts>, String> {
                     | (Some(PROTOCOL_NS), "Status" | "Extensions")
             )
     }) else {
-        return Ok(Some((standalone(&message, &body[message.range()]), None)));
+        return Ok(Some((standalone(&message)?, None)));
     };
     let name = any.tag_name().name();
     let is_protocol = any.tag_name().namespace() == Some(PROTOCOL_NS);
@@ -324,32 +330,9 @@ pub(super) fn parts_of(body: &str) -> Result<Option<Parts>, String> {
         return Err("Cannot recognise message contained in ArtifactResponse".into());
     }
     Ok(Some((
-        standalone(&message, &body[message.range()]),
-        Some((response, standalone(&any, &body[any.range()]))),
+        standalone(&message)?,
+        Some((response, standalone(&any)?)),
     )))
-}
-
-/// An element's text with the namespace declarations it inherits from its ancestors written on it, so it parses on its
-/// own.
-fn standalone(node: &roxmltree::Node, text: &str) -> String {
-    let name_end = text
-        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
-        .unwrap_or(text.len());
-    let tag_end = text.find('>').unwrap_or(text.len());
-    let start_tag = &text[..tag_end];
-    let mut declarations = String::new();
-    if let Some(parent) = node.parent_element() {
-        for ns in parent.namespaces() {
-            let declared = match ns.name() {
-                Some(p) => format!(" xmlns:{p}="),
-                None => " xmlns=".to_owned(),
-            };
-            if !start_tag.contains(&declared) {
-                declarations.push_str(&format!("{declared}\"{}\"", ns.uri()));
-            }
-        }
-    }
-    format!("{}{declarations}{}", &text[..name_end], &text[name_end..])
 }
 
 /// `HttpClient.execute(Soap.createMessage().addToBody(doc).buildHttpPost(uri))` on the shared client
@@ -381,6 +364,62 @@ mod tests {
         assert!(!response);
         assert!(roxmltree::Document::parse(&text).is_ok(), "{text}");
         assert!(text.starts_with("<samlp:LogoutRequest"));
+    }
+
+    /// The message keeps its namespaces, whatever they are named and however the document writes them.
+    #[test]
+    fn the_message_keeps_the_namespaces_it_was_sent_with() {
+        let uri = "urn:x&amp;y&quot;z&lt;/w&gt; 'v'&#xA;&#x9;u";
+        let own = [
+            "",
+            r#" xmlns:samlp="{P}""#,
+            "\n\t\txmlns:samlp=\"{P}\"\n\t\txmlns:q = '{U}'",
+            "\txmlns:samlp='{P}'",
+            "\r\nxmlns='urn:own'",
+            r#" xmlns="""#,
+            r#" Consent=" xmlns:q=" xmlns:r='urn:r'"#,
+        ];
+        for own in own {
+            let own = own
+                .replace("{P}", PROTOCOL_NS)
+                .replace("{U}", &uri.replace('\'', "&apos;"));
+            let body = format!(
+                r#"<s:Envelope xmlns:s="{SOAP_NS}"><s:Body><samlp:ArtifactResponse xmlns:samlp="{PROTOCOL_NS}" xmlns="{ASSERTION_NS}" xmlns:q="{uri}" ID="a"><Issuer>i</Issuer><samlp:Response{own} ID="r"><q:b q:c="d">e<!--f--><![CDATA[<g>]]></q:b><h/></samlp:Response></samlp:ArtifactResponse></s:Body></s:Envelope>"#
+            );
+            let sent = roxmltree::Document::parse(&body).unwrap();
+            let sent = sent
+                .descendants()
+                .find(|n| n.tag_name().name() == "Response")
+                .unwrap();
+            let (outer, Some((true, text))) = parts_of(&body).unwrap().unwrap() else {
+                panic!("no response: {own:?}")
+            };
+            assert!(roxmltree::Document::parse(&outer).is_ok(), "{outer}");
+            let read = roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+            let names = |n: roxmltree::Node| {
+                let mut all: Vec<(Option<String>, String)> = n
+                    .namespaces()
+                    .map(|ns| (ns.name().map(str::to_owned), ns.uri().to_owned()))
+                    .collect();
+                all.sort();
+                all
+            };
+            let root = read.root_element();
+            assert_eq!(names(root), names(sent), "{own:?}");
+            let content = |n: roxmltree::Node| -> Vec<String> {
+                n.descendants()
+                    .map(|d| {
+                        format!(
+                            "{:?} {:?} {:?}",
+                            d.tag_name(),
+                            d.text(),
+                            d.attributes().collect::<Vec<_>>().len()
+                        )
+                    })
+                    .collect()
+            };
+            assert_eq!(content(root), content(sent), "{own:?}");
+        }
     }
 
     #[test]
