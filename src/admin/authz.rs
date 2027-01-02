@@ -693,7 +693,7 @@ fn export_policy(st: &Staging, id: &str) -> Json {
                 .flatten()
                 .filter_map(|d| {
                     let id = text(field(d, "id"))?;
-                    let path = group_path(st, &id)?;
+                    let path = crate::authz::uma_permission::group_path(st, &id)?;
                     Some(format!(
                         "{{\"path\":{},\"extendChildren\":{}}}",
                         json_string(&path),
@@ -782,15 +782,6 @@ fn export_policy(st: &Staging, id: &str) -> Json {
         ),
     ));
     Json::Object(m)
-}
-
-fn group_path(st: &Staging, id: &str) -> Option<String> {
-    let g = st.find("keycloak_group", &[("id", id)])?;
-    let name = g.s("name").to_owned();
-    match g.o("parent_group").filter(|p| p.trim() != "" && *p != " ") {
-        Some(parent) => Some(format!("{}/{name}", group_path(st, parent)?)),
-        None => Some(format!("/{name}")),
-    }
 }
 
 fn ids_in(text: Option<String>) -> Vec<String> {
@@ -1582,11 +1573,9 @@ fn typed_rep(st: &Staging, id: &str) -> Json {
         .find("resource_server_policy", &[("id", id)])
         .map(|p| p.s("type").to_owned())
         .unwrap_or_default();
-    let owner = st
-        .find("resource_server_policy", &[("id", id)])
-        .and_then(|p| p.o("owner").map(str::to_owned));
-    if let Some(o) = owner {
-        m.push(("owner".into(), Json::String(o)));
+    // Only a user-managed permission's representation names its owner.
+    if kind == "uma" {
+        return crate::authz::uma_permission::representation(st, id);
     }
     let config = model::policy_config(st, id);
     let get = |k: &str| config.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
@@ -1673,12 +1662,6 @@ fn typed_rep(st: &Staging, id: &str) -> Json {
 /// The generic representation: the common fields and the stored `config`.
 fn generic_rep(st: &Staging, id: &str) -> Json {
     let mut m = model::policy_common(st, id);
-    if let Some(o) = st
-        .find("resource_server_policy", &[("id", id)])
-        .and_then(|p| p.o("owner").map(str::to_owned))
-    {
-        m.push(("owner".into(), Json::String(o)));
-    }
     let config = model::policy_config(st, id)
         .into_iter()
         .map(|(k, v)| (k, Json::String(v)))
@@ -3022,10 +3005,11 @@ fn policy_matches_filters(
     {
         return false;
     }
-    if let Some(o) = q("owner")
-        && p.o("owner") != Some(o.as_str())
-    {
-        return false;
+    // `JPAPolicyStore.find`: without an owner filter, user-owned policies are left out.
+    match q("owner") {
+        Some(o) if p.o("owner") != Some(o.as_str()) => return false,
+        None if p.o("owner").is_some() => return false,
+        _ => {}
     }
     if let Some(rt) = q("resourceType")
         && !model::policy_config(st, id)
@@ -3281,6 +3265,14 @@ async fn create_generic(mut cx: Ctx<'_>) -> Response {
     }
 }
 
+fn ticket_conflict(target: &Realm) -> Response {
+    error(
+        Some(target),
+        409,
+        r#"{"error":"conflict","error_description":"Duplicate resource error"}"#,
+    )
+}
+
 fn conflict(target: &Realm, name: &str) -> Response {
     error(
         Some(target),
@@ -3479,6 +3471,16 @@ async fn policy_resource(
             });
             if cx.schema() {
                 crate::authz::admin_permissions::remove_orphan_resources(&mut cx.st, &rs, id);
+            }
+            if crate::authz::tickets::hold(&cx.st, id) {
+                return ticket_conflict(target);
+            }
+            if cx
+                .st
+                .find("resource_server_policy", &[("id", id)])
+                .is_some_and(|p| p.s("type") == "uma")
+            {
+                crate::authz::uma_permission::on_remove(&mut cx.st, &rs, id);
             }
             model::delete_policy(&mut cx.st, &rs, id);
             let ev = cx.event(POLICY_EVENT, Operation::Delete, &cx.path(), rep);

@@ -1,12 +1,14 @@
 //! The UMA protection API, `/realms/{realm}/authz/protection/**` (`RealmsResource.getAuthorizationService` ->
 //! `AuthorizationService` -> `ProtectionService`): the caller's identity from its bearer token (`KeycloakIdentity`),
 //! the resource server named by the token's `azp`, then `resource_set` ([`resource`]); `permission`,
-//! `permission/ticket` and `uma-policy` follow.
+//! `permission/ticket` ([`ticket`]) and `uma-policy` ([`policy`]).
 
 mod permission;
+mod policy;
 mod resource;
 mod ticket;
 
+use crate::admin::events::{AdminEventBuilder, Operation};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
 use crate::oidc::verify;
@@ -81,6 +83,40 @@ impl Protection<'_> {
     }
 }
 
+/// `ProtectionService.createAdminEventBuilder`: the event's auth is the resource server's client and its service
+/// account in the event realm; the service then sets the resource type, the operation and the path.
+fn event(
+    px: &Protection<'_>,
+    resource: &str,
+    op: Operation,
+    path: &str,
+    rep: String,
+) -> AdminEventBuilder {
+    let account =
+        crate::authz::resource_server::service_account(&px.st, px.rs()).unwrap_or_default();
+    AdminEventBuilder::of(
+        px.realm,
+        (&px.realm.id, &px.realm.name),
+        px.rs(),
+        &account,
+        px.request,
+    )
+    .resource(resource)
+    .operation(op)
+    .resource_path(&[path])
+    .representation(rep)
+}
+
+/// `resourcePath(session.getContext().getUri())`: the request path below the realm.
+fn relative_path(px: &Protection<'_>) -> String {
+    let path = px.request.path();
+    path.strip_prefix("/realms/")
+        .and_then(|p| p.split_once('/'))
+        .map_or(path, |(_, rest)| rest)
+        .trim_end_matches('/')
+        .to_owned()
+}
+
 /// `/realms/{realm}/authz/protection/...`; `None` for any other path.
 pub async fn handle(request: &Request) -> Option<Response> {
     let rest = request.path().strip_prefix("/realms/")?;
@@ -103,6 +139,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
         ["resource_set", rest @ ..] => ("resource_set", rest),
         ["permission", "ticket", rest @ ..] => ("permission/ticket", rest),
         ["permission", rest @ ..] => ("permission", rest),
+        ["uma-policy", rest @ ..] => ("uma-policy", rest),
         _ => return None,
     };
     Some(match serve(request, realm, service, rest).await {
@@ -192,6 +229,7 @@ async fn serve(
         "resource_set" => resource::handle(px, rest).await,
         "permission" => permission::handle(px, rest).await,
         "permission/ticket" => ticket::handle(px, rest).await,
+        "uma-policy" => policy::handle(px, rest).await,
         _ => Ok(crate::admin::error(
             Some(realm),
             404,

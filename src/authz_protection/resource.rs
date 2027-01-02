@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::Protection;
+use super::{Protection, event, relative_path};
 use crate::admin::clients::{OWNER_REP, RESOURCE_REP, SCOPE_REP, serialize};
 use crate::admin::events::{AdminEventBuilder, Operation};
 use crate::authz::RowExt;
@@ -131,34 +131,6 @@ fn event_rep(px: &Protection<'_>, rep: &Value, known: &[String], uma: bool) -> S
     };
     let class = if uma { &UMA_EVENT } else { &RESOURCE_REP };
     serialize(&tree, Shape::Class(class), &non_empty_scopes).unwrap_or_default()
-}
-
-/// `ProtectionService.createAdminEventBuilder`: the event's auth is the resource server's client and its service
-/// account in the event realm; `ResourceSetService.audit` sets the resource type, the operation and the path.
-fn event(px: &Protection<'_>, op: Operation, path: &str, rep: String) -> AdminEventBuilder {
-    let account =
-        crate::authz::resource_server::service_account(&px.st, px.rs()).unwrap_or_default();
-    AdminEventBuilder::of(
-        px.realm,
-        (&px.realm.id, &px.realm.name),
-        px.rs(),
-        &account,
-        px.request,
-    )
-    .resource("AUTHORIZATION_RESOURCE")
-    .operation(op)
-    .resource_path(&[path])
-    .representation(rep)
-}
-
-/// `resourcePath(session.getContext().getUri())`: the request path below the realm.
-fn relative_path(px: &Protection<'_>) -> String {
-    let path = px.request.path();
-    path.strip_prefix("/realms/")
-        .and_then(|p| p.split_once('/'))
-        .map_or(path, |(_, rest)| rest)
-        .trim_end_matches('/')
-        .to_owned()
 }
 
 /// The body as a `ResourceRepresentation`-shaped value: `uri` folded into `uris`, `resource_scopes` into `scopes`,
@@ -396,6 +368,7 @@ pub(super) async fn handle(mut px: Protection<'_>, rest: &[&str]) -> Result<Resp
             event_source["id"] = json!(id);
             let ev = event(
                 &px,
+                "AUTHORIZATION_RESOURCE",
                 Operation::Create,
                 &format!("{}/{id}", relative_path(&px)),
                 event_rep(&px, &event_source, &known, true),
@@ -453,6 +426,7 @@ pub(super) async fn handle(mut px: Protection<'_>, rest: &[&str]) -> Result<Resp
             }
             let ev = event(
                 &px,
+                "AUTHORIZATION_RESOURCE",
                 Operation::Update,
                 &relative_path(&px),
                 event_rep(&px, &rep, &known, false),
@@ -478,7 +452,13 @@ pub(super) async fn handle(mut px: Protection<'_>, rest: &[&str]) -> Result<Resp
                 Err(e) => return Ok(model_error(&px, &e)),
             };
             model::delete_resource(&mut px.st, &rs, &id, true);
-            let ev = event(&px, Operation::Delete, &relative_path(&px), rep);
+            let ev = event(
+                &px,
+                "AUTHORIZATION_RESOURCE",
+                Operation::Delete,
+                &relative_path(&px),
+                rep,
+            );
             let (realm, request) = (px.realm, px.request);
             match px.commit_with(Some(ev)).await {
                 Ok(()) => crate::admin::no_content(request, Some(realm)),
