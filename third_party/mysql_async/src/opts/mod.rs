@@ -224,6 +224,8 @@ pub struct SslOpts {
     untrusted_leaf: Option<UntrustedLeaf>,
     leaf_sink: Option<UntrustedLeaf>,
     cert_policy: Option<CertPolicy>,
+    protocol_versions: Option<Vec<u16>>,
+    cipher_suites: Option<Vec<u16>>,
 }
 
 /// keyclaw: the caller's check of a server's chain: the end entity, the intermediates and the time.
@@ -252,6 +254,12 @@ pub struct CertPolicy {
     /// verdict on the chain.
     #[cfg(feature = "rustls-tls")]
     pub chain: Option<ChainCheck>,
+    /// Asked when the chain did not validate: whether the end-entity certificate (DER) is itself one of the trusted
+    /// ones, and then whether it is valid for the host name. `None` is a certificate that is not.
+    pub trusted_itself: Option<std::sync::Arc<dyn Fn(&[u8], &str) -> Option<bool> + Send + Sync>>,
+    /// Asked once the login succeeded, before anything else is sent, whether it proved the end-entity certificate
+    /// (DER) that was let through (`SslOpts::with_untrusted_leaf`). Without it nothing does.
+    pub login_proof: Option<std::sync::Arc<dyn Fn(&crate::Conn, &[u8]) -> bool + Send + Sync>>,
     identity: std::sync::Arc<()>,
 }
 
@@ -272,6 +280,8 @@ impl CertPolicy {
             name_fallback,
             #[cfg(feature = "rustls-tls")]
             chain: None,
+            trusted_itself: None,
+            login_proof: None,
             identity: std::sync::Arc::new(()),
         }
     }
@@ -280,6 +290,24 @@ impl CertPolicy {
     #[cfg(feature = "rustls-tls")]
     pub fn with_chain_check(mut self, check: Option<ChainCheck>) -> Self {
         self.chain = check;
+        self
+    }
+
+    /// The policy with the answer for a server that presents one of the trusted certificates itself.
+    pub fn with_trusted_itself(
+        mut self,
+        check: Option<std::sync::Arc<dyn Fn(&[u8], &str) -> Option<bool> + Send + Sync>>,
+    ) -> Self {
+        self.trusted_itself = check;
+        self
+    }
+
+    /// The policy with the proof of a certificate that did not chain.
+    pub fn with_login_proof(
+        mut self,
+        check: Option<std::sync::Arc<dyn Fn(&crate::Conn, &[u8]) -> bool + Send + Sync>>,
+    ) -> Self {
+        self.login_proof = check;
         self
     }
 }
@@ -306,7 +334,8 @@ impl std::hash::Hash for CertPolicy {
 
 /// keyclaw: where a verifying connection leaves the end-entity certificate (DER) of a server whose chain did not
 /// validate but was let through (MariaDB Connector/J checks such a certificate by the fingerprint the server sends
-/// after authentication). Compared and hashed by identity, so that `SslOpts` stays `Eq` and `Hash`.
+/// after authentication). While it is filled, `Conn` answers only the plugins that prove the server. Compared and hashed
+/// by identity, so that `SslOpts` stays `Eq` and `Hash`.
 #[derive(Debug, Clone, Default)]
 pub struct UntrustedLeaf(pub std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>);
 
@@ -356,6 +385,28 @@ impl SslOpts {
 
     pub fn cert_policy(&self) -> Option<&CertPolicy> {
         self.cert_policy.as_ref()
+    }
+
+    /// keyclaw: the TLS versions to offer, by their numbers; `None` for rustls' own choice.
+    pub fn with_protocol_versions(mut self, versions: Option<Vec<u16>>) -> Self {
+        self.protocol_versions = versions;
+        self
+    }
+
+    /// keyclaw: the versions of `with_protocol_versions`.
+    pub fn protocol_versions(&self) -> Option<&[u16]> {
+        self.protocol_versions.as_deref()
+    }
+
+    /// keyclaw: the cipher suites to offer, by their numbers; `None` for rustls' own choice.
+    pub fn with_cipher_suites(mut self, suites: Option<Vec<u16>>) -> Self {
+        self.cipher_suites = suites;
+        self
+    }
+
+    /// keyclaw: the suites of `with_cipher_suites`.
+    pub fn cipher_suites(&self) -> Option<&[u16]> {
+        self.cipher_suites.as_deref()
     }
 
     #[cfg(any(feature = "native-tls-tls", feature = "rustls-tls"))]
@@ -828,6 +879,15 @@ pub(crate) struct MysqlOpts {
     /// consider using TLS or encrypted tunnels for server connection.
     enable_cleartext_plugin: bool,
 
+    /// keyclaw: whether the `sha256_password` plugin is spoken (Connector/J knows it, MariaDB's driver does not).
+    sha256_password: bool,
+
+    /// keyclaw: the server's RSA public key (PEM), for a password sent without TLS.
+    server_public_key: Option<Vec<u8>>,
+
+    /// keyclaw: whether that key may be asked of the server itself. Never by default, as in both JDBC drivers.
+    public_key_retrieval: bool,
+
     /// Connection attributes to send in handshake and COM_CHANGE_USER (defaults to `None`).
     ///
     /// When set, the client will advertise `CLIENT_CONNECT_ATTRS` and send the provided
@@ -1278,6 +1338,21 @@ impl Opts {
         self.inner.mysql_opts.enable_cleartext_plugin
     }
 
+    /// keyclaw: see [`OptsBuilder::sha256_password`].
+    pub fn sha256_password(&self) -> bool {
+        self.inner.mysql_opts.sha256_password
+    }
+
+    /// keyclaw: see [`OptsBuilder::server_public_key`].
+    pub fn server_public_key(&self) -> Option<&[u8]> {
+        self.inner.mysql_opts.server_public_key.as_deref()
+    }
+
+    /// keyclaw: see [`OptsBuilder::public_key_retrieval`].
+    pub fn public_key_retrieval(&self) -> bool {
+        self.inner.mysql_opts.public_key_retrieval
+    }
+
     /// Connection attributes to send to the server, if any.
     pub fn connect_attributes(&self) -> Option<&std::collections::HashMap<String, String>> {
         self.inner.mysql_opts.connect_attributes.as_ref()
@@ -1346,6 +1421,9 @@ impl Default for MysqlOpts {
             secure_auth: true,
             client_found_rows: false,
             enable_cleartext_plugin: false,
+            sha256_password: false,
+            server_public_key: None,
+            public_key_retrieval: false,
             connect_attributes: None,
         }
     }
@@ -1693,6 +1771,24 @@ impl OptsBuilder {
     /// ```
     pub fn enable_cleartext_plugin(mut self, enable_cleartext_plugin: bool) -> Self {
         self.opts.enable_cleartext_plugin = enable_cleartext_plugin;
+        self
+    }
+
+    /// keyclaw: speaks the `sha256_password` plugin when the server asks for it.
+    pub fn sha256_password(mut self, enabled: bool) -> Self {
+        self.opts.sha256_password = enabled;
+        self
+    }
+
+    /// keyclaw: the server's RSA public key (PEM) a password is encrypted with when the connection has no TLS.
+    pub fn server_public_key(mut self, pem: Option<Vec<u8>>) -> Self {
+        self.opts.server_public_key = pem;
+        self
+    }
+
+    /// keyclaw: allows asking the server itself for that key (the drivers' `allowPublicKeyRetrieval`).
+    pub fn public_key_retrieval(mut self, allowed: bool) -> Self {
+        self.opts.public_key_retrieval = allowed;
         self
     }
 

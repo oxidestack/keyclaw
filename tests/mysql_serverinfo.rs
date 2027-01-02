@@ -43,6 +43,7 @@ fn opts(port: u16, user: &str, database: Option<&str>) -> mysql_async::Opts {
         .tcp_port(port)
         .user(Some(user))
         .pass(Some(if user == "root" { "root" } else { "test" }))
+        .public_key_retrieval(true)
         .db_name(database)
         .into()
 }

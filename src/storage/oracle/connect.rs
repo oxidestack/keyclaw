@@ -2,6 +2,10 @@
 //! refused login, an unknown service and a TLS refusal, the lines of `ExecutionExceptionHandler`'s output under `Failed to obtain
 //! JDBC connection`, recorded from the oracle (`tests/oracle/failures.golden.json`). `oracledb` is blocking: every call runs
 //! on a `spawn_blocking` thread.
+//!
+//! [`open_blocking`] is the only way to a connection (`clippy.toml` refuses `oracledb::connect` everywhere else). Over TLS
+//! the server's chain must lead to a certificate of the trust store the URL names, or of the system's when it names none,
+//! and its certificate must name the host ([`server_names`]); both are checked before anything is sent.
 
 use std::sync::Arc;
 
@@ -63,39 +67,30 @@ fn net_lines(code: usize, message: &str) -> Vec<String> {
     vec![line.clone(), line]
 }
 
-/// The host and port of the first address of a descriptor, and the protocols it names.
-fn descriptor_parts(d: &str) -> (String, String, Vec<String>) {
-    let upper = d.to_ascii_uppercase();
-    let value = |key: &str| -> Option<String> {
-        let at = upper.find(key)? + key.len();
-        let end = d[at..].find(')')? + at;
-        Some(d[at..end].trim().to_owned())
-    };
-    let mut protocols = Vec::new();
-    let mut rest = upper.as_str();
-    while let Some(at) = rest.find("(PROTOCOL=") {
-        rest = &rest[at + 10..];
-        if let Some(end) = rest.find(')') {
-            protocols.push(rest[..end].trim().to_owned());
-        }
-    }
-    (
-        value("(HOST=").unwrap_or_default(),
-        value("(PORT=").unwrap_or_default(),
-        protocols,
-    )
+/// The addresses the driver connects to, as it reads them; none when it cannot read the URL.
+fn addresses(ds: &Datasource) -> Vec<oracledb::ServerAddress> {
+    Config::default()
+        .set_connect_string(&connect_string(ds))
+        .map(|config| config.addresses())
+        .unwrap_or_default()
 }
 
 /// What the URL's address names, for the messages: host, port, and whether it asks for TLS.
 fn target(ds: &Datasource) -> (String, String, bool) {
+    let addresses = addresses(ds);
+    let tls = addresses
+        .iter()
+        .any(|address| address.protocol.as_deref() == Some("tcps"));
     match &ds.address {
-        Address::Easy {
-            host, port, tcps, ..
-        } => (host.clone(), port.clone(), *tcps),
-        Address::Sid { host, port, .. } => (host.clone(), port.clone(), false),
-        Address::Descriptor(d) => {
-            let (host, port, protocols) = descriptor_parts(d);
-            (host, port, protocols.iter().any(|p| p == "TCPS"))
+        Address::Easy { host, port, .. } | Address::Sid { host, port, .. } => {
+            (host.clone(), port.clone(), tls)
+        }
+        Address::Descriptor(_) => {
+            let first = addresses.into_iter().next();
+            let (host, port) = first.map_or_else(Default::default, |address| {
+                (address.host, address.port.to_string())
+            });
+            (host, port, tls)
         }
     }
 }
@@ -114,22 +109,66 @@ fn precheck(ds: &Datasource) -> Result<(), Failure> {
                 )));
             }
         }
-        Address::Descriptor(d) => {
-            let (_, _, protocols) = descriptor_parts(d);
-            if let Some(bad) = protocols.iter().find(|p| *p != "TCP" && *p != "TCPS") {
+        Address::Descriptor(descriptor) => {
+            if let Some(text) = super::url::text_after(descriptor) {
                 return Err(failed(net_lines(
-                    17821,
+                    18951,
                     &format!(
-                        "The network adapter in use is invalid: protocol: {bad} (CONNECTION_ID={})",
-                        connection_id()
+                        "NL exception was generated: TNS-04605: Invalid syntax error: Unexpected char or LITERAL \"{text}\""
                     ),
                 )));
+            }
+            for address in addresses(ds) {
+                let protocol = address.protocol.unwrap_or_default();
+                match protocol.as_str() {
+                    "tcp" | "tcps" => {}
+                    "" => {
+                        return Err(failed(net_lines(
+                            18952,
+                            "SO exception was generated: PROTOCOL is not specified",
+                        )));
+                    }
+                    other => {
+                        return Err(failed(net_lines(
+                            17821,
+                            &format!(
+                                "The network adapter in use is invalid: protocol: {} (CONNECTION_ID={})",
+                                other.to_ascii_uppercase(),
+                                connection_id()
+                            ),
+                        )));
+                    }
+                }
             }
         }
     }
     Ok(())
 }
 
+/// How `ojdbc17` checks the names of the server's certificate, from the connection properties: always for an Easy Connect
+/// URL unless `oracle.net.ssl_server_dn_match` is off, for a descriptor only when that property, its own
+/// `SSL_SERVER_DN_MATCH` or a distinguished name asks for it.
+fn server_names(ds: &Datasource) -> oracledb::ServerNames {
+    let on = |value: &str| {
+        ["true", "yes", "on"]
+            .iter()
+            .any(|v| value.eq_ignore_ascii_case(v))
+    };
+    let descriptor = matches!(ds.address, Address::Descriptor(_));
+    oracledb::ServerNames {
+        check: ds
+            .prop("oracle.net.ssl_server_dn_match")
+            .map(on)
+            .or((!descriptor).then_some(true)),
+        server_dn: ds.prop("oracle.net.ssl_server_cert_dn").map(str::to_owned),
+        allow_service: ds
+            .prop("oracle.net.ssl_allow_weak_dn_match")
+            .is_some_and(on),
+    }
+}
+
+/// The one place a connection is made.
+#[expect(clippy::disallowed_methods, reason = "the one opener")]
 pub(crate) fn open_blocking(ds: &Datasource) -> Result<Connection, Failure> {
     precheck(ds)?;
     let config = Config::default()
@@ -144,10 +183,9 @@ pub(crate) fn open_blocking(ds: &Datasource) -> Result<Connection, Failure> {
         )));
     }
     let mut material = tls_material(ds)?;
-    let config = match material.chain_check() {
-        Some(check) => config.set_server_chain_check(check),
-        None => config,
-    };
+    let config = config
+        .set_server_chain_check(material.chain_check())
+        .set_server_names(server_names(ds));
     let config = match &material.wallet_dir {
         Some(dir) => config.set_wallet_location(dir.to_string_lossy()),
         None => config,
@@ -273,8 +311,7 @@ fn java_date(epoch: i64) -> String {
 
 /// The driver's text for a server certificate the TLS layer refused, as the JSSE `PKIX` messages come out of `ojdbc17`
 /// (`tcps_*` cases of `tests/oracle/failures.golden.json`): an unknown issuer and an expired certificate. `first` is
-/// rustls' message. The other refusals (a name the certificate does not carry, a CA certificate as the server's) are
-/// ones the oracle accepts (ojdbc checks neither), so there is no text for them.
+/// rustls' message. A name the certificate does not carry has its own text (`ORA-17965`, the vendored driver's).
 fn certificate_lines(first: &str, lapse: u128) -> Option<Vec<String>> {
     let (alert, tail): (&str, Vec<String>) = // A self-signed server certificate (a CA certificate used as the server's) is refused by rustls whether or not the
     // client trusts it, where the JVM accepts it once trusted (a verifier in the vendored driver would be needed).
@@ -342,7 +379,6 @@ fn store_lines(code: usize, what: &str, causes: &[String]) -> Vec<String> {
 /// `oraclepki` does: it can only open an SSO wallet, and has not the classes to.
 #[derive(Default)]
 struct TlsMaterial {
-    tls: bool,
     wallet_dir: Option<std::path::PathBuf>,
     /// The certificates of the trust store the URL names.
     named: Option<TrustAnchors>,
@@ -350,24 +386,14 @@ struct TlsMaterial {
 
 impl TlsMaterial {
     /// The check of the server's chain: to an anchor of the named trust store, or of the system's.
-    fn chain_check(&mut self) -> Option<oracledb::ChainCheck> {
-        if !self.tls {
-            return None;
-        }
-        let named = self.named.take();
-        let system = TrustAnchors::system();
-        Some(oracledb::ChainCheck(Arc::new(
-            move |server, intermediates, now| {
-                let Some(named) = &named else {
-                    return system.check_server(server, intermediates, now);
-                };
-                named.check_server(server, intermediates, now).or_else(|e| {
-                    system
-                        .check_server(server, intermediates, now)
-                        .map_err(|_| e)
-                })
-            },
-        )))
+    fn chain_check(&mut self) -> oracledb::ChainCheck {
+        let trusted = self
+            .named
+            .take()
+            .map_or_else(|| Arc::clone(TrustAnchors::system()), Arc::new);
+        oracledb::ChainCheck(Arc::new(move |server, intermediates, now| {
+            trusted.check_server(server, intermediates, now)
+        }))
     }
 }
 
@@ -379,26 +405,39 @@ impl Drop for TlsMaterial {
     }
 }
 
-fn wallet_directory(ds: &Datasource) -> Option<String> {
-    if let Some(v) = ds.prop("oracle.net.wallet_location") {
-        return Some(v.to_owned());
-    }
-    if let Address::Descriptor(d) = &ds.address {
-        let upper = d.to_ascii_uppercase();
-        let at = upper.find("(MY_WALLET_DIRECTORY=")? + 21;
-        let end = d[at..].find(')')? + at;
-        return Some(d[at..end].trim().to_owned());
-    }
-    None
+/// The property that names the trust store.
+const TRUST_STORE: &str = "javax.net.ssl.trustStore";
+
+/// Whether the URL names a wallet, in a property or in the descriptor.
+fn names_a_wallet(ds: &Datasource) -> bool {
+    ds.prop("oracle.net.wallet_location").is_some()
+        || Config::default()
+            .set_connect_string(&connect_string(ds))
+            .is_ok_and(|config| config.descriptor_names_a_wallet())
 }
 
 fn tls_material(ds: &Datasource) -> Result<TlsMaterial, Failure> {
     let mut material = TlsMaterial::default();
     if !target(ds).2 {
+        // As in `ojdbc17`, nothing is read. Should the listener send the client to an address with TLS, the system's
+        // certificates are trusted only when the URL names no others.
+        material.named = ds
+            .props
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case(TRUST_STORE))
+            .then(|| TrustAnchors::new(Vec::new()));
         return Ok(material);
     }
-    material.tls = true;
-    if let Some(path) = ds.prop("javax.net.ssl.trustStore") {
+    if ds
+        .props
+        .iter()
+        .any(|(n, _)| n != TRUST_STORE && n.eq_ignore_ascii_case(TRUST_STORE))
+    {
+        return Err(failed(vec![format!(
+            "The database URL names a trust store in an option that is not read as it is written. Its name is '{TRUST_STORE}'."
+        )]));
+    }
+    if let Some(path) = ds.prop(TRUST_STORE) {
         let type_name = crate::crypto::keystore::Format::type_name(
             ds.prop("javax.net.ssl.trustStoreType"),
             path,
@@ -444,7 +483,7 @@ fn tls_material(ds: &Datasource) -> Result<TlsMaterial, Failure> {
         material.wallet_dir = Some(dir.clone());
         std::fs::write(dir.join("ewallet.pem"), pem).map_err(|e| failed(vec![e.to_string()]))?;
     }
-    if wallet_directory(ds).is_some() {
+    if names_a_wallet(ds) {
         return Err(failed(store_lines(
             17957,
             "key store",
@@ -490,52 +529,4 @@ pub(crate) async fn blocking<T: Send + 'static>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Whether a session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
-    fn takes(name: &str) -> bool {
-        use crate::trust_anchors::tests::{fixture, tls_server};
-        let (port, server) = tls_server(name, Vec::new(), 0);
-        let url = format!(
-            "jdbc:oracle:thin:@tcps://localhost:{port}/svc?javax.net.ssl.trustStore={}&javax.net.ssl.trustStorePassword=password",
-            fixture("trust.p12").display()
-        );
-        let ds = Datasource::parse(url, "u".into(), "p".into()).unwrap();
-        // The server closes after the handshake.
-        assert!(open_blocking(&ds).is_err());
-        server.join().unwrap()
-    }
-
-    #[test]
-    fn a_server_is_checked_against_the_certificates_that_may_issue() {
-        assert!(takes("by_ca.pem"));
-        assert!(!takes("by_notca.pem"));
-        assert!(!takes("by_pinned.pem"));
-    }
-
-    #[test]
-    fn java_date_is_dates_to_string() {
-        assert_eq!(java_date(1_609_459_200), "Fri Jan 01 00:00:00 GMT 2021");
-        assert_eq!(java_date(0), "Thu Jan 01 00:00:00 GMT 1970");
-        assert_eq!(java_date(1_795_265_465), "Sat Nov 21 12:51:05 GMT 2026");
-    }
-
-    #[test]
-    fn expired_certificate_text() {
-        let lines = certificate_lines(
-            "invalid peer certificate: certificate expired: verification time 1795265465 (UNIX), but certificate is not valid after 1609459200 (185806265 seconds ago)",
-            7,
-        )
-        .unwrap();
-        assert_eq!(lines.len(), 8);
-        assert_eq!(
-            lines.last().unwrap(),
-            "NotAfter: Fri Jan 01 00:00:00 GMT 2021"
-        );
-        assert!(lines[0].starts_with(
-            "ORA-17002: I/O error: IO Error (certificate_expired) PKIX path validation failed"
-        ));
-        assert!(certificate_lines("invalid peer certificate: Other(NotValidForName)", 0).is_none());
-    }
-}
+mod tests;

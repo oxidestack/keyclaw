@@ -68,17 +68,17 @@ impl Datasource {
         let rest = url
             .strip_prefix("jdbc:oracle:thin:@")
             .ok_or_else(|| url.clone())?;
-        let (target, props) = if rest.starts_with('(') {
+        let (target, props) = if rest.trim_start().starts_with('(') {
             split_descriptor(rest)
         } else {
             rest.split_once('?').unwrap_or((rest, ""))
         };
-        let props = props
-            .split('&')
-            .filter_map(|p| p.split_once('='))
-            .map(|(n, v)| (n.to_owned(), v.to_owned()))
-            .collect();
         let address = parse_address(target);
+        let easy = !matches!(address, Address::Descriptor(_));
+        let props = properties(props)
+            .into_iter()
+            .map(|(name, value)| (property_name(name, easy), value))
+            .collect();
         Ok(Datasource {
             url: url.clone(),
             user,
@@ -88,10 +88,11 @@ impl Datasource {
         })
     }
 
-    /// A connection property of the URL, by exact name.
+    /// A connection property of the URL, by exact name; of a repeated one the last value counts.
     pub(crate) fn prop(&self, name: &str) -> Option<&str> {
         self.props
             .iter()
+            .rev()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
     }
@@ -105,8 +106,68 @@ impl Datasource {
     }
 }
 
+/// The `name=value` pairs between `&`, without the spaces around names and values. A value may hold either character in
+/// double quotes, and `\\` and `\"` stand for the character (`EZConnectResolver.parseExtendedProperties`).
+fn properties(text: &str) -> Vec<(String, String)> {
+    let mut pairs = vec![(String::new(), None::<String>)];
+    let mut quoted = false;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let (name, value) = pairs.last_mut().expect("starts with one");
+        let c = match c {
+            '"' => {
+                quoted = !quoted;
+                continue;
+            }
+            '\\' => chars.next().unwrap_or(c),
+            '&' if !quoted => {
+                pairs.push((String::new(), None));
+                continue;
+            }
+            '=' if !quoted && value.is_none() => {
+                *value = Some(String::new());
+                continue;
+            }
+            c => c,
+        };
+        value.as_mut().unwrap_or(name).push(c);
+    }
+    pairs
+        .into_iter()
+        .map(|(name, value)| (name.trim().to_owned(), value.map(|v| v.trim().to_owned())))
+        .filter_map(|(name, value)| {
+            // A trust store without a name is one that cannot be read.
+            let store = property_name(name.clone(), true) == "javax.net.ssl.trustStore";
+            Some((
+                name,
+                if store {
+                    value.unwrap_or_default()
+                } else {
+                    value?
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The connection property a short name of the URL stands for, of those that decide which server is trusted
+/// (`EZConnectResolver`'s alias tables; the last two belong to the address, so a descriptor says them itself).
+fn property_name(name: String, easy: bool) -> String {
+    match name.to_ascii_lowercase().as_str() {
+        "truststore" => "javax.net.ssl.trustStore",
+        "truststore_type" => "javax.net.ssl.trustStoreType",
+        "truststore_password" => "javax.net.ssl.trustStorePassword",
+        "ssl_server_dn_match" => "oracle.net.ssl_server_dn_match",
+        "ssl_server_cert_dn" if easy => "oracle.net.ssl_server_cert_dn",
+        "wallet_location" if easy => "oracle.net.wallet_location",
+        _ => return name,
+    }
+    .to_owned()
+}
+
 /// A descriptor and the `?name=value&...` properties after its closing parenthesis (`ojdbc17` reads them there; the
-/// parentheses of the descriptor itself may hold `?` and `&` in values). An unbalanced descriptor is left whole.
+/// parentheses of the descriptor itself may hold `?` and `&` in values). An unbalanced descriptor is left whole, and so is
+/// one with anything else behind it ([`text_after`]).
 fn split_descriptor(rest: &str) -> (&str, &str) {
     let mut depth = 0usize;
     for (i, c) in rest.char_indices() {
@@ -116,7 +177,11 @@ fn split_descriptor(rest: &str) -> (&str, &str) {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
                     let (d, tail) = rest.split_at(i + 1);
-                    return (d, tail.trim_start().strip_prefix('?').unwrap_or(""));
+                    return match tail.trim_start().strip_prefix('?') {
+                        Some(options) => (d, options),
+                        None if tail.trim().is_empty() => (d, ""),
+                        None => (rest, ""),
+                    };
                 }
             }
             _ => {}
@@ -125,13 +190,34 @@ fn split_descriptor(rest: &str) -> (&str, &str) {
     (rest, "")
 }
 
+/// What stands behind the closing parenthesis of a descriptor, where the driver takes nothing but `?` and the options.
+pub(super) fn text_after(descriptor: &str) -> Option<&str> {
+    let mut depth = 0usize;
+    let end = descriptor.char_indices().find_map(|(i, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        (c == ')' && depth == 0).then_some(i + 1)
+    })?;
+    Some(descriptor[end..].trim()).filter(|text| !text.is_empty())
+}
+
 fn parse_address(target: &str) -> Address {
+    let target = target.trim_start();
     if target.starts_with('(') {
         return Address::Descriptor(target.to_owned());
     }
-    let (tcps, body) = match target.strip_prefix("tcps://") {
-        Some(b) => (true, b),
-        None => (false, target.strip_prefix("tcp://").unwrap_or(target)),
+    // The protocol in any letter case; the driver also takes it without the slashes.
+    let protocol = |name: &str| {
+        let (given, body) = target.split_once(':')?;
+        let host = body.starts_with("//") || body.starts_with(|c: char| c.is_alphabetic());
+        (given.eq_ignore_ascii_case(name) && host).then_some(body)
+    };
+    let (tcps, body) = match protocol("tcps") {
+        Some(body) => (true, body),
+        None => (false, protocol("tcp").unwrap_or(target)),
     };
     let body = body.strip_prefix("//").unwrap_or(body);
     let explicit = target.starts_with("//") || target.contains("://");
@@ -184,10 +270,44 @@ mod tests {
                 sid: "XE".into()
             }
         );
+        for address in [
+            "tcps://db:2484/svc",
+            "TCPS://db:2484/svc",
+            " tcps://db:2484/svc",
+            "tcps:db:2484/svc",
+        ] {
+            assert_eq!(
+                parse_address(address),
+                Address::Easy {
+                    tcps: true,
+                    host: "db".into(),
+                    port: "2484".into(),
+                    service: Some("svc".into())
+                },
+                "{address}"
+            );
+        }
+        // A host of that name.
         assert!(matches!(
-            parse_address("tcps://db:2484/svc"),
-            Address::Easy { tcps: true, .. }
+            parse_address("tcps:2484/svc"),
+            Address::Easy { tcps: false, host, .. } if host == "tcps"
         ));
+    }
+
+    #[test]
+    fn a_property_has_a_short_name_and_a_quoted_value() {
+        let with = ds(
+            r#"jdbc:oracle:thin:@tcps://h/s?SSL_Server_DN_Match=no&ssl_server_cert_dn="CN=a,O=\"b&c\""&truststore=/t&x"#,
+        );
+        assert_eq!(with.prop("oracle.net.ssl_server_dn_match"), Some("no"));
+        assert_eq!(
+            with.prop("oracle.net.ssl_server_cert_dn"),
+            Some(r#"CN=a,O="b&c""#)
+        );
+        assert_eq!(with.prop("javax.net.ssl.trustStore"), Some("/t"));
+        assert_eq!(with.props.len(), 3);
+        let descriptor = ds("jdbc:oracle:thin:@(DESCRIPTION=)?ssl_server_cert_dn=x");
+        assert_eq!(descriptor.prop("oracle.net.ssl_server_cert_dn"), None);
     }
 
     fn ds(url: &str) -> Datasource {

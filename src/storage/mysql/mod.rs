@@ -22,6 +22,7 @@ pub(crate) mod connect;
 pub(crate) mod export;
 pub(crate) mod init;
 pub(crate) mod mariadb_url;
+mod options;
 pub(crate) mod pool;
 pub(crate) mod store;
 pub(crate) mod url;
@@ -119,7 +120,7 @@ pub(crate) fn metadata_url(ds: &Datasource) -> String {
 /// The server's `VERSION()` and `USER()` over a connection of its own: `databaseProduct`, and MySQL's `databaseUser`
 /// (Connector/J's `getUserName` is `USER()`, `test@127.0.0.1`; MariaDB's is the configured user).
 pub(crate) async fn product_of(ds: &Datasource) -> Option<(String, String)> {
-    let mut conn = mysql_async::Conn::new(ds.opts()).await.ok()?;
+    let mut conn = connect::open(ds).await.ok()?;
     let version: Option<String> = conn.query_first("SELECT VERSION()").await.ok()?;
     let user: Option<String> = conn.query_first("SELECT USER()").await.ok()?;
     let _ = conn.disconnect().await;

@@ -53,6 +53,7 @@ fn mask(line: &str, host: &str, port: u16, unused: u16) -> String {
         .replace("CN=oracledb", "CN={{host}}")
         .replace(&format!("host {host} "), "host {{host}} ")
         .replace(&format!("//{host}:"), "//{{host}}:")
+        .replace(&format!("\"{host}\""), "\"{{host}}\"")
         .replace(&unused.to_string(), "{{unused}}");
     regex::Regex::new(&format!(r"\b{port}\b"))
         .unwrap()

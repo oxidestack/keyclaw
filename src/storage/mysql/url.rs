@@ -1,7 +1,8 @@
 //! Where and as whom keyclaw connects to MariaDB or MySQL: the JDBC URL Keycloak builds from the `db-*` options
 //! (`quarkus/config-api/.../Database.java:146-180`), read for host, port, database and the `user`/`password`
-//! parameters; the driver's other parameters are not interpreted.
+//! parameters; [`super::options`] reads the driver's parameters.
 
+use super::options;
 use crate::config::Config;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,13 +64,7 @@ impl Datasource {
             }
             _ => (first, 3306),
         };
-        let param = |name: &str| {
-            query
-                .split('&')
-                .filter_map(|kv| kv.split_once('='))
-                .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                .map(|(_, v)| decode(v))
-        };
+        let param = |name: &str| options::value(vendor, query, name);
         let user = param("user")
             .or_else(|| config.value("db-username"))
             .unwrap_or_default();
@@ -92,23 +87,9 @@ impl Datasource {
         })
     }
 
-    /// A parameter of the URL's query, case-insensitive by name, as the drivers read them.
+    /// A parameter of the URL's query, as the vendor's driver reads it.
     pub(crate) fn param(&self, name: &str) -> Option<String> {
-        self.query
-            .split('&')
-            .filter_map(|kv| kv.split_once('='))
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| decode(v))
-    }
-
-    pub(crate) fn opts(&self) -> mysql_async::Opts {
-        mysql_async::OptsBuilder::default()
-            .ip_or_hostname(self.host.clone())
-            .tcp_port(self.port)
-            .user(Some(self.user.clone()))
-            .pass(self.password.clone())
-            .db_name(Some(self.database.clone()))
-            .into()
+        options::value(&self.vendor, &self.query, name)
     }
 
     /// `db-pool-max-lifetime` in seconds; unset is the vendor default `PT7H50M` (`transformPoolMaxLifetime`).

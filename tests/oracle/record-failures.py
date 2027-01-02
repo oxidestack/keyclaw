@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Records tests/oracle/failures.golden.json from the oracle.
 
-RUN ON A NATIVE amd64 HOST (a dc-pool stand), never emulated. Needs docker (root) and curl.
+Runs on a native amd64 or arm64 host (the images have both), never emulated. Needs docker and curl.
   sudo python3 record-failures.py <outdir>            run the oracle once per case of failure-cases.json, write the golden
   sudo python3 record-failures.py --tls <outdir>      as the first form, but only the `tcps_*` cases, against the TCPS
                                                       listeners tls-setup.sh adds (run it after --servers; the oracle sees the

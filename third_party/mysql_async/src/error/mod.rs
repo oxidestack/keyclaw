@@ -181,6 +181,18 @@ pub enum DriverError {
     #[error("Invalid parsec ext-salt packet received from server")]
     InvalidParsecSalt,
 
+    /// keyclaw: the server's certificate is still to be proven by the login, and this plugin does not prove it.
+    #[error("Authentication plugin `{}' does not prove the server's certificate", name)]
+    ServerNotProven { name: String },
+
+    /// keyclaw: the login succeeded and did not prove the server's certificate.
+    #[error("The login did not prove the server's certificate (connection {})", connection)]
+    CertificateNotProven { connection: u32 },
+
+    /// keyclaw: the login needs the server's RSA key, and the caller neither gave it nor allowed asking for it.
+    #[error("Public Key Retrieval is not allowed")]
+    PublicKeyRetrievalDisabled,
+
     #[error("Bulk execute error: {}", _0)]
     BulkExecute(BulkExecuteRequestError),
 }

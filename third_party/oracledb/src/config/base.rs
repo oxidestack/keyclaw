@@ -69,6 +69,30 @@ impl PartialEq for ChainCheck {
 
 impl Eq for ChainCheck {}
 
+/// The name check of a TLS server as the caller configures it (keyclaw), for
+/// what the descriptor's SECURITY section leaves unsaid.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerNames {
+    /// Whether the names are checked. Unset, they are only when a
+    /// distinguished name is given.
+    pub check: Option<bool>,
+    /// The distinguished name the certificate must have, instead of the host.
+    pub server_dn: Option<String>,
+    /// Whether the certificate may name the service instead of the host.
+    pub allow_service: bool,
+}
+
+/// An address of the connect string (keyclaw).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerAddress {
+    /// The protocol in lower case, `None` when the address names none.
+    pub protocol: Option<String>,
+    /// The host.
+    pub host: String,
+    /// The port.
+    pub port: u16,
+}
+
 /// Represents configuration used to establish a standalone connection to the
 /// database using [connect()](`crate::connect`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +115,7 @@ pub struct Config {
     wallet_password: Option<SecretValue>,
     transport_connect_timeout: Option<Duration>,
     server_chain_check: Option<ChainCheck>,
+    server_names: ServerNames,
 }
 
 impl Config {
@@ -376,11 +401,48 @@ impl Config {
         self.user.as_deref()
     }
 
+    /// Returns the addresses of the connect string, in its order, as they are
+    /// connected to (keyclaw).
+    pub fn addresses(&self) -> Vec<ServerAddress> {
+        self.description_list
+            .iter()
+            .flat_map(|list| &list.descriptions)
+            .flat_map(|description| &description.address_lists)
+            .flat_map(|list| &list.addresses)
+            .map(|address| ServerAddress {
+                protocol: address.configured_protocol().map(str::to_lowercase),
+                host: address.host().to_owned(),
+                port: address.port(),
+            })
+            .collect()
+    }
+
+    /// Returns whether the SECURITY section of a descriptor names a wallet
+    /// (keyclaw).
+    pub fn descriptor_names_a_wallet(&self) -> bool {
+        self.description_list
+            .iter()
+            .flat_map(|list| &list.descriptions)
+            .any(|description| description.names_a_wallet())
+    }
+
     /// Sets a check of the server's certificate chain, asked before webpki's,
     /// which does not ask whether a root certificate may issue (keyclaw).
     pub fn set_server_chain_check(mut self, check: ChainCheck) -> Self {
         self.server_chain_check = Some(check);
         self
+    }
+
+    /// Sets how the names of a TLS server's certificate are checked
+    /// (keyclaw); by default they are, against the host.
+    pub fn set_server_names(mut self, names: ServerNames) -> Self {
+        self.server_names = names;
+        self
+    }
+
+    /// Returns how the names of a TLS server's certificate are checked.
+    pub(crate) fn server_names(&self) -> &ServerNames {
+        &self.server_names
     }
 
     /// Returns the check of the server's certificate chain, if one is set.
@@ -415,6 +477,10 @@ impl Default for Config {
             wallet_password: None,
             transport_connect_timeout: None,
             server_chain_check: None,
+            server_names: ServerNames {
+                check: Some(true),
+                ..ServerNames::default()
+            },
         }
     }
 }

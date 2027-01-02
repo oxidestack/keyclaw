@@ -187,7 +187,7 @@ fn io_kind(e: &tokio_postgres::Error) -> Option<std::io::ErrorKind> {
 }
 
 /// What every connection to `ds` opens with: the datasource's settings, and the session time zone pgjdbc sends.
-pub(crate) fn session_config(ds: &Datasource) -> tokio_postgres::Config {
+fn session_config(ds: &Datasource) -> tokio_postgres::Config {
     let mut config = ds.tokio_config();
     // pgjdbc sends the JVM's zone as the session time zone; the image runs in UTC.
     config.options(format!(

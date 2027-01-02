@@ -14,10 +14,13 @@
 //! - the unknown parameters keep their name and raw value; the driver lists them in the iteration order of a Java hash
 //!   map, which is not reproduced: they are printed in the URL's order, and comparisons with the oracle sort that
 //!   segment ([`sorted_unknown`]) -- collection order is not part of the contract (user decision 2026-10-03);
-//! - `useSsl`/`useSSL` (unknown to the driver as an option) set `sslMode` as `handleLegacySslSettings` does.
+//! - `useSsl`/`useSSL` (unknown to the driver as an option) set `sslMode` as `handleLegacySslSettings` does: the mode is
+//!   the one connected with ([`super::options`]).
 //!
 //! Not modelled (the caller falls back to the plain form): `address=(...)` hosts, a high-availability mode in the
 //! scheme, and values the driver refuses (the oracle does not start with them).
+
+use super::options::{self, Pairs, mariadb_ssl_mode, put};
 
 /// One option the driver maps: its name in `Configuration`'s declaration order and how it prints.
 #[derive(Clone, Copy)]
@@ -151,32 +154,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("databaseterm", "useCatalogTerm"),
 ];
 
-/// An insertion-ordered string map: a repeated key keeps its first position and takes the last value.
-#[derive(Default)]
-struct Props(Vec<(String, String)>);
-
-impl Props {
-    fn put(&mut self, key: &str, value: &str) {
-        match self.0.iter_mut().find(|e| e.0 == key) {
-            Some(e) => e.1 = value.to_owned(),
-            None => self.0.push((key.to_owned(), value.to_owned())),
-        }
-    }
-
-    fn entries(&self) -> impl Iterator<Item = &(String, String)> {
-        self.0.iter()
-    }
-}
-
-/// `String.split("&")`: trailing empty strings are dropped.
-fn split_amp(s: &str) -> Vec<&str> {
-    let mut parts: Vec<&str> = s.split('&').collect();
-    while parts.last() == Some(&"") {
-        parts.pop();
-    }
-    parts
-}
-
 #[derive(Default, Clone)]
 struct Conf {
     values: std::collections::HashMap<&'static str, String>,
@@ -212,30 +189,26 @@ pub(crate) fn metadata_url(url: &str, user: &str, has_password: bool) -> Option<
     };
     let mut database: Option<String> = None;
     // The Properties the driver parses into: user and password as Keycloak's pool passes them, then the URL's own.
-    let mut props = Props::default();
-    props.put("user", user);
+    let mut props = Pairs::new();
+    put(&mut props, "user".to_owned(), user.to_owned());
     if has_password {
-        props.put("password", "x");
+        put(&mut props, "password".to_owned(), "x".to_owned());
     }
     if let Some(add) = additional {
         match add.find('?') {
             None => database = (add.len() > 1).then(|| add[1..].to_owned()),
             Some(opt) => {
                 database = (opt != 0 && opt > 1).then(|| add[1..opt].to_owned());
-                for part in split_amp(&add[opt + 1..]) {
-                    match part.split_once('=') {
-                        None => props.put(part, ""),
-                        Some((k, v)) => props.put(k, v),
-                    }
+                for (name, value) in options::pairs("mariadb", &add[opt + 1..]) {
+                    put(&mut props, name, value);
                 }
             }
         }
     }
     // mapPropertiesToOption
     let mut conf = Conf::default();
-    let mut unmapped = Props::default();
-    let entries: Vec<(String, String)> = props.entries().map(|e| e.clone()).collect();
-    for (key, value) in &entries {
+    let mut unmapped = Pairs::new();
+    for (key, value) in &props {
         let lower = key.to_lowercase();
         let real = ALIASES
             .iter()
@@ -251,24 +224,12 @@ pub(crate) fn metadata_url(url: &str, user: &str, has_password: bool) -> Option<
         {
             set_field(&mut conf, name, *kind, value)?;
         } else {
-            unmapped.put(real, value);
+            put(&mut unmapped, real.to_owned(), value.clone());
         }
     }
-    let is_set = |k: &str| {
-        unmapped
-            .entries()
-            .find(|e| e.0 == k)
-            .is_some_and(|e| e.1 == "1" || e.1 == "true" || e.1.is_empty())
-    };
-    if is_set("useSsl") || is_set("useSSL") {
-        let mode = if is_set("trustServerCertificate") {
-            "TRUST"
-        } else if is_set("disableSslHostnameVerification") {
-            "VERIFY_CA"
-        } else {
-            "VERIFY_FULL"
-        };
-        conf.values.insert("sslMode", mode.to_owned());
+    if let Some(mode) = options::mariadb_older(&props) {
+        conf.values
+            .insert("sslMode", mode.mariadb_name().to_owned());
     }
     derive(&mut conf)?;
 
@@ -288,7 +249,7 @@ pub(crate) fn metadata_url(url: &str, user: &str, has_password: bool) -> Option<
     let mut params: Vec<String> = Vec::new();
     for (name, kind) in FIELDS {
         if *name == "timezone" {
-            params.extend(unmapped.entries().map(|e| format!("{}={}", e.0, e.1)));
+            params.extend(unmapped.iter().map(|e| format!("{}={}", e.0, e.1)));
         }
         let Some(v) = conf.values.get(name) else {
             continue;
@@ -347,7 +308,7 @@ fn set_field(conf: &mut Conf, name: &'static str, kind: Kind, value: &str) -> Op
                 return Some(());
             }
             match kind {
-                SslMode => ssl_mode(value)?,
+                SslMode => mariadb_ssl_mode(value)?.mariadb_name().to_owned(),
                 CatalogTerm => match value.to_uppercase().as_str() {
                     "CATALOG" => "CATALOG".to_owned(),
                     "SCHEMA" => "SCHEMA".to_owned(),
@@ -385,28 +346,6 @@ fn set_field(conf: &mut Conf, name: &'static str, kind: Kind, value: &str) -> Op
     };
     conf.values.insert(name, stored);
     Some(())
-}
-
-/// `SslMode.from`.
-fn ssl_mode(value: &str) -> Option<String> {
-    const MODES: &[(&str, &str, &[&str])] = &[
-        ("DISABLE", "disable", &["DISABLED", "0", "false"]),
-        ("TRUST", "trust", &["REQUIRED"]),
-        ("VERIFY_CA", "verify-ca", &["VERIFY_CA"]),
-        (
-            "VERIFY_FULL",
-            "verify-full",
-            &["VERIFY_IDENTITY", "1", "true"],
-        ),
-    ];
-    MODES
-        .iter()
-        .find(|(name, v, aliases)| {
-            name.eq_ignore_ascii_case(value)
-                || v.eq_ignore_ascii_case(value)
-                || aliases.iter().any(|a| a.eq_ignore_ascii_case(value))
-        })
-        .map(|(name, _, _)| (*name).to_owned())
 }
 
 /// What the `Configuration` constructor derives from the options.

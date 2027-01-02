@@ -1,4 +1,6 @@
 #![recursion_limit = "512"]
+// A database connection is made by its vendor's one opener only (clippy.toml).
+#![deny(clippy::disallowed_methods)]
 /// Installs ring as the process-level rustls `CryptoProvider`. The binary calls it first thing in
 /// `main`, before anything opens a TLS connection; it is idempotent, so any other entry point may call it too.
 ///

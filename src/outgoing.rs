@@ -5433,6 +5433,31 @@ fGwhyEpBWJTswn7ykyLm/EgOfrz9dOtTAEI=
         }
     }
 
+    /// A trusted certificate is the server's only with its private key.
+    #[test]
+    fn a_server_signs_the_handshake_with_the_key_of_its_certificate() {
+        use crate::trust_anchors::tests::{TLS12, TLS13, certificates, handshake, server_config};
+        for any_hostname in [false, true] {
+            let trust = Trust {
+                certificates: certificates("trust.pem"),
+                any_hostname,
+                policy: Default::default(),
+            };
+            for versions in [TLS12, TLS13] {
+                for (key, taken) in [("pinned.pem", true), ("by_ca.pem", false)] {
+                    let client = rustls::ClientConfig::builder_with_provider(provider())
+                        .with_protocol_versions(versions)
+                        .unwrap()
+                        .dangerous()
+                        .with_custom_certificate_verifier(trust.verifier().unwrap())
+                        .with_no_client_auth();
+                    let server = server_config("pinned.pem", key, versions);
+                    assert_eq!(handshake(client, server), taken, "{versions:?}, {key}");
+                }
+            }
+        }
+    }
+
     /// A CA and two certificates it signed (`*.co.uk` and `*.example.com`), valid from 2026-12-23 for 30 days.
     const POLICY_CA: &str = "-----BEGIN CERTIFICATE-----
 MIIDFDCCAfygAwIBAgIUFjOo9G4Au9+4aSEVk0qtlX1m4YowDQYJKoZIhvcNAQEL

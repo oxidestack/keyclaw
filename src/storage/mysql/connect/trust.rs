@@ -16,7 +16,7 @@ use x509_cert::{
 };
 
 use crate::crypto::keystore::{self, Entry, Format};
-use crate::storage::mysql::url::Datasource;
+use crate::storage::mysql::{options, url::Datasource};
 
 /// Why the trust could not be set up: the driver's lines, and whether MariaDB puts `(conn=<id>)` before the first.
 pub(super) struct Refusal {
@@ -24,12 +24,26 @@ pub(super) struct Refusal {
     pub conn: bool,
 }
 
-/// The certificates (DER) the URL asks to trust, or `None` for the system's roots.
+/// The certificates (DER) the URL asks to trust, or `None` for the system's roots, which
+/// `fallbackToSystemTrustStore=false` takes away.
 pub(super) fn load(ds: &Datasource) -> Result<Option<Vec<Vec<u8>>>, Refusal> {
-    if ds.vendor == "mysql" {
-        return mysql(ds);
+    let mysql_url = ds.vendor == "mysql";
+    let named = if mysql_url { mysql(ds)? } else { mariadb(ds)? };
+    if named.is_none()
+        && matches!(
+            options::boolean(ds, "fallbackToSystemTrustStore"),
+            Ok(Some(false))
+        )
+    {
+        let lines = if mysql_url {
+            let message = "Failed setting up server certificate validation because no X.509 Trust Manager was found.";
+            vec![message.to_owned(); 2]
+        } else {
+            vec!["No X509TrustManager found".to_owned()]
+        };
+        return Err(Refusal { lines, conn: false });
     }
-    mariadb(ds)
+    Ok(named)
 }
 
 /// `java.io.FileNotFoundException`'s parenthesised reason.

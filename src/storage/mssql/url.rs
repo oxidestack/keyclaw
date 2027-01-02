@@ -20,6 +20,8 @@ pub(crate) struct Datasource {
     pub password: Option<String>,
     /// The properties after the first `;`, names as written, values unwrapped.
     pub props: Vec<(String, String)>,
+    /// The driver refuses the URL for how its properties are written.
+    pub malformed: bool,
 }
 
 /// `jdbc:sqlserver://${kc.db-url-host:localhost}:${kc.db-url-port:1433};databaseName=${kc.db-url-database:keycloak}${kc.db-url-properties:}`
@@ -41,52 +43,58 @@ pub(crate) fn jdbc_url(config: &Config) -> String {
     )
 }
 
-/// `name=value;name={va;lue}` pairs: a braced value runs to its closing `}` and may hold `;`.
-fn properties(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
+/// The properties of the URL as the driver reads them (`Util.parseUrl`): `name=value` pairs between `;`, names and values
+/// without the spaces around them, a value in braces up to its closing `}` (`}}` stands for one), which may hold `;`. Names
+/// are case-insensitive, and of a repeated one the last value counts. `None` for what the driver calls badly formed: a
+/// name without `=`, braces that are not closed, and anything between them and the next `;`.
+fn properties(text: &str) -> Option<Vec<(String, String)>> {
+    let mut out: Vec<(String, String)> = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
-        let (name, after) = match rest.split_once('=') {
-            Some((n, a)) if !n.contains(';') => (n, a),
-            _ => {
-                // `name` with no `=`: skipped up to the next `;`.
-                rest = rest.split_once(';').map_or("", |(_, r)| r);
-                continue;
+        let end = rest.find([';', '=']).unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        let name = name.trim();
+        let Some(after) = after.strip_prefix('=') else {
+            if !name.is_empty() {
+                return None;
             }
+            rest = after.strip_prefix(';').unwrap_or("");
+            continue;
         };
-        let (value, tail) = if let Some(braced) = after.strip_prefix('{') {
-            // The value ends at the first `}` that is not doubled; `}}` is a literal `}`.
-            let bytes = braced.as_bytes();
-            let mut end = None;
-            let mut k = 0;
-            while k < bytes.len() {
-                if bytes[k] == b'}' {
-                    if bytes.get(k + 1) == Some(&b'}') {
-                        k += 2;
-                        continue;
+        let (value, tail) = match after.trim_start().strip_prefix('{') {
+            Some(braced) => {
+                let mut value = String::new();
+                let mut chars = braced.char_indices().peekable();
+                let end = loop {
+                    match chars.next()? {
+                        (_, '}') if chars.peek().is_some_and(|(_, c)| *c == '}') => {
+                            chars.next();
+                            value.push('}');
+                        }
+                        (at, '}') => break at + 1,
+                        (_, c) => value.push(c),
                     }
-                    end = Some(k);
-                    break;
+                };
+                let (between, tail) = braced[end..]
+                    .split_once(';')
+                    .unwrap_or((&braced[end..], ""));
+                if !between.trim().is_empty() {
+                    return None;
                 }
-                k += 1;
+                (value, tail)
             }
-            match end {
-                Some(end) => (
-                    braced[..end].replace("}}", "}"),
-                    braced[end + 1..].trim_start_matches(';'),
-                ),
-                None => (braced.to_owned(), ""),
-            }
-        } else {
-            match after.split_once(';') {
-                Some((v, t)) => (v.to_owned(), t),
-                None => (after.to_owned(), ""),
+            None => {
+                let (value, tail) = after.split_once(';').unwrap_or((after, ""));
+                (value.trim().to_owned(), tail)
             }
         };
-        out.push((name.trim().to_owned(), value));
+        match out.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            Some(pair) => pair.1 = value,
+            None => out.push((name.to_owned(), value)),
+        }
         rest = tail;
     }
-    out
+    Some(out)
 }
 
 impl Datasource {
@@ -117,7 +125,10 @@ impl Datasource {
             Some((h, i)) => (h, Some(i.to_owned())),
             None => (name, None),
         };
-        let props = properties(props);
+        let (props, malformed) = match properties(props) {
+            Some(props) => (props, false),
+            None => (Vec::new(), true),
+        };
         let get = |wanted: &str| {
             props
                 .iter()
@@ -135,6 +146,7 @@ impl Datasource {
             user,
             password,
             props,
+            malformed,
         })
     }
 
@@ -153,7 +165,7 @@ mod tests {
 
     #[test]
     fn braced_values_hold_semicolons() {
-        let p = properties("databaseName=kc;password={a;b}}c};encrypt=false");
+        let p = properties("databaseName=kc;password={a;b}}c};encrypt=false").unwrap();
         assert_eq!(
             p,
             vec![
@@ -162,5 +174,14 @@ mod tests {
                 ("encrypt".to_owned(), "false".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_repeated_name_keeps_its_last_value() {
+        let p = properties(";; encrypt = true ;x={};ENCRYPT={ strict } ;y").is_none();
+        assert!(p);
+        let p = properties(";; encrypt = true ;x={};ENCRYPT={ strict } ;").unwrap();
+        let p: Vec<(&str, &str)> = p.iter().map(|(n, v)| (&**n, &**v)).collect();
+        assert_eq!(p, [("encrypt", " strict "), ("x", "")]);
     }
 }

@@ -393,6 +393,12 @@ fn parse(url: &str) -> Result<Parsed, String> {
     })
 }
 
+/// The datasource of a URL alone.
+#[cfg(test)]
+pub(super) fn of(url: &str) -> Datasource {
+    parse(url).unwrap().inner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

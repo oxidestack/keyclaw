@@ -666,19 +666,16 @@ impl Client {
             } else {
                 TcpStream::connect(sock_addr)?
             };
-        let dn_check = description.expected_server_dn().map(|expected| {
-            crate::transport::ServerDnCheck {
-                expected: expected.to_owned(),
-                connection_id: description.connection_id().to_owned(),
-            }
-        });
+        let name_check =
+            description.server_name_check(address, self.config.server_names());
         self.transport.connect(
             stream,
             address,
             &self.config,
-            dn_check.clone(),
+            name_check.clone(),
         )?;
         self.transport.set_max_packet_size(description.sdu() as usize);
+        let over_tls = address.protocol() == "tcps";
         let mut address = address.clone();
         let mut connect_data = connect_data.to_string();
         let mut connect_message =
@@ -693,7 +690,31 @@ impl Client {
                 if let Some((before, after)) =
                     redirect_data.split_once('\u{0}')
                 {
-                    address = parse_redirect_data(before)?;
+                    let refused = |code, reason| {
+                        let id = description.connection_id();
+                        Err(Error::redirect_refused(code, reason, id))
+                    };
+                    // from a TLS address only to another, whose checks stay
+                    // the configured ones (ojdbc's `validateRedirectResponse`)
+                    let security;
+                    (address, security) = match parse_redirect_data(before) {
+                        Err(_) if over_tls => {
+                            return refused(
+                                17964,
+                                "Failed to parse redirect address",
+                            );
+                        }
+                        parsed => parsed?,
+                    };
+                    if over_tls && address.protocol() != "tcps" {
+                        return refused(17962, "Protocol downgrade");
+                    }
+                    if over_tls && security {
+                        return refused(
+                            17963,
+                            "Security parameters not allowed",
+                        );
+                    }
                     connect_data = after.to_string();
                     let new_stream =
                         TcpStream::connect((address.host(), address.port()))?;
@@ -701,7 +722,7 @@ impl Client {
                         new_stream,
                         &address,
                         &self.config,
-                        dn_check.clone(),
+                        name_check.clone(),
                     )?;
                     connect_message = ConnectMessage::new(
                         &connect_data,
@@ -718,6 +739,7 @@ impl Client {
                 self.transport.negotiate_tls(address.host(), &self.config)?;
             }
         }
+        self.transport.check_names(address.host())?;
         self.caps.adjust_for_protocol(
             connect_message.protocol_version,
             connect_message.protocol_flags,
