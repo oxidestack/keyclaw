@@ -3,10 +3,13 @@
 //! JDBC connection`, recorded from the oracle (`tests/oracle/failures.golden.json`). `oracledb` is blocking: every call runs
 //! on a `spawn_blocking` thread.
 
+use std::sync::Arc;
+
 use oracledb::{Config, Connection, Error};
 
 use super::url::{Address, Datasource};
 use crate::storage::postgres::Failure;
+use crate::trust_anchors::TrustAnchors;
 
 fn failed(lines: Vec<String>) -> Failure {
     let mut all = vec!["Failed to obtain JDBC connection".to_owned()];
@@ -140,7 +143,11 @@ pub(crate) fn open_blocking(ds: &Datasource) -> Result<Connection, Failure> {
             "invalid credential or not authorized; logon denied",
         )));
     }
-    let material = tls_material(ds)?;
+    let mut material = tls_material(ds)?;
+    let config = match material.chain_check() {
+        Some(check) => config.set_server_chain_check(check),
+        None => config,
+    };
     let config = match &material.wallet_dir {
         Some(dir) => config.set_wallet_location(dir.to_string_lossy()),
         None => config,
@@ -333,8 +340,35 @@ fn store_lines(code: usize, what: &str, causes: &[String]) -> Vec<String> {
 /// holding an `ewallet.pem` of its certificates, the one place `oracledb` takes extra trust anchors from, and a wallet
 /// location (`oracle.net.wallet_location`, a descriptor's `MY_WALLET_DIRECTORY`) is refused as `ojdbc17` without
 /// `oraclepki` does: it can only open an SSO wallet, and has not the classes to.
+#[derive(Default)]
 struct TlsMaterial {
+    tls: bool,
     wallet_dir: Option<std::path::PathBuf>,
+    /// The certificates of the trust store the URL names.
+    named: Option<TrustAnchors>,
+}
+
+impl TlsMaterial {
+    /// The check of the server's chain: to an anchor of the named trust store, or of the system's.
+    fn chain_check(&mut self) -> Option<oracledb::ChainCheck> {
+        if !self.tls {
+            return None;
+        }
+        let named = self.named.take();
+        let system = TrustAnchors::system();
+        Some(oracledb::ChainCheck(Arc::new(
+            move |server, intermediates, now| {
+                let Some(named) = &named else {
+                    return system.check_server(server, intermediates, now);
+                };
+                named.check_server(server, intermediates, now).or_else(|e| {
+                    system
+                        .check_server(server, intermediates, now)
+                        .map_err(|_| e)
+                })
+            },
+        )))
+    }
 }
 
 impl Drop for TlsMaterial {
@@ -359,10 +393,11 @@ fn wallet_directory(ds: &Datasource) -> Option<String> {
 }
 
 fn tls_material(ds: &Datasource) -> Result<TlsMaterial, Failure> {
-    let mut material = TlsMaterial { wallet_dir: None };
+    let mut material = TlsMaterial::default();
     if !target(ds).2 {
         return Ok(material);
     }
+    material.tls = true;
     if let Some(path) = ds.prop("javax.net.ssl.trustStore") {
         let type_name = crate::crypto::keystore::Format::type_name(
             ds.prop("javax.net.ssl.trustStoreType"),
@@ -384,12 +419,14 @@ fn tls_material(ds: &Datasource) -> Result<TlsMaterial, Failure> {
         })?;
         let password = ds.prop("javax.net.ssl.trustStorePassword").unwrap_or("");
         let mut pem = String::new();
+        let mut named = Vec::new();
         for alias in store.aliases() {
             if let Ok(Some(crate::crypto::keystore::Entry::TrustedCertificate(der))) =
                 store.entry(&alias, password)
             {
                 use base64::Engine;
-                let b64 = base64::engine::general_purpose::STANDARD.encode(der);
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&der);
+                named.push(der.into());
                 pem.push_str("-----BEGIN CERTIFICATE-----\n");
                 for chunk in b64.as_bytes().chunks(64) {
                     pem.push_str(std::str::from_utf8(chunk).unwrap_or_default());
@@ -398,6 +435,7 @@ fn tls_material(ds: &Datasource) -> Result<TlsMaterial, Failure> {
                 pem.push_str("-----END CERTIFICATE-----\n");
             }
         }
+        material.named = Some(TrustAnchors::new(named));
         let dir = std::env::temp_dir().join(format!(
             "keyclaw-oracle-trust-{}",
             connection_id().replace(['/', '+', '='], "")
@@ -454,6 +492,27 @@ pub(crate) async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether a session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
+    fn takes(name: &str) -> bool {
+        use crate::trust_anchors::tests::{fixture, tls_server};
+        let (port, server) = tls_server(name, Vec::new(), 0);
+        let url = format!(
+            "jdbc:oracle:thin:@tcps://localhost:{port}/svc?javax.net.ssl.trustStore={}&javax.net.ssl.trustStorePassword=password",
+            fixture("trust.p12").display()
+        );
+        let ds = Datasource::parse(url, "u".into(), "p".into()).unwrap();
+        // The server closes after the handshake.
+        assert!(open_blocking(&ds).is_err());
+        server.join().unwrap()
+    }
+
+    #[test]
+    fn a_server_is_checked_against_the_certificates_that_may_issue() {
+        assert!(takes("by_ca.pem"));
+        assert!(!takes("by_notca.pem"));
+        assert!(!takes("by_pinned.pem"));
+    }
 
     #[test]
     fn java_date_is_dates_to_string() {

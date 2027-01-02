@@ -1,0 +1,51 @@
+{
+ "note": "Outgoing HTTPS (identity-provider import-config from a discovery URL) to a server whose certificate is signed by a trusted certificate that is not a CA (by_notca, tests/fixtures/trust-anchors/README.md), recorded from the oracle.",
+ "files": {
+  "conf/trust.pem": {
+   "fixture": "trust-anchors/trust.pem"
+  }
+ },
+ "http_files": {
+  "/.well-known/openid-configuration": {
+   "content_type": "application/json",
+   "body": "{\"issuer\":\"{{files-url}}\",\"authorization_endpoint\":\"{{files-url}}/auth\",\"token_endpoint\":\"{{files-url}}/token\",\"jwks_uri\":\"{{files-url}}/jwks\"}"
+  }
+ },
+ "http_files_tls": "trust-anchors/by_notca.pem",
+ "options": {
+  "args": [
+   "start-dev",
+   "--truststore-paths=/opt/keycloak/conf/trust.pem"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/master/identity-provider/import-config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"providerId\":\"oidc\",\"fromUrl\":\"{{files-url}}/.well-known/openid-configuration\"}"
+  }
+ ]
+}

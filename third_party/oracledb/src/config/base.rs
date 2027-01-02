@@ -39,6 +39,36 @@ use super::defaults;
 use crate::error::Error;
 use crate::secret_value::SecretValue;
 
+/// The caller's check of a server's certificate chain (keyclaw): the end
+/// entity, the intermediates the server sent and the time.
+#[derive(Clone)]
+pub struct ChainCheck(
+    pub  std::sync::Arc<
+        dyn Fn(
+                &rustls::pki_types::CertificateDer<'_>,
+                &[rustls::pki_types::CertificateDer<'_>],
+                rustls::pki_types::UnixTime,
+            ) -> Result<(), rustls::Error>
+            + Send
+            + Sync,
+    >,
+);
+
+impl std::fmt::Debug for ChainCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChainCheck")
+    }
+}
+
+// Compared by identity, so that `Config` stays `Eq`.
+impl PartialEq for ChainCheck {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ChainCheck {}
+
 /// Represents configuration used to establish a standalone connection to the
 /// database using [connect()](`crate::connect`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +90,7 @@ pub struct Config {
     wallet_location: Option<String>,
     wallet_password: Option<SecretValue>,
     transport_connect_timeout: Option<Duration>,
+    server_chain_check: Option<ChainCheck>,
 }
 
 impl Config {
@@ -345,6 +376,18 @@ impl Config {
         self.user.as_deref()
     }
 
+    /// Sets a check of the server's certificate chain, asked before webpki's,
+    /// which does not ask whether a root certificate may issue (keyclaw).
+    pub fn set_server_chain_check(mut self, check: ChainCheck) -> Self {
+        self.server_chain_check = Some(check);
+        self
+    }
+
+    /// Returns the check of the server's certificate chain, if one is set.
+    pub(crate) fn server_chain_check(&self) -> Option<&ChainCheck> {
+        self.server_chain_check.as_ref()
+    }
+
     /// Returns the wallet location associated with the configuration.
     pub fn wallet_location(&self) -> Option<&str> {
         self.wallet_location.as_deref()
@@ -371,6 +414,7 @@ impl Default for Config {
             wallet_location: None,
             wallet_password: None,
             transport_connect_timeout: None,
+            server_chain_check: None,
         }
     }
 }

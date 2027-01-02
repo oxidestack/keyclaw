@@ -226,6 +226,18 @@ pub struct SslOpts {
     cert_policy: Option<CertPolicy>,
 }
 
+/// keyclaw: the caller's check of a server's chain: the end entity, the intermediates and the time.
+#[cfg(feature = "rustls-tls")]
+pub type ChainCheck = std::sync::Arc<
+    dyn Fn(
+            &rustls::pki_types::CertificateDer<'_>,
+            &[rustls::pki_types::CertificateDer<'_>],
+            rustls::pki_types::UnixTime,
+        ) -> std::result::Result<(), rustls::Error>
+        + Send
+        + Sync,
+>;
+
 /// keyclaw: the caller's certificate rules that rustls' verifier does not have. Compared and hashed by
 /// identity, so that `SslOpts` stays `Eq` and `Hash`.
 #[derive(Clone)]
@@ -236,6 +248,10 @@ pub struct CertPolicy {
     /// Whether the end-entity certificate (DER) is valid for the host name although rustls says it is not (a
     /// certificate without alternative names is matched by its common name).
     pub name_fallback: Option<std::sync::Arc<dyn Fn(&[u8], &str) -> bool + Send + Sync>>,
+    /// Asked before rustls' verifier, which does not ask whether a root certificate may issue. Its refusal is the
+    /// verdict on the chain.
+    #[cfg(feature = "rustls-tls")]
+    pub chain: Option<ChainCheck>,
     identity: std::sync::Arc<()>,
 }
 
@@ -254,8 +270,17 @@ impl CertPolicy {
         Self {
             validity,
             name_fallback,
+            #[cfg(feature = "rustls-tls")]
+            chain: None,
             identity: std::sync::Arc::new(()),
         }
+    }
+
+    /// The policy with a check of the server's chain.
+    #[cfg(feature = "rustls-tls")]
+    pub fn with_chain_check(mut self, check: Option<ChainCheck>) -> Self {
+        self.chain = check;
+        self
     }
 }
 

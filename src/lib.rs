@@ -56,6 +56,7 @@ pub mod telemetry_logs;
 pub mod theme;
 pub mod tls;
 pub mod tracing_provider;
+pub(crate) mod trust_anchors;
 pub mod user_profile;
 pub mod user_storage_sync;
 pub mod users;

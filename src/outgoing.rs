@@ -47,7 +47,6 @@ use http_body_util::BodyExt;
 use hyper_util::client::legacy::Client as Pool;
 use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
@@ -57,6 +56,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 
 use crate::config::Config;
+use crate::trust_anchors::TrustAnchors;
 
 /// `RequestUserAgent` of the oracle's Apache client: `VersionInfo` of httpclient 4.5.14 and the JRE's `java.version`.
 pub const USER_AGENT: &str = "Apache-HttpClient/4.5.14 (Java/21.0.10)";
@@ -2945,7 +2945,7 @@ fn client_identity(
 /// The trust material and host name policy of outgoing HTTPS.
 #[derive(Debug, Default)]
 pub struct Trust {
-    /// Trusted certificates (DER), the trust anchors.
+    /// Trusted certificates (DER).
     pub certificates: Vec<CertificateDer<'static>>,
     /// `tls-hostname-verifier=ANY`.
     pub any_hostname: bool,
@@ -3339,7 +3339,7 @@ impl Trust {
         Ok((trust, discovered))
     }
 
-    /// The client configuration: TLS 1.3 and 1.2, the certificates as trust anchors.
+    /// The client configuration: TLS 1.3 and 1.2, servers checked against the certificates ([`TrustAnchors`]).
     pub fn client_config(&self) -> Result<Arc<rustls::ClientConfig>, String> {
         self.client_config_with(false, None)
     }
@@ -3365,7 +3365,7 @@ impl Trust {
         client_config_of(provider, verifier, identity)
     }
 
-    /// The certificate verifier: WebPKI over the trust anchors, without the name check for `ANY` (the configured policy,
+    /// The certificate verifier: the chain ([`TrustAnchors`]), then the name unless the policy is `ANY` (the configured one,
     /// or the one a test server's `modify-truststore-spi-hostname-policy` set at run time).
     fn verifier(&self) -> Result<Arc<dyn ServerCertVerifier>, String> {
         let any = match HOSTNAME_POLICY_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
@@ -3376,30 +3376,55 @@ impl Trust {
         self.verifier_with(any)
     }
 
-    /// WebPKI over the trust anchors, without the name check when `any`.
+    /// The chain, then the name unless `any`.
     fn verifier_with(&self, any: bool) -> Result<Arc<dyn ServerCertVerifier>, String> {
-        let provider = provider();
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(self.certificates.iter().cloned());
-        let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
-            .build()
-            .map_err(|e| format!("no trusted certificates for outgoing HTTPS: {e}"))?;
-        Ok(if any {
-            Arc::new(AnyHostname(webpki))
+        if self.certificates.is_empty() {
+            return Err("no trusted certificates for outgoing HTTPS".to_owned());
+        }
+        let name = if any {
+            NameCheck::None
         } else {
-            Arc::new(ApacheHostname(webpki, self.policy))
-        })
+            NameCheck::Apache(self.policy)
+        };
+        Ok(Arc::new(Checked {
+            anchors: Arc::new(TrustAnchors::new(self.certificates.clone())),
+            name,
+            provider: provider(),
+        }))
     }
 }
 
-/// `DefaultHostnameVerifier` (the `DEFAULT`, `WILDCARD` and `STRICT` policies alike): WebPKI decides first; a name it
-/// rejects is matched again as Apache matches it (the common name when the certificate has no DNS or IP subject
-/// alternative name, a wildcard anywhere in the left-most label), and a mismatch is Apache's
-/// `SSLPeerUnverifiedException` text (checked on the oracle, 2026-10-11: `Certificate for <tlssrv> doesn't match any
-/// of the subject alternative names: [wrong.example]`). The chain is verified before the name, so a name failure means
-/// a trusted chain.
+/// The client configuration of the JVM's default trust, for a connection that leaves the `TruststoreProvider` out (an
+/// LDAP provider whose `useTruststoreSpi` is `never`): the system's trust roots and the name check of the TLS library.
+pub fn system_client_config() -> Result<Arc<rustls::ClientConfig>, String> {
+    let verifier = Checked {
+        anchors: TrustAnchors::system().clone(),
+        name: NameCheck::WebPki,
+        provider: provider(),
+    };
+    client_config_of(provider(), Arc::new(verifier), None)
+}
+
+/// Which names a server's certificate must carry once its chain is trusted.
 #[derive(Debug)]
-struct ApacheHostname(Arc<WebPkiServerVerifier>, HostnamePolicy);
+enum NameCheck {
+    /// `HostnameVerificationPolicy.ANY` (`NoopHostnameVerifier`).
+    None,
+    /// `DefaultHostnameVerifier` (the `DEFAULT`, `WILDCARD` and `STRICT` policies alike): the common name when the
+    /// certificate has no DNS or IP subject alternative name, a wildcard anywhere in the left-most label. A mismatch is
+    /// Apache's `SSLPeerUnverifiedException` text (checked on the oracle, 2026-10-11: `Certificate for <tlssrv> doesn't
+    /// match any of the subject alternative names: [wrong.example]`).
+    Apache(HostnamePolicy),
+    WebPki,
+}
+
+/// The check of a server's certificate: the chain first, then the name, so a name failure means a trusted chain.
+#[derive(Debug)]
+struct Checked {
+    anchors: Arc<TrustAnchors>,
+    name: NameCheck,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
 
 /// The message of an `SSLPeerUnverifiedException` thrown by Apache's host name verifier.
 #[derive(Debug)]
@@ -3424,41 +3449,36 @@ impl std::fmt::Display for PeerUnverified {
 
 impl std::error::Error for PeerUnverified {}
 
-impl ServerCertVerifier for ApacheHostname {
+impl ServerCertVerifier for Checked {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
         intermediates: &[CertificateDer<'_>],
         server_name: &ServerName<'_>,
-        ocsp_response: &[u8],
+        _: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        // WebPKI decides the chain first, then the name; Apache's rules decide the name whatever WebPKI said (a
-        // `*.co.uk` certificate passes WebPKI and not `DEFAULT` or `STRICT`).
-        match self
-            .0
-            .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
-        {
-            Ok(_)
-            | Err(rustls::Error::InvalidCertificate(
-                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
-            )) => {
+        self.anchors.check_server(end_entity, intermediates, now)?;
+        match self.name {
+            NameCheck::None => {}
+            NameCheck::Apache(policy) => {
                 let host = match server_name {
                     ServerName::DnsName(name) => name.as_ref().to_owned(),
                     ServerName::IpAddress(ip) => java_ip(IpAddr::from(*ip)),
                     _ => String::new(),
                 };
-                match default_hostname_verifier(&host, end_entity, self.1) {
-                    Ok(()) => Ok(ServerCertVerified::assertion()),
-                    Err(message) => {
-                        Err(rustls::Error::InvalidCertificate(CertificateError::Other(
-                            rustls::OtherError(Arc::new(PeerUnverified(message))),
-                        )))
-                    }
-                }
+                default_hostname_verifier(&host, end_entity, policy).map_err(|message| {
+                    rustls::Error::InvalidCertificate(CertificateError::Other(rustls::OtherError(
+                        Arc::new(PeerUnverified(message)),
+                    )))
+                })?;
             }
-            other => other,
+            NameCheck::WebPki => {
+                let cert = rustls::server::ParsedCertificate::try_from(end_entity)?;
+                rustls::client::verify_server_name(&cert, server_name)?;
+            }
         }
+        Ok(ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(
@@ -3467,7 +3487,12 @@ impl ServerCertVerifier for ApacheHostname {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls12_signature(message, cert, dss)
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn verify_tls13_signature(
@@ -3476,11 +3501,18 @@ impl ServerCertVerifier for ApacheHostname {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls13_signature(message, cert, dss)
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.supported_verify_schemes()
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
@@ -3680,53 +3712,6 @@ fn match_identity_legacy(host: &str, identity: &str, strict: bool) -> bool {
     };
     let dots = |text: &str| text.matches('.').count();
     matched && (!strict || dots(host) == dots(identity))
-}
-
-/// `HostnameVerificationPolicy.ANY` (`NoopHostnameVerifier`): the chain is still verified, the host name is not.
-#[derive(Debug)]
-struct AnyHostname(Arc<WebPkiServerVerifier>);
-
-impl ServerCertVerifier for AnyHostname {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        intermediates: &[CertificateDer<'_>],
-        server_name: &ServerName<'_>,
-        ocsp_response: &[u8],
-        now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        match self
-            .0
-            .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
-        {
-            Err(rustls::Error::InvalidCertificate(
-                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
-            )) => Ok(ServerCertVerified::assertion()),
-            other => other,
-        }
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls12_signature(message, cert, dss)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls13_signature(message, cert, dss)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.supported_verify_schemes()
-    }
 }
 
 /// `disable-trust-manager` (`PassthroughTrustManager` and `NoopHostnameVerifier`): any certificate, any name; the
@@ -5369,6 +5354,52 @@ fGwhyEpBWJTswn7ykyLm/EgOfrz9dOtTAEI=
         ));
         assert!(!match_identity_strict("a.b.example.org", "*.example.org"));
         assert!(!match_identity_strict("example.com", "*.com"));
+    }
+
+    /// A server is trusted by itself or through a certificate that may issue, whichever names are checked after that.
+    #[test]
+    fn servers_are_checked_against_the_certificates_that_may_issue() {
+        use crate::trust_anchors::tests::certificates;
+        let trust = |any_hostname| Trust {
+            certificates: certificates("trust.pem"),
+            any_hostname,
+            policy: Default::default(),
+        };
+        let system = Checked {
+            anchors: Arc::new(TrustAnchors::new(certificates("trust.pem"))),
+            name: NameCheck::WebPki,
+            provider: provider(),
+        };
+        let verifiers: [(&str, Arc<dyn ServerCertVerifier>, bool); 3] = [
+            ("DEFAULT", trust(false).verifier().unwrap(), true),
+            ("ANY", trust(true).verifier().unwrap(), false),
+            ("the system's", Arc::new(system), true),
+        ];
+        for (which, verifier, checks_name) in verifiers {
+            let check = |chain: &str, host: &str| {
+                let chain = certificates(chain);
+                let host = ServerName::try_from(host.to_owned()).unwrap();
+                verifier
+                    .verify_server_cert(&chain[0], &chain[1..], &host, &[], UnixTime::now())
+                    .is_ok()
+            };
+            for (chain, trusted) in [
+                ("by_ca.pem", true),
+                ("by_int_sent.pem", true),
+                ("by_int_nosign_sent.pem", false),
+                ("pinned.pem", true),
+                ("by_notca.pem", false),
+                ("by_pinned.pem", false),
+                ("by_stranger.pem", false),
+            ] {
+                assert_eq!(check(chain, "localhost"), trusted, "{which}: {chain}");
+                assert_eq!(
+                    check(chain, "other.test"),
+                    trusted && !checks_name,
+                    "{which}: {chain}, another host"
+                );
+            }
+        }
     }
 
     /// A CA and two certificates it signed (`*.co.uk` and `*.example.com`), valid from 2026-12-23 for 30 days.

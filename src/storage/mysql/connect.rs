@@ -30,14 +30,16 @@
 //! server's refusal through it is reproduced (`sha256_refusal`).
 
 use std::io::ErrorKind;
+use std::sync::Arc;
 
 use mysql_async::{CertPolicy, DriverError, Error, SslOpts, UntrustedLeaf, Validity};
-use std::sync::Arc;
+use rustls::pki_types::CertificateDer;
 
 mod trust;
 
 use super::url::Datasource;
 use crate::storage::postgres::Failure;
+use crate::trust_anchors::TrustAnchors;
 
 /// How far the server's certificate is checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,20 +136,35 @@ struct Trust {
 }
 
 /// The rules the verifier asks the caller for: MySQL checks the dates even when it trusts any
-/// certificate, and a certificate without alternative names is matched by its common name.
-fn policy(ds: &Datasource, tls: Tls) -> CertPolicy {
+/// certificate, a certificate without alternative names is matched by its common name, and the chain must end at a
+/// trusted certificate that may issue.
+fn policy(ds: &Datasource, tls: Tls, trust: &Trust) -> CertPolicy {
     let validity: Option<Arc<dyn Fn(&[&[u8]]) -> Option<Validity> + Send + Sync>> =
         (ds.vendor == "mysql" && matches!(tls, Tls::Preferred | Tls::Trust))
             .then(|| Arc::new(trust::validity) as _);
     let name_fallback: Option<Arc<dyn Fn(&[u8], &str) -> bool + Send + Sync>> =
         (tls == Tls::VerifyFull).then(|| Arc::new(trust::name_fallback) as _);
-    CertPolicy::new(validity, name_fallback)
+    let chain: Option<mysql_async::ChainCheck> = matches!(tls, Tls::VerifyCa | Tls::VerifyFull)
+        .then(|| {
+            // Connector/J also checks the dates of the anchor it reached (`X509TrustManagerWrapper`).
+            let current = |root: &&Vec<u8>| {
+                ds.vendor != "mysql" || trust::validity(&[root.as_slice()]).is_none()
+            };
+            let roots = trust.roots.iter().filter(current).cloned();
+            let anchors = TrustAnchors::new(roots.map(Into::into).collect());
+            Arc::new(
+                move |server: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], now| {
+                    anchors.check_server(server, intermediates, now)
+                },
+            ) as _
+        });
+    CertPolicy::new(validity, name_fallback).with_chain_check(chain)
 }
 
 fn ssl_opts(ds: &Datasource, tls: Tls, trust: &Trust) -> Option<SslOpts> {
     let opts = SslOpts::default()
         .with_leaf_sink(Some(trust.seen.clone()))
-        .with_cert_policy(Some(policy(ds, tls)));
+        .with_cert_policy(Some(policy(ds, tls, trust)));
     let verifying = |opts: SslOpts| {
         let roots = trust
             .roots
@@ -570,4 +587,60 @@ async fn sha256_refusal(ds: &Datasource) -> Option<String> {
         packet = read(&mut socket).await?;
     }
     refusal(&packet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trust_anchors::tests::{fixture, tls_server};
+
+    /// A MySQL 8 server's first packet: protocol 10, TLS and the 4.1 protocol among its capabilities.
+    fn greeting() -> Vec<u8> {
+        let mut packet = vec![10];
+        packet.extend(b"8.0.36\0");
+        packet.extend([1, 0, 0, 0]); // connection id
+        packet.extend(b"12345678\0"); // the first part of the nonce
+        packet.extend([0x00, 0x8a]); // CLIENT_PROTOCOL_41, CLIENT_SSL, CLIENT_SECURE_CONNECTION
+        packet.extend([45, 2, 0]); // utf8mb4, autocommit
+        packet.extend([0x08, 0x00]); // CLIENT_PLUGIN_AUTH
+        packet.push(21);
+        packet.extend([0; 10]);
+        packet.extend(b"123456789012\0");
+        packet.extend(b"mysql_native_password\0");
+        let mut out = vec![u8::try_from(packet.len()).unwrap(), 0, 0, 0];
+        out.extend(packet);
+        out
+    }
+
+    /// Whether a `VERIFY_CA` session with a server that presents `name` starts, trusting `trust-anchors/trust.p12`.
+    async fn takes(name: &str) -> bool {
+        // `SSLRequest` is 32 bytes behind a packet header.
+        let (port, server) = tls_server(name, greeting(), 36);
+        let query = format!(
+            "sslMode=VERIFY_CA&trustCertificateKeyStoreUrl=file:{}&trustCertificateKeyStorePassword=password",
+            fixture("trust.p12").display()
+        );
+        let ds = Datasource {
+            vendor: "mysql".into(),
+            url: format!("jdbc:mysql://localhost:{port}/keycloak?{query}"),
+            host: "localhost".into(),
+            port,
+            database: "keycloak".into(),
+            user: "u".into(),
+            password: Some("p".into()),
+            max_lifetime: None,
+            query,
+        };
+        // The server closes after the handshake.
+        assert!(open(&ds).await.is_err());
+        server.join().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_server_is_checked_against_the_certificates_that_may_issue() {
+        assert!(takes("by_ca.pem").await);
+        assert!(!takes("by_notca.pem").await);
+        assert!(!takes("by_pinned.pem").await);
+        assert!(!takes("by_ca_expired.pem").await);
+    }
 }

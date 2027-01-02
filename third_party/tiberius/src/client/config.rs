@@ -26,6 +26,29 @@ use jdbc::*;
 #[cfg(any(feature = "native-tls", feature = "vendored-openssl"))]
 use secrecy::SecretString;
 
+/// The caller's check of a server's certificate chain (keyclaw): the end
+/// entity, the intermediates the server sent and the time.
+#[cfg(feature = "rustls")]
+#[derive(Clone)]
+pub struct ChainCheck(
+    pub  std::sync::Arc<
+        dyn Fn(
+                &tokio_rustls::rustls::pki_types::CertificateDer<'_>,
+                &[tokio_rustls::rustls::pki_types::CertificateDer<'_>],
+                tokio_rustls::rustls::pki_types::UnixTime,
+            ) -> Result<(), tokio_rustls::rustls::Error>
+            + Send
+            + Sync,
+    >,
+);
+
+#[cfg(feature = "rustls")]
+impl std::fmt::Debug for ChainCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChainCheck")
+    }
+}
+
 #[derive(Clone, Debug)]
 /// The `Config` struct contains all configuration information
 /// required for connecting to the database with a [`Client`]. It also provides
@@ -58,8 +81,9 @@ pub struct Config {
     pub(crate) readonly: bool,
     pub(crate) packet_size: Option<u32>,
     pub(crate) hostname_in_certificate: Option<String>,
-    /// keyclaw: match the server name as mssql-jdbc does. See [`Config::match_names_as_jdbc`].
-    pub(crate) jdbc_names: bool,
+    /// keyclaw: check the server's certificate as mssql-jdbc does. See [`Config::verify_as_jdbc`].
+    #[cfg(feature = "rustls")]
+    pub(crate) jdbc_chain: Option<ChainCheck>,
     pub(crate) client_name: Option<String>,
     pub(crate) multi_subnet_failover: bool,
     pub(crate) handshake_timeout: Option<Duration>,
@@ -258,7 +282,8 @@ impl Default for Config {
             readonly: false,
             packet_size: None,
             hostname_in_certificate: None,
-            jdbc_names: false,
+            #[cfg(feature = "rustls")]
+            jdbc_chain: None,
             client_name: None,
             multi_subnet_failover: false,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
@@ -486,15 +511,15 @@ impl Config {
         self.trust.extra_cas.push(ExtraCa::Bundle(bundle.into()));
     }
 
-    /// Match the server name against the certificate as mssql-jdbc does: the
-    /// host (or [`hostname_in_certificate`](Self::hostname_in_certificate)) is
-    /// compared with the certificate's DNS alternative names and its common
-    /// name only, never with an IP alternative name. The chain, validity and
-    /// signatures are still checked by webpki. rustls backend only.
+    /// Check the server's certificate as mssql-jdbc does. The host (or
+    /// [`hostname_in_certificate`](Self::hostname_in_certificate)) is compared with the certificate's DNS alternative
+    /// names and its common name only, never with an IP alternative name. `chain` is asked before webpki, which checks
+    /// the chain, validity and signatures but not whether a root certificate may issue. rustls backend only.
     ///
     /// keyclaw addition.
-    pub fn match_names_as_jdbc(&mut self) {
-        self.jdbc_names = true;
+    #[cfg(feature = "rustls")]
+    pub fn verify_as_jdbc(&mut self, chain: ChainCheck) {
+        self.jdbc_chain = Some(chain);
     }
 
     /// Use a compiled-in snapshot of Mozilla's root CA store (via the

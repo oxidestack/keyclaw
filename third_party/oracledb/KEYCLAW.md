@@ -14,6 +14,10 @@ oracledb 26.0.0-beta.6 (UPL-1.0 OR Apache-2.0, used under Apache-2.0), the crate
   still enforced; the handshake signatures still go through webpki. `Cargo.toml`: `x509-cert` (Apache-2.0 OR MIT) reads that
   certificate's subject, key and validity.
 
+- `Config::set_server_chain_check` / `ChainCheck` (`src/config/base.rs`, `src/transport.rs`): the caller's check of the
+  server's chain, asked before webpki, which does not ask whether a root certificate may issue (keyclaw:
+  `src/trust_anchors.rs`).
+
 Wired in by `[patch.crates-io]` in the root `Cargo.toml`. Re-sync when a stable `oracledb` is published.
 
 ## Descriptor `SSL_SERVER_CERT_DN` check

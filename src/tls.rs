@@ -31,6 +31,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::config::Config;
 use crate::crypto::keystore::{self, Entry};
+use crate::trust_anchors::{TrustAnchors, authorities};
 
 /// `https-client-auth`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -979,10 +980,11 @@ pub fn from_pem_files(cert_file: &str, key_file: &str) -> Result<TlsAcceptor, St
 
 /// Client certificate checks as JSSE's `X509TrustManagerImpl` (PKIX) makes them for `want`/`needClientAuth`: the
 /// CertificateRequest names the trusted certificates' subjects; a certificate found in the trust store is trusted as
-/// is (`PKIXValidator`: the chain's first certificate is a trust anchor), any other must chain to one (WebPKI).
+/// is (`PKIXValidator`: the chain's first certificate is a trust anchor), any other must chain to one that may issue
+/// ([`TrustAnchors`]).
 #[derive(Debug)]
 struct JsseClientVerifier {
-    trusted: Vec<CertificateDer<'static>>,
+    anchors: TrustAnchors,
     chained: Option<Arc<dyn ClientCertVerifier>>,
     hints: Vec<DistinguishedName>,
     mandatory: bool,
@@ -997,17 +999,20 @@ impl JsseClientVerifier {
     ) -> Self {
         let mut roots = rustls::RootCertStore::empty();
         roots.add_parsable_certificates(trusted.iter().cloned());
+        // Every trusted certificate is named, one that may not issue too (`X509TrustManager.getAcceptedIssuers`).
         let hints = roots.subjects();
-        let chained = (!roots.is_empty())
+        let anchors = TrustAnchors::new(trusted);
+        let issuing = anchors.issuing();
+        let chained = (!issuing.is_empty())
             .then(|| {
-                WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+                WebPkiClientVerifier::builder_with_provider(issuing.clone(), provider.clone())
                     .allow_unauthenticated()
                     .build()
                     .ok()
             })
             .flatten();
         JsseClientVerifier {
-            trusted,
+            anchors,
             chained,
             hints,
             mandatory,
@@ -1031,15 +1036,11 @@ impl ClientCertVerifier for JsseClientVerifier {
         intermediates: &[CertificateDer<'_>],
         now: UnixTime,
     ) -> Result<ClientCertVerified, rustls::Error> {
-        if self
-            .trusted
-            .iter()
-            .any(|t| t.as_ref() == end_entity.as_ref())
-        {
+        if self.anchors.contains(end_entity) {
             return Ok(ClientCertVerified::assertion());
         }
         match &self.chained {
-            Some(v) => v.verify_client_cert(end_entity, intermediates, now),
+            Some(v) => v.verify_client_cert(end_entity, &authorities(intermediates), now),
             None => Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::UnknownIssuer,
             )),
