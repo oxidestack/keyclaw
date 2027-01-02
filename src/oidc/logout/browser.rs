@@ -1919,6 +1919,8 @@ fn verify_post_logout_redirect(
     };
     let mut with_valid = client.clone();
     with_valid.redirect_uris = valid;
+    // `LogoutEndpoint` asks for the OpenID Connect check whatever the client's protocol: it adds `state` itself.
+    with_valid.protocol = None;
     crate::admin::redirect_uri::verify(request, realm, &with_valid, uri)
 }
 

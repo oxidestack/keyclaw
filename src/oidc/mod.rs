@@ -43,6 +43,7 @@ pub mod pairwise;
 pub mod par;
 pub mod password;
 pub mod pre_authorized;
+pub mod redirect_params;
 pub mod refresh;
 pub mod registration;
 pub mod reply;

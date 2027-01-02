@@ -10,6 +10,7 @@
 
 use crate::hostname::{self, UrlType};
 use crate::http1::{Request, Response};
+use crate::oidc::redirect_params::{self, Parts};
 use crate::realm::Realm;
 use crate::realm::http::html_security_headers;
 use crate::realm::model::Client;
@@ -175,7 +176,10 @@ pub async fn page(request: &Request, realm: &Realm, rest: &str) -> Response {
     };
     let mut r = match (rest, request.method.as_str()) {
         ("index.html", "GET" | "HEAD") => redirect(request, realm),
-        (_, "GET" | "HEAD") => main_page(request, realm, who.as_ref()),
+        (_, "GET" | "HEAD") => match without_foreign_answer(&request.target) {
+            Some(target) => redirect_to(request, realm, &target),
+            None => main_page(request, realm, who.as_ref()),
+        },
         _ => crate::realm::http::json(Some(realm), 405, super::METHOD_NOT_ALLOWED),
     };
     for (i, c) in cookies.into_headers().into_iter().enumerate() {
@@ -202,11 +206,30 @@ fn redirect(request: &Request, realm: &Realm) -> Response {
     } else {
         format!("{path}/../")
     };
-    let mut location = format!("{}{joined}", hostname::request_origin(request));
+    let mut target = joined;
     if let Some(q) = query {
-        location.push('?');
-        location.push_str(q);
+        target.push('?');
+        target.push_str(q);
     }
+    redirect_to(request, realm, &target)
+}
+
+/// The console's address without an authorization answer it did not ask for (one without a `state`, which its own
+/// requests always send), `None` when it carries none. The console signs in with its own address as the redirect URI,
+/// which may not hold such parameters. Keycloak's console does this in the page from 26.8.0 on
+/// (`stripForeignAuthResponse.ts`); the one served here is 26.5.3's.
+fn without_foreign_answer(target: &str) -> Option<String> {
+    let mut parts = Parts::of(target);
+    if !(parts.query_has("code") || parts.query_has("error")) || parts.query_has("state") {
+        return None;
+    }
+    parts.remove(&redirect_params::RESPONSE_PARAMS);
+    parts.remove(&["error_uri"]);
+    Some(parts.to_string())
+}
+
+fn redirect_to(request: &Request, realm: &Realm, target: &str) -> Response {
+    let location = format!("{}{target}", hostname::request_origin(request));
     let mut headers =
         crate::admin::security_headers_by_media_type(Response::new(302), request, Some(realm))
             .headers;
