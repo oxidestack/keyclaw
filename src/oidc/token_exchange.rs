@@ -224,6 +224,9 @@ struct Exchanged {
     /// The subject came from an external identity provider (`exchangeExternalToken`): no subject token, so no token
     /// holder or audience to check and none of its scopes.
     external: bool,
+    /// The token is of a transient client session (`nt`, `ft`). Keycloak verifies it into a transient copy of the
+    /// user session, whatever its `sid`: nothing of a further exchange outlives the request.
+    transient_client: bool,
 }
 
 /// `V1TokenExchangeProvider.tokenExchange`.
@@ -364,8 +367,9 @@ async fn verify_identity_token(
     else {
         return Ok(None);
     };
+    let lookup = verify::access_lookup(&token);
     let stored = match crate::stack::debug_boxed(|| {
-        verify::find_valid_session(realm, &token, holder, verify::access_lookup(&token), now_ms)
+        verify::find_valid_session(realm, &token, holder, lookup, now_ms)
     })
     .await?
     {
@@ -388,6 +392,7 @@ async fn verify_identity_token(
         user,
         session: stored,
         external: false,
+        transient_client: lookup.transient_client,
     }))
 }
 
@@ -759,10 +764,12 @@ async fn issue<'a>(
         session: stored,
         claims,
         external,
+        transient_client,
     } = subject;
-    // A subject token without `sid` (a client-credentials token) runs in a transient session: nothing of it is
-    // persisted, and the token answers without a session id or refresh token (`V1TokenExchangeProvider`).
-    let transient = claims.get("sid").is_none();
+    // A subject token without `sid` (a client-credentials token) or of a transient client session runs in a
+    // transient session: nothing of it is persisted, and the token answers without a session id or refresh token
+    // (`V1TokenExchangeProvider`).
+    let transient = transient_client || claims.get("sid").is_none();
     let now_ms = password::now_millis();
     let now = crate::clock::seconds(now_ms);
     let issuer = verify::realm_url(request, realm);
@@ -778,9 +785,14 @@ async fn issue<'a>(
         attached.push(client);
     }
     for (i, c) in attached.into_iter().enumerate() {
-        let existing = crate::stack::debug_boxed(|| session::load(&stored.id, offline, &c.id))
-            .await?
-            .and_then(|s| s.client);
+        // A transient copy of a session has no client sessions.
+        let existing = if transient_client {
+            None
+        } else {
+            crate::stack::debug_boxed(|| session::load(&stored.id, offline, &c.id))
+                .await?
+                .and_then(|s| s.client)
+        };
         if i > 0 && existing.is_some() {
             continue;
         }
@@ -866,14 +878,19 @@ async fn issue<'a>(
         offline || offline_requested,
         stored.remember_me,
     );
-    let (mut access, _, token_type) = password::access_token(
-        &ctx,
-        &issuer,
-        &stored.id,
-        now,
-        exp,
-        offline || offline_requested,
-    )?;
+    let (mut access, _, token_type) = if transient_client {
+        let session_type = if offline { "ft" } else { "nt" };
+        password::access_token_of(&ctx, &issuer, &stored.id, now, exp, session_type, None)?
+    } else {
+        password::access_token(
+            &ctx,
+            &issuer,
+            &stored.id,
+            now,
+            exp,
+            offline || offline_requested,
+        )?
+    };
     // `issuedFor(client)` and `addAudience(target)`.
     access.azp = Some(client.client_id.clone());
     if transient {

@@ -415,6 +415,7 @@ pub(super) async fn exchange<'a>(
         user,
         session: stored,
         external: true,
+        transient_client: false,
     })
 }
 

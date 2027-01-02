@@ -1142,6 +1142,7 @@ pub const SET_VALUED: &[SetRule] = &[
             "saml_idp_artifact_ext",
             "saml_idp_artifact_sp",
             "token_exchange_standard",
+            "token_exchange_standard_chains",
         ],
         upstream: "UserSessionRepresentation.clients: a HashMap<String, String> of client id to clientId \
                    (core/.../representations/idm/UserSessionRepresentation.java:35), filled per client session \

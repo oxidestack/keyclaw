@@ -260,13 +260,14 @@ impl<'a> Issue<'a, '_> {
             user,
             session: stored,
             claims,
+            transient_client,
             ..
         } = subject;
         let refresh_requested = requested_token_type == REFRESH_TOKEN_TYPE;
         // A subject token without a session (client credentials) has a transient user session.
         let transient_user = claims.get("sid").is_none();
         let offline = stored.offline;
-        if refresh_requested && (transient_user || offline) {
+        if refresh_requested && (transient_user || transient_client || offline) {
             let reason = "Refresh token not valid as requested_token_type because creating a new session is needed";
             return Err(refuse(
                 event,
@@ -284,7 +285,7 @@ impl<'a> Issue<'a, '_> {
         let issuer = verify::realm_url(request, realm);
 
         // `attachAuthenticationSession`. A copy of an offline or transient session has no client sessions.
-        let existing = if transient_user || offline {
+        let existing = if transient_user || transient_client || offline {
             None
         } else {
             crate::stack::debug_boxed(|| session::load(&stored.id, false, &client.id))
