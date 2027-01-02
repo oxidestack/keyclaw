@@ -1267,10 +1267,7 @@ pub fn policy_to_model_in(
     // A deployed script policy (`DeployedScriptPolicyFactory`, from a provider JAR's `keycloak-scripts.json`) is a
     // policy type too; its `onImport` does not throw (`isDeployed`).
     // `uma` is an internal provider: it has no place among the types an import or `policy/providers` names.
-    if kind != "uma"
-        && !POLICY_TYPES.contains(&kind.as_str())
-        && crate::providers::scripts::policy(&kind).is_none()
-    {
+    if kind != "uma" && !POLICY_TYPES.contains(&kind.as_str()) && !is_deployed_script(&kind) {
         return Err(server(format!(
             "Couldn't find policy provider with type [{kind}]"
         )));
@@ -1282,6 +1279,11 @@ pub fn policy_to_model_in(
             on_change(st, realm_id, rs, id, &kind, &policy_name, rep, mode)
         }
     }
+}
+
+/// Whether `kind` is the type of a deployed script policy.
+pub(super) fn is_deployed_script(kind: &str) -> bool {
+    crate::providers::scripts::policy(kind).is_some()
 }
 
 /// `RepresentationToModel.updateResources` (without fine-grained admin permissions' typed resources).

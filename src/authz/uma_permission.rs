@@ -68,6 +68,23 @@ fn create_child(
     Ok(())
 }
 
+/// `createJSPolicy`: the condition is the type of a deployed script policy; upstream fails on any other.
+fn create_condition(
+    st: &mut Staging,
+    realm_id: &str,
+    rs: &str,
+    policy: &str,
+    owner: Option<&str>,
+    condition: &str,
+) -> Result<()> {
+    if !model::is_deployed_script(condition) {
+        return Err(model::Error::Server(format!(
+            "Couldn't find a script policy with type [{condition}]"
+        )));
+    }
+    create_child(st, realm_id, rs, policy, owner, condition, None)
+}
+
 /// `onCreate`.
 pub(super) fn on_create(
     st: &mut Staging,
@@ -88,7 +105,7 @@ pub(super) fn on_create(
         }
     }
     if let Some(condition) = condition_of(rep) {
-        create_child(st, realm_id, rs, policy, owner, &condition, None)?;
+        create_condition(st, realm_id, rs, policy, owner, &condition)?;
     }
     Ok(())
 }
@@ -129,10 +146,18 @@ pub(super) fn on_update(
         .find("resource_server_policy", &[("id", policy)])
         .and_then(|p| p.o("owner").map(str::to_owned));
     let owner = owner.as_deref();
-    // Anything else is unlinked, never changed or removed.
+    // A policy that is not the permission's own is never changed or removed. It is unlinked where the representation
+    // sets its type; any other stays linked, as upstream leaves it.
     let own = model::own_associated(st, policy);
+    let unlinked: Vec<String> = children(st, policy)
+        .into_iter()
+        .filter(|(id, kind, _)| {
+            !own.contains(id) && (is_script(kind) || SETS.iter().any(|(_, k)| k == kind))
+        })
+        .map(|(id, _, _)| id)
+        .collect();
     model::remove_where(st, "associated_policy", |r| {
-        r.s("policy_id") == policy && !own.iter().any(|id| id == r.s("associated_policy_id"))
+        r.s("policy_id") == policy && unlinked.iter().any(|id| id == r.s("associated_policy_id"))
     });
     let before = children(st, policy);
     let condition = condition_of(rep);
@@ -167,7 +192,14 @@ pub(super) fn on_update(
     if let Some(condition) = condition
         && !before.iter().any(|(_, k, _)| k.starts_with("script-"))
     {
-        create_child(st, realm_id, rs, policy, owner, &condition, None)?;
+        create_condition(st, realm_id, rs, policy, owner, &condition)?;
+    }
+    // A permission the update left without a policy of its own would be decided by those that stayed alone.
+    if (!own.is_empty() || !unlinked.is_empty())
+        && model::own_associated(st, policy).is_empty()
+        && !children(st, policy).is_empty()
+    {
+        model::delete_policy(st, rs, policy);
     }
     Ok(())
 }
