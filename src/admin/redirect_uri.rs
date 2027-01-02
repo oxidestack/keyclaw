@@ -83,9 +83,26 @@ fn verify_with(
     valid.map(|_| redirect)
 }
 
-/// `areWildcardsAllowed`: no user info and no `..` segment (raw or escaped) in the raw path.
+/// `areWildcardsAllowed`: an authority that reads one way only and no `..` segment (raw or escaped) in the raw path.
 fn wildcards_allowed(uri: &JavaUri) -> bool {
-    uri.user_info.is_none() && !uri.path.as_deref().is_some_and(unsafe_path)
+    authority_safe_for_wildcards(uri) && !uri.path.as_deref().is_some_and(unsafe_path)
+}
+
+/// `UriUtils.isAuthoritySafeForWildcards` of Keycloak's main branch after 26.8: no `@`, and, in an authority
+/// `java.net.URI` takes no host from (a registry-based name such as `my_app.example.com`), a host and a port that is
+/// absent, empty or a port number. 26.8.4 refuses every registry-based authority here.
+fn authority_safe_for_wildcards(uri: &JavaUri) -> bool {
+    let Some(authority) = uri.authority.as_deref() else {
+        return true;
+    };
+    if authority.contains('@') {
+        return false;
+    }
+    if uri.host.is_some() {
+        return true;
+    }
+    let (host, port) = authority.rsplit_once(':').unwrap_or((authority, ""));
+    !host.is_empty() && (port.is_empty() || port.parse::<u16>().is_ok())
 }
 
 /// `UNSAFE_PATH_PATTERN.matcher(rawPath).find()` of Keycloak 26.8.4: two dots, plain or escaped once or twice, after a
@@ -322,6 +339,41 @@ mod tests {
             "https://keycloak.org%2Ftest%2F%40sample.com",
             "https://keycloak.org/test%2Fanother/../any/path/",
             "https://keycloak.org/test%2Fanother/%2E%2E/any/path/",
+        ] {
+            assert_eq!(check(None, uri, &valid), None, "{uri}");
+        }
+    }
+
+    /// `RedirectUtilsTest.testUserInfo` of Keycloak 26.8.4, and a registry-based name as its main branch takes it.
+    #[test]
+    fn a_wildcard_takes_no_authority_with_user_info_or_a_bad_port() {
+        let valid = [
+            "https://keycloak.org/*",
+            "https://test:*",
+            "https://my_app.org:*",
+            "https://something@keycloak.com/exact",
+        ];
+        for uri in [
+            "https://keycloak.org/index.html",
+            "https://test:8443/index.html",
+            "https://my_app.org:8443/index.html",
+            "https://something@keycloak.com/exact",
+        ] {
+            assert_eq!(check(None, uri, &valid).as_deref(), Some(uri), "{uri}");
+        }
+        for uri in [
+            "https://something@other.com/",
+            "https://keycloak.org@other.com",
+            "https://keycloak.org%2F@other.com",
+            "https://something@keycloak.org/path",
+            "https://test:1@other.com",
+            "https://test:some%20thing@test.com/path",
+            "https://test:1@something@test.com/path",
+            "https://test:1@test.com:-2/path",
+            "https://test:-2/path",
+            "https://test:99999999999/path",
+            "https://my_app.org:70000/path",
+            "https://my_app.org:1@other.com/path",
         ] {
             assert_eq!(check(None, uri, &valid), None, "{uri}");
         }
