@@ -32,6 +32,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::config::Config;
 use crate::crypto::keystore::{self, Entry};
 use crate::trust_anchors::{TrustAnchors, authorities};
+use crate::x509_v1::Version1;
 
 /// `https-client-auth`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1039,6 +1040,11 @@ impl ClientCertVerifier for JsseClientVerifier {
         if self.anchors.contains(end_entity) {
             return Ok(ClientCertVerified::assertion());
         }
+        // webpki refuses a version 1 client certificate; the JDK takes one that a certificate which may issue signed.
+        if let Some(cert) = Version1::parse(end_entity) {
+            self.anchors.check_version_1(&cert, now)?;
+            return Ok(ClientCertVerified::assertion());
+        }
         match &self.chained {
             Some(v) => v.verify_client_cert(end_entity, &authorities(intermediates), now),
             None => Err(rustls::Error::InvalidCertificate(
@@ -1053,7 +1059,7 @@ impl ClientCertVerifier for JsseClientVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
+        crate::x509_v1::verify_tls12_signature(
             message,
             cert,
             dss,
@@ -1067,7 +1073,7 @@ impl ClientCertVerifier for JsseClientVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
+        crate::x509_v1::verify_tls13_signature(
             message,
             cert,
             dss,

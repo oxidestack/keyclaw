@@ -97,8 +97,7 @@ pub fn tls_acceptor(fixture: &str) -> tokio_rustls::TlsAcceptor {
         .with_safe_default_protocol_versions()
         .expect("TLS versions")
         .with_no_client_auth()
-        .with_single_cert(chain, key)
-        .unwrap_or_else(|e| panic!("http_files_tls {fixture}: {e}"));
+        .with_cert_resolver(super::fixture_identity(chain, key, fixture));
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     tokio_rustls::TlsAcceptor::from(Arc::new(config))
 }

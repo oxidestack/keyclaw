@@ -796,3 +796,70 @@ fn a_pem_file_without_its_block_fails_as_vertx_key_first() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The listener's client certificate check over X.509 version 1 certificates: the oracle's verdicts
+/// (`tests/scenarios/https_client_auth_version1`), and the proof of the key in TLS 1.2 and 1.3.
+#[test]
+fn client_certificates_of_version_1() {
+    use crate::x509_v1::tests::{certificates, handshake, identity};
+    macro_rules! fixture {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                "../../tests/fixtures/x509-v1/127.0.0.1/",
+                $name,
+                ".pem"
+            ))
+            .as_slice()
+        };
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let trusted = certificates(include_bytes!("../../tests/fixtures/x509-v1/trust.pem"));
+    let verifier = Arc::new(JsseClientVerifier::new(trusted, true, provider.clone()));
+    let key = PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap();
+    let certified = Arc::new(CertifiedKey::new(
+        certificates(CERT.as_bytes()),
+        provider.key_provider.load_private_key(key).unwrap(),
+    ));
+    let server =
+        Arc::new(server_config(Some(certified), Some(verifier), provider.clone()).unwrap());
+    for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
+        let present = |chain: &[u8], key: &[u8]| {
+            let client = rustls::ClientConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(&[version])
+                .unwrap()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AnyServer(provider.clone())))
+                .with_client_cert_resolver(identity(chain, key));
+            handshake(Arc::new(client), server.clone(), "localhost")
+        };
+        for pem in [
+            fixture!("pinned"),
+            fixture!("pinned_expired"),
+            fixture!("by_v3ca"),
+            fixture!("by_v1root"),
+        ] {
+            present(pem, pem).unwrap();
+        }
+        for pem in [
+            fixture!("by_notca"),
+            fixture!("by_bare"),
+            fixture!("by_stranger"),
+            fixture!("expired_by_v3ca"),
+            fixture!("behind_int_v1"),
+            fixture!("v3_behind_int_v1"),
+        ] {
+            assert!(matches!(
+                present(pem, pem),
+                Err(rustls::Error::InvalidCertificate(_))
+            ));
+        }
+        for pem in [fixture!("pinned"), fixture!("by_v3ca")] {
+            assert_eq!(
+                present(pem, fixture!("by_v1root")),
+                Err(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::BadSignature
+                ))
+            );
+        }
+    }
+}

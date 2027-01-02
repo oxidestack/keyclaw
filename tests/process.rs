@@ -1642,10 +1642,10 @@ async fn run_in_image(image: &str, name: &str, scenario: &Value) -> (Vec<Value>,
                         apply_in_container(&container, &action).await;
                         continue;
                     }
+                    let step = &substitute(step, &vars);
                     if let (Some(sink), Some(script)) = (&smtp, step.get("smtp_script")) {
                         sink.0.set_script(script);
                     }
-                    let step = &substitute(step, &vars);
                     let port = match step["port"].as_str() {
                         Some("management") => management,
                         Some("https") => https,
@@ -1902,10 +1902,10 @@ async fn replay(name: &str, scenario: &Value) -> Result<Vec<Value>, String> {
                             apply_in_home(&home, &action).await;
                             continue;
                         }
+                        let step = &substitute(step, &vars);
                         if let (Some(sink), Some(script)) = (&smtp, step.get("smtp_script")) {
                             sink.0.set_script(script);
                         }
-                        let step = &substitute(step, &vars);
                         let port = match step["port"].as_str() {
                             Some("management") => ports.management,
                             Some("https") => ports.https,
