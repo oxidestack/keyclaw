@@ -341,6 +341,19 @@ pub(super) async fn exchange<'a>(
     if !supports_external_exchange(idp) {
         return Err(invalid_issuer(event));
     }
+    // Keycloak 27.0: a link-only provider serves account linking alone.
+    if idp.link_only == Some(true) {
+        return Err(refuse(
+            event,
+            Some("identity provider is not allowed to perform a login"),
+            "not_allowed",
+            403,
+            "access_denied",
+            "Identity provider not allowed to exchange",
+            client,
+        )
+        .into());
+    }
     let mut identity = validate(realm, idp, event, params, subject_token)?;
     let alias = idp.alias.clone().unwrap_or_default();
 

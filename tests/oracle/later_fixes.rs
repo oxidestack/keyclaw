@@ -104,3 +104,25 @@ async fn a_certificate_bound_requester_exchanges_with_its_certificate() {
     assert_eq!(events[0]["details"]["reason"], missing);
     assert!(events[0].get("userId").is_none(), "{events}");
 }
+
+/// Keycloak 27.0: a link-only identity provider's tokens are not exchanged.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_only_provider_is_not_exchanged() {
+    let a = answers("token_exchange_link_only").await;
+    refused(&a, "link-only", 403, "access_denied", "Identity provider not allowed to exchange");
+    let events = body(&a, "events");
+    assert_eq!(events[0]["error"], "not_allowed", "{events}");
+    assert_eq!(events[0]["details"]["reason"], "identity provider is not allowed to perform a login");
+    assert_eq!(body(&a, "users"), json!([]));
+    ok(&a, "allowed");
+}
+
+/// Keycloak 27.0: nor does it take the JWT authorization grant.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_only_provider_takes_no_jwt_grant() {
+    let a = answers("jwt_grant_link_only").await;
+    assert_eq!(a["link-only"]["status"], 400, "{}", a["link-only"]);
+    assert_eq!(body(&a, "link-only")["error"], "invalid_grant");
+    let events = body(&a, "events");
+    assert_eq!(events[0]["details"]["reason"], "Identity Provider is not allowed to perform a login", "{events}");
+}

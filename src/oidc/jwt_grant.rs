@@ -317,6 +317,10 @@ async fn process<'a>(
     if !idp.enabled {
         return fail("Identity Provider is not enabled");
     }
+    // Keycloak 27.0.
+    if idp.link_only == Some(true) {
+        return fail("Identity Provider is not allowed to perform a login");
+    }
     if !idp.alias.as_deref().is_some_and(|alias| {
         allowed_identity_providers(client.attribute(CLIENT_ALLOWED_IDPS))
             .iter()

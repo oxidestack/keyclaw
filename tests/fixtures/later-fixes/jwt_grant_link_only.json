@@ -1,0 +1,59 @@
+{
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=jwt-authorization-grant"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "admin": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"ag\",\"enabled\":true,\"eventsEnabled\":true,\"identityProviders\":[{\"alias\":\"agidp\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://ag.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"},\"linkOnly\":true},{\"alias\":\"oidcidp\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://oidc.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"validateSignature\":\"false\",\"jwtAuthorizationGrantEnabled\":\"true\"}},{\"alias\":\"offidp\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://off.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"},\"enabled\":false},{\"alias\":\"noag\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://noag.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"validateSignature\":\"true\"}},{\"alias\":\"notallowed\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://na.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}},{\"alias\":\"short\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://short.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\"}},{\"alias\":\"alg\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://alg.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"jwtAuthorizationGrantAssertionSignatureAlg\":\"ES512\"}},{\"alias\":\"gh\",\"providerId\":\"github\",\"config\":{\"issuer\":\"https://gh.example\",\"clientId\":\"x\",\"clientSecret\":\"y\"}},{\"alias\":\"reuse\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://reuse.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"jwtAuthorizationGrantAssertionReuseAllowed\":\"true\",\"jwtAuthorizationGrantLimitAccessTokenExp\":\"true\",\"publicKeySignatureVerifierKeyId\":\"k1\"}},{\"alias\":\"badmax\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://badmax.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}}],\"clients\":[{\"clientId\":\"ag-client\",\"secret\":\"secret\",\"publicClient\":false,\"attributes\":{\"oauth2.jwt.authorization.grant.enabled\":\"true\",\"oauth2.jwt.authorization.grant.idp\":\"agidp##oidcidp##offidp##noag##short##alg##gh##reuse##badmax\"}},{\"clientId\":\"ag-public\",\"publicClient\":true,\"attributes\":{\"oauth2.jwt.authorization.grant.enabled\":\"true\",\"oauth2.jwt.authorization.grant.idp\":\"agidp##oidcidp##offidp##noag##short##alg##gh##reuse\"}},{\"clientId\":\"ag-off\",\"secret\":\"secret\",\"publicClient\":false,\"attributes\":{\"oauth2.jwt.authorization.grant.idp\":\"agidp##oidcidp##offidp##noag##short##alg##gh##reuse\"}}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"A\",\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"oidcidp\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"noag\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"short\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"alg\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"gh\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"reuse\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"badmax\",\"userId\":\"alice-id\",\"userName\":\"alice\"}]},{\"username\":\"bob\",\"enabled\":false,\"email\":\"bob@example.com\",\"firstName\":\"Bob\",\"lastName\":\"B\",\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"bob-id\",\"userName\":\"bob\"}]},{\"username\":\"carol\",\"enabled\":true,\"email\":\"carol@example.com\",\"firstName\":\"Carol\",\"lastName\":\"C\",\"requiredActions\":[\"UPDATE_PASSWORD\"],\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"carol-id\",\"userName\":\"carol\"}]}]}",
+   "label": "setup"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ag/protocol/openid-connect/token",
+   "headers": {
+    "Host": "localhost:8080",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.X3csd7BAHJJVOYJxC7sU4aRU9kMgSHl_s5tpfejXw3wEIXuUw3geDdlMjF4GNd5UZa7nXipxcHiYWoQbOJhMnA",
+   "note": "success",
+   "label": "link-only"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ag/events?max=1",
+   "headers": {
+    "Authorization": "Bearer {{admin}}"
+   },
+   "label": "events"
+  }
+ ]
+}
